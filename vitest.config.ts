@@ -81,7 +81,6 @@ export default defineConfig({
       "src/pages/Dashboard.test.tsx",
       "src/pages/Recipient.test.tsx",
       "src/theme/__tests__/themeBootstrapPreference.test.ts",
-      "src/theme/__tests__/themeEditorRevertDefaults.test.tsx",
       "src/utils/reportExporter.test.ts",
       "src/utils/monthlySummary.test.ts",
     ],
