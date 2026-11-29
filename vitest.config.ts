@@ -82,7 +82,6 @@ export default defineConfig({
       "src/pages/Dashboard.test.tsx",
       "src/pages/Recipient.test.tsx",
       "src/theme/__tests__/themeBootstrapPreference.test.ts",
-      "src/theme/__tests__/themeEditorRevertDefaults.test.tsx",
       "src/utils/reportExporter.test.ts",
       "src/utils/monthlySummary.test.ts",
     ],
@@ -166,15 +165,12 @@ export default defineConfig({
         "src/hooks/useRouteFocus.ts",
         // Voice mic button — recording state must be conveyed non-visually
         "src/components/voice/VoiceMicButton.tsx",
-<<<<<<< Updated upstream
         // Issue #1687: voice stream identification must refuse ambiguity
         "src/components/voice/streamIdentifier.ts",
         // Issue #1982: InstallPWABanner keyboard and screen-reader coverage
         "src/components/InstallPWABanner.tsx",
-=======
         // Online/offline status tracking
         "src/hooks/useOnlineStatus.ts",
->>>>>>> Stashed changes
         // Streams service and Stellar transaction layer
         "src/lib/api/streamsService.ts",
         "src/lib/stellar/tx.ts",
