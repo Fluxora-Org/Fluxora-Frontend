@@ -151,7 +151,9 @@ describe("computeAccrualSchedule property-based tests", () => {
 
         const accrualStart = Math.min(Math.max(start, cliff), end);
         for (const point of points) {
-          if (point.at <= accrualStart) {
+          // Strictly before accrual starts: when the cliff coincides with the
+          // end, the end point legitimately reports the full deposit.
+          if (point.at < accrualStart) {
             expect(point.accrued).toBe(0n);
           }
         }

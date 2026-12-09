@@ -28,138 +28,57 @@ describe("idempotency utilities", () => {
       const second = generateIdempotencyKey();
       expect(first).not.toBe(second);
     });
+  });
 
-    it("falls back to timestamp-based key when crypto.randomUUID is unavailable", () => {
-      const originalCrypto = globalThis.crypto;
+  describe("generateIdempotencyKey — getRandomValues fallback", () => {
+    beforeEach(() => {
+      // Simulate an environment where randomUUID is absent but getRandomValues is present.
+      const realCrypto = globalThis.crypto;
+      vi.stubGlobal("crypto", {
+        getRandomValues: realCrypto.getRandomValues.bind(realCrypto),
+      });
+    });
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    it("returns a string with the tx_ prefix", () => {
+      const key = generateIdempotencyKey();
+      expect(key.startsWith("tx_")).toBe(true);
+    });
+
+    it("hex segment is exactly 32 characters (16 bytes)", () => {
+      const key = generateIdempotencyKey();
+      const hex = key.slice("tx_".length);
+      expect(hex).toHaveLength(32);
+      expect(/^[0-9a-f]{32}$/.test(hex)).toBe(true);
+    });
+
+    it("produces 10,000 unique keys with no collisions", () => {
+      const keys = new Set<string>();
+      for (let i = 0; i < 10_000; i++) {
+        keys.add(generateIdempotencyKey());
+      }
+      expect(keys.size).toBe(10_000);
+    });
+
+    it("does not contain Math.random output (no base-36 fragment)", () => {
+      // Math.random fallback produced patterns like tx_<timestamp>_<base36>.
+      // The getRandomValues fallback has no underscore after tx_.
+      const key = generateIdempotencyKey();
+      const hex = key.slice("tx_".length);
+      expect(hex.includes("_")).toBe(false);
+    });
+  });
+
+  describe("generateIdempotencyKey — crypto absent", () => {
+    beforeEach(() => {
       vi.stubGlobal("crypto", undefined);
-
-      const key = generateIdempotencyKey();
-      expect(typeof key).toBe("string");
-      expect(key).toMatch(/^tx_\d+_[a-z0-9]+$/);
-
-      vi.stubGlobal("crypto", originalCrypto);
-    });
-  });
-
-  describe("generateIdempotencyKey — getRandomValues fallback", () => {
-    let originalRandomUUID: typeof crypto.randomUUID | undefined;
-
-    beforeEach(() => {
-      originalRandomUUID = crypto.randomUUID;
-      // Simulate an environment where randomUUID is absent but getRandomValues is present.
-      // @ts-expect-error intentional undefined for fallback branch test
-      crypto.randomUUID = undefined;
     });
 
     afterEach(() => {
-      crypto.randomUUID = originalRandomUUID!;
-    });
-
-    it("returns a string with the tx_ prefix", () => {
-      const key = generateIdempotencyKey();
-      expect(key.startsWith("tx_")).toBe(true);
-    });
-
-    it("hex segment is exactly 32 characters (16 bytes)", () => {
-      const key = generateIdempotencyKey();
-      const hex = key.slice("tx_".length);
-      expect(hex).toHaveLength(32);
-      expect(/^[0-9a-f]{32}$/.test(hex)).toBe(true);
-    });
-
-    it("produces 10,000 unique keys with no collisions", () => {
-      const keys = new Set<string>();
-      for (let i = 0; i < 10_000; i++) {
-        keys.add(generateIdempotencyKey());
-      }
-      expect(keys.size).toBe(10_000);
-    });
-
-    it("does not contain Math.random output (no base-36 fragment)", () => {
-      // Math.random fallback produced patterns like tx_<timestamp>_<base36>.
-      // The getRandomValues fallback has no underscore after tx_.
-      const key = generateIdempotencyKey();
-      const hex = key.slice("tx_".length);
-      // A second underscore would indicate the old timestamp_random format.
-      expect(hex.includes("_")).toBe(false);
-    });
-  });
-
-  describe("generateIdempotencyKey — crypto absent", () => {
-    let originalCrypto: Crypto;
-
-    beforeEach(() => {
-      originalCrypto = globalThis.crypto;
-      // @ts-expect-error intentional undefined to test no-crypto branch
-      globalThis.crypto = undefined;
-    });
-
-    afterEach(() => {
-      globalThis.crypto = originalCrypto;
-    });
-
-    it("throws when crypto is entirely unavailable", () => {
-      expect(() => generateIdempotencyKey()).toThrow(
-        "generateIdempotencyKey: crypto API unavailable",
-      );
-    });
-  });
-
-  describe("generateIdempotencyKey — getRandomValues fallback", () => {
-    let originalRandomUUID: typeof crypto.randomUUID | undefined;
-
-    beforeEach(() => {
-      originalRandomUUID = crypto.randomUUID;
-      // Simulate an environment where randomUUID is absent but getRandomValues is present.
-      // @ts-expect-error intentional undefined for fallback branch test
-      crypto.randomUUID = undefined;
-    });
-
-    afterEach(() => {
-      crypto.randomUUID = originalRandomUUID!;
-    });
-
-    it("returns a string with the tx_ prefix", () => {
-      const key = generateIdempotencyKey();
-      expect(key.startsWith("tx_")).toBe(true);
-    });
-
-    it("hex segment is exactly 32 characters (16 bytes)", () => {
-      const key = generateIdempotencyKey();
-      const hex = key.slice("tx_".length);
-      expect(hex).toHaveLength(32);
-      expect(/^[0-9a-f]{32}$/.test(hex)).toBe(true);
-    });
-
-    it("produces 10,000 unique keys with no collisions", () => {
-      const keys = new Set<string>();
-      for (let i = 0; i < 10_000; i++) {
-        keys.add(generateIdempotencyKey());
-      }
-      expect(keys.size).toBe(10_000);
-    });
-
-    it("does not contain Math.random output (no base-36 fragment)", () => {
-      // Math.random fallback produced patterns like tx_<timestamp>_<base36>.
-      // The getRandomValues fallback has no underscore after tx_.
-      const key = generateIdempotencyKey();
-      const hex = key.slice("tx_".length);
-      // A second underscore would indicate the old timestamp_random format.
-      expect(hex.includes("_")).toBe(false);
-    });
-  });
-
-  describe("generateIdempotencyKey — crypto absent", () => {
-    let originalCrypto: Crypto;
-
-    beforeEach(() => {
-      originalCrypto = globalThis.crypto;
-      // @ts-expect-error intentional undefined to test no-crypto branch
-      globalThis.crypto = undefined;
-    });
-
-    afterEach(() => {
-      globalThis.crypto = originalCrypto;
+      vi.unstubAllGlobals();
     });
 
     it("throws when crypto is entirely unavailable", () => {

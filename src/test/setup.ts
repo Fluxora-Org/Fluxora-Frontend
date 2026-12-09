@@ -236,8 +236,10 @@ vi.mock('../components/toast/ToastProvider', () => {
   };
 });
 
-vi.mock('../i18n', () => {
+vi.mock('../i18n', async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown>>();
   return {
+    ...actual,
     useI18n: () => ({
       locale: 'en',
       t: mockT,
@@ -247,8 +249,10 @@ vi.mock('../i18n', () => {
   };
 });
 
-vi.mock('../i18n/index', () => {
+vi.mock('../i18n/index', async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown>>();
   return {
+    ...actual,
     useI18n: () => ({
       locale: 'en',
       t: mockT,
