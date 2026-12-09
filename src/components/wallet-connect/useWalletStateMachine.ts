@@ -35,22 +35,25 @@ import { useReducer, useRef, useCallback } from "react";
 
 // ─── State names ────────────────────────────────────────────────────────────
 
-export type WalletMachineState =
-  | "idle"
-  | "connecting"
-  | "not_installed"
-  | "rejected"
-  | "popup_blocked"
-  | "network_mismatch"
-  | "network_timeout"
-  | "device_searching"
-  | "device_found_selecting"
-  | "awaiting_device_confirmation"
-  | "device_locked_error"
-  | "wrong_app_error"
-  | "unplugged_error"
-  | "mobile_unsupported"
-  | "connected";
+export const WALLET_STATES = [
+  "idle",
+  "connecting",
+  "not_installed",
+  "rejected",
+  "popup_blocked",
+  "network_mismatch",
+  "network_timeout",
+  "device_searching",
+  "device_found_selecting",
+  "awaiting_device_confirmation",
+  "device_locked_error",
+  "wrong_app_error",
+  "unplugged_error",
+  "mobile_unsupported",
+  "connected",
+] as const;
+
+export type WalletMachineState = (typeof WALLET_STATES)[number];
 
 /** Error states that can be reached from `connecting`. */
 export type ConnectErrorState =

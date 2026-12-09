@@ -69,6 +69,12 @@ export type DesignSystemBreakpoint = keyof typeof DESIGN_SYSTEM_BREAKPOINTS;
  * {@link mediaDown} instead of being re-typed in each stylesheet.
  */
 export const LAYOUT_STEPS = {
+  /** Treasury treemap tile (container query): below this, no text at all. */
+  treemapTileBare: 40,
+  /** Treasury treemap tile (container query): below this, name only. */
+  treemapTileNameOnly: 60,
+  /** Treasury treemap tile (container query): below this, the amount is dropped. */
+  treemapTileNarrow: 140,
   /** Create-stream modal: header actions stack under the title. */
   modalHeader: 360,
   /** Stream timeline and the app shell's narrowest two-column layout. */

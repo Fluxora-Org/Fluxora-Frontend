@@ -45,8 +45,11 @@ const SUPPORTED_NETWORKS = ["PUBLIC", "TESTNET"];
 export default function WalletStatus({
   address,
   network,
-  expectedNetwork = "TESTNET",
-  isNetworkMismatch = isStellarNetworkMismatch(network, expectedNetwork),
+  expectedNetwork,
+  // Only flag a mismatch when the caller says which network is expected;
+  // otherwise any supported network (PUBLIC or TESTNET) is shown as-is.
+  isNetworkMismatch = expectedNetwork !== undefined &&
+    isStellarNetworkMismatch(network, expectedNetwork),
   onDisconnect,
   disabled = false,
 }: WalletStatusProps) {
