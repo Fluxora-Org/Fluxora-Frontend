@@ -245,7 +245,6 @@ export default function StreamDetail() {
   const { streamId } = useParams<{ streamId: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
   const { address: accountId, connected } = useWallet();
-  const { t } = useI18n();
   const { viewers, isPresenceEnabled, updateCursor, isLoading } =
     usePresenceViewers(streamId, undefined, accountId ?? undefined);
 
@@ -929,12 +928,6 @@ export default function StreamDetail() {
 
         {/* Header Actions */}
         <div
-        {/* Share & Social Preview Card Trigger */}
-        <button
-          ref={shareTriggerRef}
-          onClick={() => setIsOgModalOpen(true)}
-          data-testid="share-og-preview-btn"
-          aria-label={t("streamDetail.share.ariaLabel", { name: stream.name })}
           style={{
             display: "flex",
             alignItems: "center",
@@ -982,7 +975,7 @@ export default function StreamDetail() {
             ref={shareTriggerRef}
             onClick={() => setIsOgModalOpen(true)}
             data-testid="share-og-preview-btn"
-            aria-label={`Share ${stream.name} and preview social card`}
+            aria-label={t("streamDetail.share.ariaLabel", { name: stream.name })}
             style={{
               display: "inline-flex",
               alignItems: "center",
@@ -999,7 +992,7 @@ export default function StreamDetail() {
             }}
           >
             <Share2 size={16} />
-            <span>Share / Preview Card</span>
+            <span>{t("streamDetail.share.button")}</span>
           </button>
 
           <span
@@ -1011,9 +1004,6 @@ export default function StreamDetail() {
             {calendarStatus}
           </span>
         </div>
-          <Share2 size={16} />
-          <span>{t("streamDetail.share.button")}</span>
-        </button>
       </div>
 
       {/* Presence Badge Container */}

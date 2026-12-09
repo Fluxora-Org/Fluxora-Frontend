@@ -494,22 +494,6 @@ export function formatLocalISOWithOffset(
     const parts = getZonedDateParts(date, timezone);
     const offset = getTimezoneOffsetMinutes(date, timezone);
     return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}:${parts.second}${formatTimezoneOffset(offset)}`;
-    const offsetMin = date.getTimezoneOffset();
-    const absOffsetMin = Math.abs(offsetMin);
-    const offsetHours = Math.floor(absOffsetMin / 60);
-    const offsetMinutes = absOffsetMin % 60;
-    const sign = offsetMin <= 0 ? "+" : "-";
-    const pad = (n: number) => String(n).padStart(2, "0");
-
-    const year = date.getFullYear();
-    const month = pad(date.getMonth() + 1);
-    const day = pad(date.getDate());
-    const hours = pad(date.getHours());
-    const minutes = pad(date.getMinutes());
-    const seconds = pad(date.getSeconds());
-
-    const offsetStr = `${sign}${pad(offsetHours)}:${pad(offsetMinutes)}`;
-    return `${year}-${month}-${day}T${hours}:${minutes}:${seconds}${offsetStr}`;
   } catch {
     return date.toISOString();
   }

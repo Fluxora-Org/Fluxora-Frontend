@@ -37,7 +37,7 @@ import {
 } from '../lib/createStreamDates';
 import { useI18n } from '../i18n';
 // ── Bulk CSV imports ──────────────────────────────────────────────────────────
-import CsvDropZone from './csv-upload/CsvDropZone';
+import { CsvDropZone } from './csv-upload/CsvDropZone';
 import ColumnMappingStep from './csv-upload/ColumnMappingStep';
 import PreviewValidateStep from './csv-upload/PreviewValidateStep';
 import TruncatedAddress from './common/TruncatedAddress';

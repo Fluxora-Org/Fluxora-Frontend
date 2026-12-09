@@ -514,11 +514,8 @@ export default function ConnectWalletModal({
       name: "Albedo",
       description: t("connectWallet.walletDescription.albedo"),
       icon: "⭐",
-      iconSrc: "/src/assets/images/albedo.svg",
-      action: handleAlbedoClick,
       iconSrc: albedoIcon,
-      action: onConnectAlbedo ?? (() => {}),
-      disabled: !onConnectAlbedo,
+      action: handleAlbedoClick,
     },
     {
       id: "walletconnect",

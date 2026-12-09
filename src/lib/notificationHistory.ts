@@ -180,7 +180,7 @@ function ensureInitialized(): void {
   }
 }
 
-function setSnapshot(entries: NotificationHistoryEntry[]): void {
+function setSnapshot(entries: readonly NotificationHistoryEntry[]): void {
   snapshot = Object.freeze(entries);
 }
 

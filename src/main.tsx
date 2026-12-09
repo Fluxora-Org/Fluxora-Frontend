@@ -9,7 +9,6 @@ import { isSupportedBrowser } from './lib/browserSupport';
 import { config, configError, describeConfigForLog } from './lib/config';
 import { logger } from './lib/logger';
 import { initWebVitals } from './lib/webVitals';
-import { config, configError } from './lib/config';
 import { registerServiceWorker } from './lib/registerServiceWorker';
 
 const root = document.getElementById('root')!;

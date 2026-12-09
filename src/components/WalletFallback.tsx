@@ -55,10 +55,6 @@ const STAGE_GUIDANCE: Partial<Record<WalletStage, StageGuidance>> = {
     message: "Your wallet is not connected.",
     nextStep: "Connect your wallet to access this feature.",
   },
-  "not-connected": {
-    message: "Your wallet is not connected.",
-    nextStep: "Connect your wallet to access this feature.",
-  },
 };
 
 const STAGE_ACCENT: Partial<Record<WalletStage, string>> = {

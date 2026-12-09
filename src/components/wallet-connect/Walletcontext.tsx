@@ -7,7 +7,15 @@ import {
   useCallback,
   type ReactNode,
 } from "react";
-import { WatchWalletChanges } from "@stellar/freighter-api";
+import {
+  WatchWalletChanges,
+  getAddress,
+  getNetwork,
+  isAllowed,
+  isConnected,
+} from "@stellar/freighter-api";
+import { getOnlineStatus, useOnlineStatus } from "../../hooks/useOnlineStatus";
+import { clearAccountBrowserStorage } from "../../lib/browserStorage";
 import {
   getExpectedStellarNetwork,
   isStellarNetworkMismatch,
@@ -310,6 +318,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
         connected: true,
         error: null,
         loading: false,
+        providerId: current.providerId,
       });
     })();
 

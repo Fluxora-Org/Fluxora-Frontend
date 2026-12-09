@@ -65,7 +65,7 @@ export default function WalletStatus({
 
   const networkUpper = normalizeStellarNetwork(network);
   const isWrongNetwork =
-    Boolean(isNetworkMismatch) || !SUPPORTED_NETWORKS.includes(networkUpper);
+    Boolean(isNetworkMismatch) || !networkUpper || !SUPPORTED_NETWORKS.includes(networkUpper);
   const isTestnet = networkUpper === "TESTNET";
   const networkLabel = isWrongNetwork
     ? "Wrong Network"
