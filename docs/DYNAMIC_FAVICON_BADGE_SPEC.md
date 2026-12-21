@@ -99,7 +99,7 @@ stateDiagram-v2
 Favicons are strictly a **supplementary ambient visual cue**. Screen readers do not parse dynamic tab favicons. Furthermore, mobile operating systems (iOS Safari, Android Chrome) frequently hide tab favicons entirely in tab overview mode.
 
 ### 5.1 In-Page Fallback Requirements
-1. **Sidebar Navigation Item:** The paired in-page unread badge is rendered on `Sidebar.tsx`'s navigation item (e.g., `Recipient` or `Streams`).
+1. **Navigation Item:** The paired in-page unread badge is rendered on the navigation item in `Layout.tsx` (e.g., `Recipient` or `Streams`).
 2. **Keyboard Reachability:** The in-page badge is contained within the focusable `<NavLink>`, ensuring keyboard users (`Tab` / `Shift+Tab`) encounter the badge during standard navigation.
 3. **Screen Reader Announcement:** The badge element contains descriptive text or `aria-label` attributes (`aria-label="3 unread events"`).
 4. **Mobile Layout:** On mobile viewports (< 768px), the in-page badge remains fully visible inside the mobile drawer menu.

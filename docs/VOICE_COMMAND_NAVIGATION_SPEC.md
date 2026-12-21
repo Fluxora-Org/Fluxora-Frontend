@@ -8,7 +8,7 @@
 
 ## 1. Overview
 
-Fluxora's primary navigation is pointer/keyboard via `Sidebar.tsx` and `navigation/AppNavbar.tsx`. This spec describes an opt-in **voice-command layer** built on the Web Speech API (`SpeechRecognition` / `webkitSpeechRecognition`) that lets users navigate and trigger primary actions using spoken commands. The layer is a **motor-accessibility aid** — it is additive to, not a replacement for, existing pointer/keyboard flows.
+Fluxora's primary navigation is pointer/keyboard via `Layout.tsx` and `navigation/AppNavbar.tsx`. This spec describes an opt-in **voice-command layer** built on the Web Speech API (`SpeechRecognition` / `webkitSpeechRecognition`) that lets users navigate and trigger primary actions using spoken commands. The layer is a **motor-accessibility aid** — it is additive to, not a replacement for, existing pointer/keyboard flows.
 
 ### 1.1. Supported Pages
 
@@ -90,7 +90,7 @@ Commands are matched in two passes:
 
 ### 3.2. Sidebar Variant (`VoiceMicButton variant="sidebar"`)
 
-Same states as navbar but rendered as a full-width row in `Sidebar.tsx` with:
+Same states as navbar but rendered as a full-width row in drawer-style navigation with:
 
 - Left-aligned icon + "Voice Active" / "Voice Commands" label
 - A secondary "Help" button to toggle the command reference panel
@@ -230,17 +230,12 @@ Same states as navbar but rendered as a full-width row in `Sidebar.tsx` with:
 
 ## 7. Integration Points
 
-### 7.1. `src/components/Sidebar.tsx`
-
-- Imports `VoiceMicButton` from `./voice/VoiceMicButton`
-- Renders `<VoiceMicButton variant="sidebar" />` in the utility/bottom section, below external links, above the collapse toggle
-
-### 7.2. `src/components/navigation/AppNavbar.tsx`
+### 7.1. `src/components/navigation/AppNavbar.tsx`
 
 - Imports `VoiceMicButton` from `../voice/VoiceMicButton`
 - Renders `<VoiceMicButton variant="navbar" />` in the right actions area, between the command palette search button and the easy-read font toggle
 
-### 7.3. `src/components/voice/VoiceContext.tsx`
+### 7.2. `src/components/voice/VoiceContext.tsx`
 
 - Wrap application tree with `<VoiceProvider>` in `App.tsx` (or `Layout.tsx`)
 - Provides voice state via `useVoiceContext()` hook
@@ -434,7 +429,6 @@ All voice command states have been verified against WCAG 2.1 AA:
 
 | File | Change |
 |------|--------|
-| `src/components/Sidebar.tsx` | Import + render `<VoiceMicButton variant="sidebar" />` |
 | `src/components/navigation/AppNavbar.tsx` | Import + render `<VoiceMicButton variant="navbar" />` |
 | `src/App.tsx` (or `Layout.tsx`) | Wrap with `<VoiceProvider>` |
 
