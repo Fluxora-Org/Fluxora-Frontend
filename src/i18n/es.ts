@@ -188,4 +188,8 @@ export const es: Partial<TranslationCatalog> = {
   "csvUpload.preview.statusSkipped": "Omitido",
   "csvUpload.preview.fixBtn": "Arreglar",
   "csvUpload.preview.skipBtn": "Omitir fila",
+
+  // Service worker update prompt
+  "app.update.available": "Hay una nueva versión de Fluxora disponible.",
+  "app.update.reload": "Recargar",
 };
