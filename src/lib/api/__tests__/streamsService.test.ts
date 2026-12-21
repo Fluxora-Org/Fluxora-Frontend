@@ -3,6 +3,7 @@ import {
   getRecipientStreams,
   getRetryDelayMs,
   getStreamById,
+  getStreamJsonLd,
   getStreams,
   getTreasuryMetrics,
   StreamsServiceError,
@@ -163,6 +164,55 @@ describe("streamsService live mode", () => {
     );
 
     await expect(getStreamById("STR-404")).resolves.toBeNull();
+  });
+
+  it("parses a raw JSON-LD export without unwrapping a data envelope", async () => {
+    const jsonLd = {
+      "@context": "https://fluxora.dev/ns/v1",
+      "@type": "PaymentStream",
+      "@id": "https://fluxora.dev/streams/STR/1",
+      identifier: "STR/1",
+      sender: VALID_RECORD.treasuryAddress,
+      recipient: VALID_RECORD.recipientAddress,
+      depositAmount: "48000",
+      streamedAmount: "19250",
+      remainingAmount: "28750",
+      ratePerSecond: "0.0019",
+      startTime: 1768435200,
+      endTime: 1791936000,
+      status: "Active",
+      contractId: "CONTRACT-1",
+      transactionHash: "tx-1",
+    };
+    fetchMock.mockResolvedValue(
+      new Response(JSON.stringify(jsonLd), {
+        status: 200,
+        headers: { "Content-Type": "application/ld+json; charset=utf-8" },
+      }),
+    );
+
+    await expect(getStreamJsonLd("STR/1")).resolves.toEqual(jsonLd);
+    expect(fetchMock.mock.calls[0]![0]).toBe(
+      "https://api.example.test/streams/STR%2F1/export.jsonld",
+    );
+  });
+
+  it("rejects a JSON-LD export with the wrong content type", async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse({ "@context": "https://fluxora.dev/ns/v1" }),
+    );
+
+    await expect(getStreamJsonLd("STR-1")).rejects.toMatchObject({
+      kind: "shape",
+    });
+  });
+
+  it("returns null when the JSON-LD export receives a 404", async () => {
+    fetchMock.mockResolvedValue(
+      new Response("missing", { status: 404, statusText: "Not Found" }),
+    );
+
+    await expect(getStreamJsonLd("STR-404")).resolves.toBeNull();
   });
 
   it("forwards AbortSignal to fetch and rejects when aborted", async () => {
@@ -549,6 +599,20 @@ describe("streamsService mock mode", () => {
   it("returns null for an unknown id in mock mode", async () => {
     const result = await getStreamById("STR-DOES-NOT-EXIST");
     expect(result).toBeNull();
+  });
+
+  it("builds a JSON-LD document from seeded data in mock mode", async () => {
+    const seed = streamRecords[0]!;
+    const result = await getStreamJsonLd(seed.id);
+
+    expect(result).toMatchObject({
+      "@context": "https://fluxora.dev/ns/v1",
+      "@type": "PaymentStream",
+      identifier: seed.id,
+      sender: seed.treasuryAddress,
+      recipient: seed.recipientAddress,
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("filters seeded streams to a single recipient address", async () => {

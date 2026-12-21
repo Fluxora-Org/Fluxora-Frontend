@@ -261,11 +261,11 @@ function sleepWithAbort(ms: number, signal?: AbortSignal): Promise<void> {
  *   or HTTP / shape errors.
  * @throws {DOMException} With `name === "AbortError"` if caller aborts.
  */
-async function fetchJson<T>(
+async function fetchWithPolicy(
   path: string,
   init?: RequestInit,
   options: FetchJsonOptions = {},
-): Promise<T> {
+): Promise<Response> {
   const {
     baseUrl,
     fetchMaxRetries,
@@ -402,25 +402,7 @@ async function fetchJson<T>(
         );
       }
 
-      let payload: unknown;
-      try {
-        payload = await response.json();
-      } catch {
-        // Shape errors are not transient — propagate immediately.
-        throw new StreamsServiceError(
-          "Streams service returned a non-JSON payload",
-          "shape",
-        );
-      }
-
-      if (!payload || typeof payload !== "object" || !("data" in payload)) {
-        throw new StreamsServiceError(
-          "Streams service returned an unexpected payload shape",
-          "shape",
-        );
-      }
-
-      return (payload as { data: T }).data;
+      return response;
     }
   } finally {
     if (timerId !== undefined) {
@@ -430,6 +412,34 @@ async function fetchJson<T>(
       callerSignal.removeEventListener("abort", onCallerAbort);
     }
   }
+}
+
+async function fetchJson<T>(
+  path: string,
+  init?: RequestInit,
+  options: FetchJsonOptions = {},
+): Promise<T> {
+  const response = await fetchWithPolicy(path, init, options);
+
+  let payload: unknown;
+  try {
+    payload = await response.json();
+  } catch {
+    // Shape errors are not transient — propagate immediately.
+    throw new StreamsServiceError(
+      "Streams service returned a non-JSON payload",
+      "shape",
+    );
+  }
+
+  if (!payload || typeof payload !== "object" || !("data" in payload)) {
+    throw new StreamsServiceError(
+      "Streams service returned an unexpected payload shape",
+      "shape",
+    );
+  }
+
+  return (payload as { data: T }).data;
 }
 
 function metricIcon(src: string, alt: string) {
@@ -698,6 +708,104 @@ export async function getStreamById(
   try {
     const raw = await fetchJson<unknown>(path, undefined, options);
     return validateStreamEntry(raw, path);
+  } catch (error) {
+    if (error instanceof StreamsServiceError && error.status === 404) {
+      return null;
+    }
+    throw error;
+  }
+}
+
+export interface StreamJsonLd {
+  "@context": "https://fluxora.dev/ns/v1";
+  "@type": "PaymentStream";
+  "@id": string;
+  identifier: string;
+  sender: string;
+  recipient: string;
+  depositAmount: string;
+  streamedAmount: string;
+  remainingAmount: string;
+  ratePerSecond: string;
+  startTime: number;
+  endTime: number;
+  status: string;
+  contractId: string;
+  transactionHash: string;
+}
+
+function toMockStreamJsonLd(record: StreamRecord): StreamJsonLd {
+  const toUnixSeconds = (date: string) => {
+    const parsed = Date.parse(`${date}T00:00:00Z`);
+    return Number.isFinite(parsed) ? Math.floor(parsed / 1000) : 0;
+  };
+
+  return {
+    "@context": "https://fluxora.dev/ns/v1",
+    "@type": "PaymentStream",
+    "@id": `https://fluxora.dev/streams/${record.id}`,
+    identifier: record.id,
+    sender: record.treasuryAddress,
+    recipient: record.recipientAddress,
+    depositAmount: String(record.depositAmount),
+    streamedAmount: String(record.streamedAmount),
+    remainingAmount: String(record.remainingAmount),
+    ratePerSecond: String(record.monthlyRate / (30 * 24 * 60 * 60)),
+    startTime: toUnixSeconds(record.startDate),
+    endTime: toUnixSeconds(record.endDate),
+    status: record.status,
+    contractId: record.onChainStreamId ?? "",
+    transactionHash: "",
+  };
+}
+
+/**
+ * Download a stream's JSON-LD document. The endpoint returns raw JSON-LD (no
+ * data envelope), so this bypasses {@link fetchJson} while reusing the same
+ * timeout, abort and retry policy. Returns `null` on HTTP 404.
+ */
+export async function getStreamJsonLd(
+  id: string,
+  options: StreamsRequestOptions = {},
+): Promise<StreamJsonLd | null> {
+  if (typeof id !== "string" || id.length === 0) return null;
+  if (isMockMode()) {
+    const record = seededStreamRecords.find((entry) => entry.id === id);
+    return record ? toMockStreamJsonLd(record) : null;
+  }
+
+  const path = `/streams/${encodeURIComponent(id)}/export.jsonld`;
+  try {
+    const response = await fetchWithPolicy(
+      path,
+      { headers: { Accept: "application/ld+json" } },
+      options,
+    );
+    const contentType = response.headers.get("content-type") ?? "";
+    if (!contentType.toLowerCase().includes("ld+json")) {
+      throw shapeError(path, "expected an application/ld+json payload", [
+        `unexpected content-type: ${contentType || "(missing)"}`,
+      ]);
+    }
+
+    let payload: unknown;
+    try {
+      payload = await response.json();
+    } catch {
+      throw new StreamsServiceError(
+        "Streams service returned a non-JSON payload",
+        "shape",
+      );
+    }
+
+    if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+      throw new StreamsServiceError(
+        "Streams service returned an unexpected payload shape",
+        "shape",
+      );
+    }
+
+    return payload as StreamJsonLd;
   } catch (error) {
     if (error instanceof StreamsServiceError && error.status === 404) {
       return null;
