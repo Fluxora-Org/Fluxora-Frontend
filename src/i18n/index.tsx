@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useState, ReactNode } from "react
 import { en } from "./en";
 import { es } from "./es";
 import { createPseudoLocale } from "./zx";
+import { setFormattingLocale } from "../lib/formatters";
 
 /**
  * Supported locales in the application.
@@ -204,6 +205,8 @@ export function I18nProvider({ children, defaultLocale = "en" }: I18nProviderPro
     if (typeof document !== "undefined") {
       document.documentElement.lang = locale;
     }
+    // Keep number/date formatting in sync with the selected app locale.
+    setFormattingLocale(locale);
     try {
       window.localStorage?.setItem(LOCALE_STORAGE_KEY, locale);
     } catch {
