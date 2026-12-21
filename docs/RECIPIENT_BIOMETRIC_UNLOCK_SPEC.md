@@ -2,7 +2,7 @@
 
 > **Status**: Implemented
 > **WCAG Level**: 2.1 AA
-> **Scope**: `src/pages/Recipient.tsx`, `src/pages/Recipient.css`
+> **Scope**: `src/lib/securityGate.ts`, `src/hooks/useSecurityGate.ts`, `src/pages/Recipient.tsx`, `src/pages/Recipient.css`
 
 ---
 
@@ -27,6 +27,8 @@ The wallet's own signing prompt remains the sole cryptographic authorization gat
 
 | Component | Location | Purpose |
 |---|---|---|
+| Security gate state machine, option builders, PIN hashing | `src/lib/securityGate.ts` | Pure reducer, WebAuthn option builders, SHA-256 PIN verifier, credential checks |
+| `useSecurityGate` hook | `src/hooks/useSecurityGate.ts` | Owns gate state, WebAuthn calls, timers, account-change reset |
 | Security Gate Settings Card | `Recipient.tsx` (inline JSX) | Toggle the feature on/off, update PIN |
 | Enrollment Modal | `Recipient.tsx` (inline JSX) | Register biometrics + set backup PIN |
 | Verification Modal | `Recipient.tsx` (inline JSX) | Per-withdraw biometric or PIN confirmation |
@@ -86,10 +88,10 @@ The wallet's own signing prompt remains the sole cryptographic authorization gat
 ```
 not-enrolled
   → [Enable clicked] → check-support (if biometric supported) OR set-pin (if not)
-  → [Register Biometrics clicked] → set-pin (on success) / error shown (on failure)
+  → [Register Biometrics clicked] → set-pin (on success with a returned rawId) / error shown (on failure); unsupported WebAuthn never auto-advances
   → [Skip — use PIN only clicked] → set-pin
   → [4 digits entered in set-pin] → confirm-pin (auto-advance after 300ms)
-  → [PINs match in confirm-pin] → success (auto-advance after 300ms)
+  → [PINs match in confirm-pin] → hash PIN with a per-session salt, discard the plain PIN, enable gate, success (auto-advance after 300ms)
   → [PINs mismatch] → error shown, confirm-pin cleared
   → [Done clicked] → modal closes, settings card shows "Active" badge
 ```
@@ -109,15 +111,16 @@ not-enrolled
 
 ```
 handleWithdraw clicked
-  → [gate enabled] → prompt-active (if biometric enrolled+supported)
-                   → unsupported-device-fallback (if not)
-  → prompt-active → prompt-succeeded (on biometric OK) → executeOnChainWithdraw()
+  → [gate enabled] → prompt-active (if biometric enrolled + supported + credential stored)
+                   → unsupported-device-fallback (otherwise — never auto-success)
+  → prompt-active → prompt-succeeded (only when assertion rawId matches enrolled credential id)
                  → prompt-cancelled (on NotAllowedError / AbortError)
-                 → prompt-failed (on other errors)
+                 → prompt-failed (on credential mismatch or other errors)
+  → prompt-succeeded → 1s timer (cleared on close/unmount/account change) → executeOnChainWithdraw()
   → prompt-cancelled → prompt-active (Try Again) / unsupported-device-fallback (Use Backup PIN)
   → prompt-failed → prompt-active (Try Again) / unsupported-device-fallback (Use Backup PIN)
-  → unsupported-device-fallback → prompt-succeeded (on PIN match) → executeOnChainWithdraw()
-                                → error shown (on PIN mismatch, cleared)
+  → unsupported-device-fallback → prompt-succeeded (on constant-time PIN hash match) → executeOnChainWithdraw()
+                                → error shown (on PIN mismatch, cleared; gate stays locked)
 ```
 
 ### 3.3 Transaction State Machine
@@ -144,11 +147,11 @@ Result stored in `isBiometricSupported` state. Used to decide whether to show th
 ```typescript
 navigator.credentials.create({
   publicKey: {
-    challenge: Uint8Array(32),       // cryptographically random
+    challenge: Uint8Array(32),       // cryptographically random per attempt
     rp: { name: "Fluxora" },
     user: {
-      id: Uint8Array([1,2,3,4]),     // placeholder user ID
-      name: "recipient@fluxora.xyz",
+      id: Uint8Array(16),            // random 16-byte user handle
+      name: walletAddress,           // derived from the connected wallet address
       displayName: "Recipient"
     },
     pubKeyCredParams: [{ type: "public-key", alg: -7 }],
@@ -161,8 +164,9 @@ navigator.credentials.create({
 })
 ```
 
-On success: stores `fluxora_biometric_enrolled = "true"` in localStorage.
-On failure: displays error message in enrollment modal.
+The created credential's `rawId` is base64url-encoded and kept in memory on the
+gate state. If WebAuthn is unsupported, enrollment fails with an error and does
+not advance to PIN setup or mark biometrics as enrolled.
 
 ### 4.3 Biometric Verification (per-withdraw)
 
@@ -171,24 +175,41 @@ navigator.credentials.get({
   publicKey: {
     challenge: Uint8Array(32),
     timeout: 60000,
-    userVerification: "required"
+    userVerification: "required",
+    allowCredentials: [
+      { type: "public-key", id: base64UrlDecode(enrolledCredentialId) }
+    ]
   }
 })
 ```
 
+The returned `PublicKeyCredential.rawId` must match the enrolled credential id;
+a missing or mismatched credential transitions to `prompt-failed` and never
+calls the success path. If WebAuthn support or the credential disappears at
+runtime, verification falls back to the PIN pad instead of auto-succeeding.
+
 **Error handling:**
 - `NotAllowedError` / `AbortError` → `prompt-cancelled`
-- Other errors → `prompt-failed` with error message
+- Missing/mismatched credential or other errors → `prompt-failed`
 
 ---
 
 ## 5. Persistence Layer
 
-| localStorage Key | Type | Purpose |
+The gate follows `docs/BROWSER_STORAGE_SECURITY.md`: it is **in-memory only**
+and resets on page reload and whenever the connected wallet account changes.
+
+| State | Storage | Notes |
 |---|---|---|
-| `fluxora_biometric_enrolled` | `"true"` \| absent | Whether biometric was registered |
-| `fluxora_backup_pin` | 4-digit string | Backup PIN (plaintext — local UX gate only) |
-| `fluxora_security_gate_enabled` | `"true"` \| absent | Master toggle for the security gate |
+| Gate enabled / enrolled flags | Memory (`useSecurityGate`) | Reset on reload and account change |
+| Enrolled credential `rawId` | Memory (base64url) | Never persisted |
+| Backup PIN verifier | Memory (`salt` + SHA-256 hash via `crypto.subtle`) | Plain PIN discarded after enrollment |
+| Legacy `fluxora_backup_pin`, `fluxora_biometric_enrolled`, `fluxora_security_gate_enabled` | Cleared only | No longer written; removed on account-storage clear to purge old clients |
+
+Because the gate state is in memory, reloading disables the gate until it is
+enrolled again. The user-facing copy and docs must not imply server-side or
+cross-reload protection; the Freighter wallet's signing prompt remains the
+authoritative authorization step.
 
 ---
 
@@ -479,18 +500,20 @@ All interactive elements meet minimum 44×44px touch target:
 
 | Scenario | Behavior |
 |---|---|
-| Device lacks WebAuthn | Skip biometric step, go directly to PIN setup |
+| Device lacks WebAuthn | Skip biometric step, go directly to PIN setup; verification falls back to PIN and never auto-succeeds |
+| WebAuthn credential mismatch | Verification fails closed (`prompt-failed`), withdrawal does not run |
 | Biometric enrollment fails | Show error in enrollment modal, allow retry or skip to PIN |
 | Biometric verification fails | Show error + "Try Again" + "Use Backup PIN" |
 | Biometric cancelled by user | Show "cancelled" state + "Try Again" + "Use Backup PIN" |
 | PIN mismatch during enrollment | Show error, clear confirm input, stay on confirm-pin step |
-| PIN mismatch during verification | Show error, clear PIN input, stay on PIN fallback |
+| PIN mismatch during verification | Show error, clear PIN input, stay on PIN fallback (gate remains locked) |
 | Wallet disconnected while modal open | Modal remains open, action will fail gracefully |
+| Wallet account changes | Gate state, enrollment, timers, and modals reset |
 | Network mismatch | Withdraw button disabled, no modal interaction |
 | Balance is zero | Withdraw button disabled |
-| localStorage unavailable | Feature degrades gracefully (state resets on reload) |
-| Modal backdrop click | Closes modal, cancels any pending biometric |
-| Escape key | Closes modal, cancels any pending biometric |
+| Browser storage unavailable | Feature is unaffected (gate state is in memory only) |
+| Modal backdrop click | Closes modal, cancels pending timers/biometric verification |
+| Escape key | Closes modal, cancels pending timers/biometric verification |
 | Focus trap | Tab cycles within modal only |
 
 ---
@@ -587,6 +610,12 @@ All interactive elements meet minimum 44×44px touch target:
 
 | File | Changes |
 |---|---|
-| `src/pages/Recipient.tsx` | Settings card JSX, enrollment modal JSX, verification modal JSX, import cleanup |
+| `src/lib/securityGate.ts` | Pure reducer, WebAuthn option builders, credential-id checks, salted SHA-256 PIN hashing |
+| `src/hooks/useSecurityGate.ts` | Gate hook: WebAuthn enrollment/verification, fail-closed support detection, timers, account-change reset |
+| `src/pages/Recipient.tsx` | Settings card, enrollment modal, verification modal, wired to `useSecurityGate` |
+| `src/lib/browserStorage.ts` | Legacy security-gate storage keys documented as clear-only |
+| `src/i18n/en.ts` | Security gate UI/error translation keys |
+| `src/lib/__tests__/securityGate.test.ts` | Unit tests for builders, hashing, credential matching, reducer |
+| `src/hooks/__tests__/useSecurityGate.test.tsx` | Hook tests for fail-closed paths, timers, PIN mismatch, account reset |
 | `src/pages/Recipient.css` | Pre-existing (lines 808-1202) — no changes needed |
 | `docs/RECIPIENT_BIOMETRIC_UNLOCK_SPEC.md` | This document |
