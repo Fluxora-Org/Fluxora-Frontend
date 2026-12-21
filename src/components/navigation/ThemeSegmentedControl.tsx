@@ -19,12 +19,18 @@ export default function ThemeSegmentedControl() {
   const buttonRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, index: number) => {
-    let nextIndex = index;
+    let nextIndex: number;
     if (e.key === "ArrowRight" || e.key === "ArrowDown") {
       nextIndex = (index + 1) % options.length;
       e.preventDefault();
     } else if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
       nextIndex = (index - 1 + options.length) % options.length;
+      e.preventDefault();
+    } else if (e.key === "Home") {
+      nextIndex = 0;
+      e.preventDefault();
+    } else if (e.key === "End") {
+      nextIndex = options.length - 1;
       e.preventDefault();
     } else {
       return;
@@ -32,11 +38,9 @@ export default function ThemeSegmentedControl() {
 
     const nextValue = options[nextIndex].value;
     setThemePreference(nextValue);
-
-    // Wait for state transition to complete, then focus
-    setTimeout(() => {
-      buttonRefs.current[nextIndex]?.focus();
-    }, 0);
+    // Roomy radios are always mounted, so focus can move in the same tick as
+    // the selection without waiting for a state transition.
+    buttonRefs.current[nextIndex]?.focus();
   };
 
   return (
