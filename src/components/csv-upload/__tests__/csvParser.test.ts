@@ -114,6 +114,30 @@ describe('parseCsvNumber', () => {
   it('returns NaN for a non-numeric string', () => {
     expect(parseCsvNumber('abc')).toBeNaN();
   });
+
+  it('rejects trailing alphabetic characters', () => {
+    expect(parseCsvNumber('100abc')).toBeNaN();
+  });
+
+  it('rejects trailing unit text', () => {
+    expect(parseCsvNumber('12 USDC')).toBeNaN();
+    expect(parseCsvNumber('5days')).toBeNaN();
+  });
+
+  it('rejects multiple decimal points', () => {
+    expect(parseCsvNumber('1.2.3')).toBeNaN();
+  });
+
+  it('rejects misplaced commas', () => {
+    expect(parseCsvNumber('1,0')).toBeNaN();
+    expect(parseCsvNumber('12,34')).toBeNaN();
+    expect(parseCsvNumber(',123')).toBeNaN();
+  });
+
+  it('accepts properly grouped thousands separators', () => {
+    expect(parseCsvNumber('1,234.56')).toBe(1234.56);
+    expect(parseCsvNumber('12,345,678.90')).toBe(12345678.9);
+  });
 });
 
 describe('normaliseLineEndings', () => {
@@ -272,6 +296,33 @@ describe('validateRow', () => {
     });
     expect(result.isValid).toBe(false);
     expect(Object.keys(result.fieldErrors)).toHaveLength(4);
+  });
+
+  it('rejects malformed numeric fields with trailing characters or bad separators', () => {
+    const result = validateRow({
+      recipient: VALID_ADDR,
+      depositAmount: '100abc',
+      accrualRatePerDay: '12 USDC',
+      durationDays: '5days',
+    });
+    expect(result.isValid).toBe(false);
+    expect(result.fieldErrors.deposit_amount).toBe('Deposit must be a positive number');
+    expect(result.fieldErrors.accrual_rate_per_day).toBe('Rate must be a positive number');
+    expect(result.fieldErrors.duration_days).toBe('Duration must be 1?3,650 days');
+  });
+
+  it('rejects multiple dots and misplaced commas in numeric fields', () => {
+    const multiDot = validateRow({
+      ...baseRow,
+      depositAmount: '1.2.3',
+    });
+    expect(multiDot.fieldErrors.deposit_amount).toBe('Deposit must be a positive number');
+
+    const misplacedComma = validateRow({
+      ...baseRow,
+      accrualRatePerDay: '1,0',
+    });
+    expect(misplacedComma.fieldErrors.accrual_rate_per_day).toBe('Rate must be a positive number');
   });
 });
 
