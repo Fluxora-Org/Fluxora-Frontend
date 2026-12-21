@@ -188,4 +188,12 @@ export const es: Partial<TranslationCatalog> = {
   "csvUpload.preview.statusSkipped": "Omitido",
   "csvUpload.preview.fixBtn": "Arreglar",
   "csvUpload.preview.skipBtn": "Omitir fila",
+
+  // Treasury Chart Shell
+  "treasuryChart.viewAs.table": "Ver como tabla",
+  "treasuryChart.viewAs.diagram": "Ver como diagrama",
+  "treasuryChart.viewAs.heatmap": "Ver como mapa de calor",
+  "treasuryChart.viewAs.treemap": "Ver como mapa de árbol",
+  "treasuryChart.retry": "Reintentar",
+  "treasuryChart.loading": "Cargando gráfico...",
 };

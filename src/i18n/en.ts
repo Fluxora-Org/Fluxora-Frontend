@@ -640,4 +640,12 @@ export const en = {
   "streamDetail.error.contract.unknown": "The smart contract rejected this transaction. Check the details and try again.",
   "streamDetail.error.rejected": "Transaction signature was declined in your wallet. Stream status was not changed.",
   "streamDetail.error.generic": "Transaction failed. Stream status has been restored.",
+
+  // ─── Treasury Chart Shell (shared across Sankey, Heatmap, Treemap) ──────────
+  "treasuryChart.viewAs.table": "View as table",
+  "treasuryChart.viewAs.diagram": "View as diagram",
+  "treasuryChart.viewAs.heatmap": "View as heatmap",
+  "treasuryChart.viewAs.treemap": "View as treemap",
+  "treasuryChart.retry": "Retry",
+  "treasuryChart.loading": "Loading chart...",
 };
