@@ -268,4 +268,17 @@ describe('error-row determinism across parses', () => {
     if (!resultPost || resultPost.type !== 'result') return;
     expect(normalizeRows(resultPost.result.rows)).toEqual(normalizeRows(direct.rows));
   });
+
+  it('matches the direct parser when rejecting duplicate headers', async () => {
+    const csv = `recipient,Amount,amount,duration_days\n${VALID_ADDR},100,200,30\n`;
+
+    const chunked = await parseCsvChunked(csv, undefined, () => false);
+    const direct = parseAndValidateCsv(csv);
+
+    expect(chunked).not.toBeNull();
+    expect(chunked!.parseError).toBe(direct.parseError);
+    expect(chunked!.parseError).toBe('Column "amount" appears more than once in the header row.');
+    expect(chunked!.headersMatch).toBe(false);
+    expect(chunked!.rows).toHaveLength(0);
+  });
 });
