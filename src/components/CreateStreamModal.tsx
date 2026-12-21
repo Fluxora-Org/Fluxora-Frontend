@@ -1,15 +1,14 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import './CreateStreamModal.css';
-import { InputField } from './InputField';
-import { InputWithUnit } from './InputWithUnit';
-import RecipientAddressPicker from './RecipientAddressPicker';
 import {
   formatAmountString,
   multiplyAmountStrings,
   parseAmountString,
   toSmallestUnitsString,
 } from '../lib/amountPrecision';
-import { InfoTooltip } from './InfoTooltip';
+import { RecipientAmountSection } from './create-stream/RecipientAmountSection';
+import { RateScheduleSection } from './create-stream/RateScheduleSection';
+import { StreamReviewSummary } from './create-stream/StreamReviewSummary';
 import { useModalAccessibility } from './useModalAccessibility';
 import { useWallet } from './wallet-connect/Walletcontext';
 import { useToast } from './toast/ToastProvider';
@@ -31,7 +30,6 @@ import {
 import {
   computeStreamEndDate,
   validateCliffBeforeEnd,
-  formatLocalDateTime,
   isBeforeLocalDateTime,
   isDateTimeInPast,
 } from '../lib/createStreamDates';
@@ -40,7 +38,6 @@ import { useI18n } from '../i18n';
 import { CsvDropZone } from './csv-upload/CsvDropZone';
 import ColumnMappingStep from './csv-upload/ColumnMappingStep';
 import PreviewValidateStep from './csv-upload/PreviewValidateStep';
-import TruncatedAddress from './common/TruncatedAddress';
 import AccrualPreview from './AccrualPreview';
 import { parseCsvNumber } from './csv-upload/csvParser';
 import { CsvParseCancelledError, parseCsvAsync } from './csv-upload/csvParseClient';
@@ -1526,6 +1523,72 @@ export default function CreateStreamModal({
 
   if (!isOpen) return null;
 
+  // Derived per-field validation errors shared across wizard and advanced modes
+  const derivedRecipientError = !recipient.trim()
+    ? t("createStream.validation.recipientRequired")
+    : wallet.connected &&
+        wallet.address &&
+        recipient.trim().toLowerCase() === wallet.address.toLowerCase()
+      ? 'Recipient cannot be the same as the connected wallet address.'
+      : !isValidStellarAddress(recipient.trim())
+        ? t("createStream.validation.recipientInvalid")
+        : undefined;
+
+  const depositAmountNum = parseFloat(depositAmount.replace(/,/g, ''));
+  const derivedDepositError =
+    !depositAmount.trim() || isNaN(depositAmountNum) || depositAmountNum <= 0
+      ? t("createStream.validation.depositPositive")
+      : undefined;
+
+  const derivedAccrualRateError = validateAccrualRate(accrualRate, t);
+  const derivedDurationError = validateDuration(duration, t);
+
+  const derivedCustomStartDateError = !customStartDate
+    ? t("createStream.validation.startDateRequired")
+    : isDateTimeInPast(customStartDate)
+      ? t("createStream.validation.startDateFuture")
+      : undefined;
+
+  const derivedCliffDateError = !cliffDate
+    ? t("createStream.validation.cliffDateRequired")
+    : isDateTimeInPast(cliffDate)
+      ? t("createStream.validation.cliffDatePast")
+      : startTimeOption === 'custom' &&
+          customStartDate &&
+          isBeforeLocalDateTime(cliffDate, customStartDate)
+        ? t("createStream.validation.cliffDateAfterStart")
+        : (() => {
+            const startMs =
+              startTimeOption === 'custom' && customStartDate
+                ? new Date(customStartDate).getTime()
+                : Date.now();
+            const endDate = computeStreamEndDate(
+              new Date(startMs),
+              parseFloat(duration),
+            );
+            if (endDate) {
+              const msg = validateCliffBeforeEnd(new Date(cliffDate), endDate);
+              if (msg) return msg;
+            }
+            return undefined;
+          })();
+
+  const recipientAmountErrors = {
+    recipient: derivedRecipientError,
+    depositAmount: derivedDepositError,
+  };
+
+  const rateScheduleErrors = {
+    accrualRate: derivedAccrualRateError,
+    duration: derivedDurationError,
+    customStartDate: derivedCustomStartDateError,
+    cliffDate: derivedCliffDateError,
+  };
+
+  const reviewRecipient = recipient.trim();
+  const reviewDeposit = formatReviewDeposit(depositAmount);
+  const durationUnit = formatDurationUnit(duration, t);
+
   return (
     <div className="modal-overlay create-stream-overlay" onClick={handleClose}>
       <div
@@ -1877,87 +1940,34 @@ export default function CreateStreamModal({
               <span>{error}</span>
             </div>
           )}
-          {currentStep === 1 && (
+          {wizardMode && currentStep === 1 && (
           <>
             <hr className="divider" />
             <div className="section-header">
               <h3>{t("createStream.step1.header")}</h3>
               <p>{t("createStream.step1.subheader")}</p>
             </div>
-            {(() => {
-              // Derived per-field validation state (not stored, computed inline)
-              const recipientError = touched.recipient
-                ? (!recipient.trim()
-                    ? t("createStream.validation.recipientRequired")
-                    : (wallet.connected && wallet.address && recipient.trim().toLowerCase() === wallet.address.toLowerCase())
-                    ? 'Recipient cannot be the same as the connected wallet address.'
-                    : !isValidStellarAddress(recipient.trim())
-                    ? t("createStream.validation.recipientInvalid")
-                    : undefined)
-                : undefined;
-              const recipientSuccess = touched.recipient && !recipientError && recipient.trim().length > 0;
-
-              const depositAmountNum = parseFloat(depositAmount.replace(/,/g, ''));
-              const depositError = touched.depositAmount
-                ? (!depositAmount.trim() || isNaN(depositAmountNum) || depositAmountNum <= 0
-                    ? t("createStream.validation.depositPositive")
-                    : undefined)
-                : undefined;
-              const depositSuccess = touched.depositAmount && !depositError && depositAmount.trim().length > 0;
-
-              return (
-                <>
-                  <InputField
-                    id="create-stream-recipient"
-                    label={t("createStream.step1.recipientLabel")}
-                    required
-                    error={recipientError}
-                    helperText={t("createStream.step1.recipientHelper")}
-                    success={recipientSuccess}
-                  >
-                    <RecipientAddressPicker
-                      value={recipient}
-                      onRecipientChange={(value) => {
-                        setRecipient(value);
-                        if (errors.recipient) setErrors(prev => ({ ...prev, recipient: undefined }));
-                      }}
-                      ref={recipientInputRef}
-                      onBlur={() => handleBlur('recipient')}
-                      placeholder={t("createStream.step1.recipientPlaceholder")}
-                    />
-                  </InputField>
-
-                  <InputField
-                    id="create-stream-deposit"
-                    label={t("createStream.step1.depositLabel")}
-                    required
-                    error={depositError}
-                    helperText={t("createStream.step1.depositHelper")}
-                    success={depositSuccess}
-                  >
-                    <input
-                      type="text"
-                      inputMode="decimal"
-                      className="input-field"
-                      value={depositAmount}
-                      onChange={(e) => {
-                        const v = sanitizeDepositAmountInput(e.target.value);
-                        setDepositAmount(v);
-                        if (errors.depositAmount) setErrors(prev => ({ ...prev, depositAmount: undefined }));
-                      }}
-                      onBlur={() => handleBlur('depositAmount')}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          e.preventDefault();
-                          handleNext();
-                        }
-                      }}
-                      placeholder={t("createStream.step1.depositPlaceholder")}
-                    />
-                  </InputField>
-
-                  {/* Stream Label Color Swatch Picker & Live Contrast Check */}
-                  <div className="label-color-section" role="region" aria-labelledby="label-color-heading">
+            <RecipientAmountSection
+              recipient={recipient}
+              depositAmount={depositAmount}
+              errors={recipientAmountErrors}
+              touched={touched}
+              recipientInputRef={recipientInputRef}
+              onRecipientChange={(value) => {
+                setRecipient(value);
+                if (errors.recipient) setErrors(prev => ({ ...prev, recipient: undefined }));
+              }}
+              onRecipientBlur={() => handleBlur('recipient')}
+              onDepositAmountChange={(raw) => {
+                const v = sanitizeDepositAmountInput(raw);
+                setDepositAmount(v);
+                if (errors.depositAmount) setErrors(prev => ({ ...prev, depositAmount: undefined }));
+              }}
+              onDepositAmountBlur={() => handleBlur('depositAmount')}
+              onDepositEnter={handleNext}
+            >
+              {/* Stream Label Color Swatch Picker & Live Contrast Check */}
+              <div className="label-color-section" role="region" aria-labelledby="label-color-heading">
                     <div className="label-color-header">
                       <label id="label-color-heading" className="label-color-title">
                         Stream Label Color <span style={{ color: 'var(--muted)', fontWeight: 'normal' }}>(Optional)</span>
@@ -2149,10 +2159,8 @@ export default function CreateStreamModal({
                         </div>
                       </div>
                     )}
-                      </div>
-                    </>
-                  );
-                })()}
+              </div>
+            </RecipientAmountSection>
             <div className="info-box" role="region" aria-labelledby="info-box-title">
               <div id="info-box-title" className="info-box-title">{t("createStream.step1.infoBoxTitle")}</div>
               <p className="info-box-text">
@@ -2161,50 +2169,7 @@ export default function CreateStreamModal({
             </div>
           </>
         )}
-        {currentStep === 2 && (() => {
-          // Derived per-field validation state for step 2
-          const accrualRateError = touched.accrualRate
-            ? validateAccrualRate(accrualRate, t)
-            : undefined;
-          const accrualRateSuccess = touched.accrualRate && !accrualRateError && accrualRate.trim().length > 0;
-
-          const durationError = touched.duration
-            ? validateDuration(duration, t)
-            : undefined;
-          const durationSuccess = touched.duration && !durationError && duration.trim().length > 0;
-
-          const customStartDateError = (startTimeOption === 'custom' && touched.customStartDate)
-            ? (!customStartDate
-                ? t("createStream.validation.startDateRequired")
-                : isDateTimeInPast(customStartDate)
-                ? t("createStream.validation.startDateFuture")
-                : undefined)
-            : undefined;
-          const customStartDateSuccess = startTimeOption === 'custom' && touched.customStartDate && !customStartDateError && Boolean(customStartDate);
-
-          const cliffDateError = (cliffEnabled && touched.cliffDate)
-            ? (!cliffDate
-                ? t("createStream.validation.cliffDateRequired")
-                : isDateTimeInPast(cliffDate)
-                ? t("createStream.validation.cliffDatePast")
-                : (startTimeOption === 'custom' && customStartDate && isBeforeLocalDateTime(cliffDate, customStartDate))
-                ? t("createStream.validation.cliffDateAfterStart")
-                : (() => {
-                    // Cross-field: cliff must be on or before the stream end date.
-                    const startMs = startTimeOption === 'custom' && customStartDate
-                      ? new Date(customStartDate).getTime()
-                      : Date.now();
-                    const endDate = computeStreamEndDate(new Date(startMs), parseFloat(duration));
-                    if (endDate) {
-                      const msg = validateCliffBeforeEnd(new Date(cliffDate), endDate);
-                      if (msg) return msg;
-                    }
-                    return undefined;
-                  })())
-            : undefined;
-          const cliffDateSuccess = cliffEnabled && touched.cliffDate && !cliffDateError && Boolean(cliffDate);
-
-          return (
+        {wizardMode && currentStep === 2 && (
           <>
             <hr className="divider" />
 
@@ -2216,247 +2181,35 @@ export default function CreateStreamModal({
               </p>
             </div>
 
-            {/* Stream Rate */}
-            <div className="form-group">
-              <label htmlFor="create-stream-accrual-rate" className="form-label">
-                {t("createStream.step2.rateLabel")}
-                {<span className="required" aria-hidden="true"> *</span>}
-                <InfoTooltip
-                  id="stream-rate-tooltip"
-                  title={t("createStream.step2.rateTooltipTitle")}
-                  ariaLabel={t("createStream.step2.rateTooltipAria")}
-                  content={
-                    <>
-                      <p>
-                        {t("createStream.step2.rateTooltipBody1")}
-                      </p>
-                      <p style={{ marginTop: '8px', fontWeight: 500 }}>
-                        {t("createStream.step2.rateTooltipBody2")}
-                      </p>
-                    </>
-                  }
-                />
-              </label>
-              <div className={`input-container ${accrualRateError ? 'input-container--error' : accrualRateSuccess ? 'input-container--success' : ''}`.trim()}>
-                <InputWithUnit
-                  id="create-stream-accrual-rate"
-                  unit="USDC / day"
-                  type="text"
-                  inputMode="decimal"
-                  value={accrualRate}
-                  onChange={(e) => setAccrualRate(e.target.value)}
-                  onBlur={() => handleBlur('accrualRate')}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      document.getElementById('create-stream-duration')?.focus();
-                    }
-                  }}
-                  placeholder="0.00"
-                  hasError={Boolean(accrualRateError)}
-                  aria-required="true"
-                  aria-describedby={accrualRateError ? 'create-stream-accrual-rate-error' : 'create-stream-accrual-rate-hint'}
-                  keyboardHint="Enter ↵"
-                />
-              </div>
-              {accrualRateError && (
-                <span id="create-stream-accrual-rate-error" className="validation-message validation-message--error" role="alert">
-                  <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none" xmlns="http://www.w3.org/2000/svg" style={{ flexShrink: 0 }}>
-                    <circle cx="6" cy="6" r="5.5" stroke="currentColor" />
-                    <path d="M6 3.5V6.5" stroke="currentColor" strokeLinecap="round" />
-                    <circle cx="6" cy="8.5" r="0.5" fill="currentColor" />
-                  </svg>
-                  {accrualRateError}
-                </span>
-              )}
-              {!accrualRateError && (
-                <span id="create-stream-accrual-rate-hint" className="validation-message validation-message--hint" role="status">
-                  {t("createStream.step2.rateHint")}
-                </span>
-              )}
-            </div>
-
-            {/* Stream Duration */}
-            <div className="form-group">
-              <label htmlFor="create-stream-duration" className="form-label">
-                {t("createStream.step2.durationLabel")}
-                {<span className="required" aria-hidden="true"> *</span>}
-                <InfoTooltip
-                  id="stream-duration-tooltip"
-                  title={t("createStream.step2.durationTooltipTitle")}
-                  ariaLabel={t("createStream.step2.durationTooltipAria")}
-                  content={
-                    <>
-                      <p>
-                        {t("createStream.step2.durationTooltipBody1")}
-                      </p>
-                      <p style={{ marginTop: '8px' }}>
-                        {t("createStream.step2.durationTooltipBody2")}
-                      </p>
-                    </>
-                  }
-                />
-              </label>
-              <div className={`input-container ${durationError ? 'input-container--error' : durationSuccess ? 'input-container--success' : ''}`.trim()}>
-                <InputWithUnit
-                  id="create-stream-duration"
-                  unit="days"
-                  type="text"
-                  inputMode="decimal"
-                  value={duration}
-                  onChange={(e) => setDuration(e.target.value)}
-                  onBlur={() => handleBlur('duration')}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      handleNext();
-                    }
-                  }}
-                  placeholder="1"
-                  hasError={Boolean(durationError)}
-                  aria-required="true"
-                  aria-describedby={durationError ? 'create-stream-duration-error' : 'create-stream-duration-hint'}
-                  keyboardHint="Enter ↵"
-                />
-              </div>
-              {durationError && (
-                <span id="create-stream-duration-error" className="validation-message validation-message--error" role="alert">
-                  <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none" xmlns="http://www.w3.org/2000/svg" style={{ flexShrink: 0 }}>
-                    <circle cx="6" cy="6" r="5.5" stroke="currentColor" />
-                    <path d="M6 3.5V6.5" stroke="currentColor" strokeLinecap="round" />
-                    <circle cx="6" cy="8.5" r="0.5" fill="currentColor" />
-                  </svg>
-                  {durationError}
-                </span>
-              )}
-              {!durationError && (
-                <span id="create-stream-duration-hint" className="validation-message validation-message--hint" role="status">
-                  {t("createStream.step2.durationHint")}
-                </span>
-              )}
-            </div>
-
-            {/* Start Time */}
-            <div className="form-group">
-              <label className="form-label">{t("createStream.step2.startTimeLabel")}</label>
-              <div className="segmented-control">
-                <button
-                  className={`segment-btn ${startTimeOption === 'now' ? 'active' : ''}`}
-                  onClick={() => setStartTimeOption('now')}
-                >
-                  {t("createStream.step2.startNowBtn")}
-                </button>
-                <button
-                  className={`segment-btn ${startTimeOption === 'custom' ? 'active' : ''}`}
-                  onClick={() => setStartTimeOption('custom')}
-                >
-                  {t("createStream.step2.customDateBtn")}
-                </button>
-              </div>
-              {startTimeOption === 'custom' && (
-                <div style={{ marginTop: '0.75rem' }}>
-                  <InputField
-                    id="create-stream-custom-start-date"
-                    label={t("createStream.step2.customStartDateLabel")}
-                    required
-                    error={customStartDateError}
-                    helperText={t("createStream.step2.customStartDateHelper")}
-                    success={customStartDateSuccess}
-                  >
-                    <input
-                      type="datetime-local"
-                      className="input-field"
-                      value={customStartDate}
-                      onChange={(e) => setCustomStartDate(e.target.value)}
-                      onBlur={() => handleBlur('customStartDate')}
-                    />
-                  </InputField>
-                </div>
-              )}
-            </div>
-
-            {/* Cliff Period */}
-            <div className="form-group">
-              <label className="form-label">
-                {t("createStream.step2.cliffPeriodLabel")}{' '}
-                <span style={{ color: 'var(--muted)', fontWeight: 'normal' }}>{t("createStream.step2.optionalLabel")}</span>
-                <InfoTooltip
-                  id="cliff-tooltip"
-                  title={t("createStream.step2.cliffTooltipTitle")}
-                  ariaLabel={t("createStream.step2.cliffTooltipAria")}
-                  content={
-                    <>
-                      <p>
-                        {t("createStream.step2.cliffTooltipBody1")}
-                      </p>
-                      <ul style={{ marginTop: '4px', marginLeft: '16px', listStyle: 'disc' }}>
-                        <li>{t("createStream.step2.cliffTooltipList1")}</li>
-                        <li>{t("createStream.step2.cliffTooltipList2")}</li>
-                        <li>{t("createStream.step2.cliffTooltipList3")}</li>
-                      </ul>
-                      <p style={{ marginTop: '8px' }}>
-                        {t("createStream.step2.cliffTooltipBody2")}
-                      </p>
-                      <p style={{ marginTop: '8px' }}>
-                        {t("createStream.step2.cliffTooltipBody3")}
-                      </p>
-                    </>
-                  }
-                />
-              </label>
-              <div className="toggle-container" onClick={() => setCliffEnabled(!cliffEnabled)}>
-                <div className={`toggle-switch ${cliffEnabled ? 'on' : ''}`}>
-                  <div className="toggle-knob" />
-                </div>
-                <span>{t("createStream.step2.enableCliffLabel")}</span>
-              </div>
-              <span className="validation-message validation-message--hint">
-                {t("createStream.step2.cliffHint")}
-              </span>
-              {cliffEnabled && (
-                <div style={{ marginTop: '0.75rem' }}>
-                  <InputField
-                    id="create-stream-cliff-date"
-                    label={t("createStream.step2.cliffDateLabel")}
-                    required
-                    error={cliffDateError}
-                    helperText={t("createStream.step2.cliffDateHelper")}
-                    success={cliffDateSuccess}
-                  >
-                    <input
-                      type="datetime-local"
-                      className="input-field"
-                      value={cliffDate}
-                      onChange={(e) => setCliffDate(e.target.value)}
-                      onBlur={() => handleBlur('cliffDate')}
-                    />
-                  </InputField>
-                </div>
-              )}
-            </div>
-
-            {/* Deposit Summary */}
-            <div className="deposit-summary">
-              <div className="deposit-box">
-                <div className="deposit-label">{t("createStream.step2.requiredDepositLabel")}</div>
-                <div className={`deposit-value ${parseFloat(requiredDeposit) > userDeposit ? 'required' : ''}`}>
-                  {requiredDeposit} USDC
-                </div>
-              </div>
-              <div className="deposit-box">
-                <div className="deposit-label">{t("createStream.step2.yourDepositLabel")}</div>
-                <div className="deposit-value">{userDeposit.toFixed(2)} USDC</div>
-              </div>
-            </div>
+            <RateScheduleSection
+              accrualRate={accrualRate}
+              duration={duration}
+              startTimeOption={startTimeOption}
+              customStartDate={customStartDate}
+              cliffEnabled={cliffEnabled}
+              cliffDate={cliffDate}
+              requiredDeposit={requiredDeposit}
+              userDeposit={userDeposit}
+              errors={rateScheduleErrors}
+              touched={touched}
+              onAccrualRateChange={setAccrualRate}
+              onAccrualRateBlur={() => handleBlur('accrualRate')}
+              onDurationChange={setDuration}
+              onDurationBlur={() => handleBlur('duration')}
+              onDurationEnter={handleNext}
+              onStartTimeOptionChange={setStartTimeOption}
+              onCustomStartDateChange={setCustomStartDate}
+              onCustomStartDateBlur={() => handleBlur('customStartDate')}
+              onCliffEnabledChange={setCliffEnabled}
+              onCliffDateChange={setCliffDate}
+              onCliffDateBlur={() => handleBlur('cliffDate')}
+              idPrefix="create-stream"
+            />
           </>
-          );
-        })()}
+        )}
 
-          {currentStep === 3 &&
+          {wizardMode && currentStep === 3 &&
             (() => {
-              const reviewRecipient = recipient.trim();
-              const reviewDeposit = formatReviewDeposit(depositAmount);
-              const durationUnit = formatDurationUnit(duration, t);
               // Accrual-preview inputs mirror buildSubmissionPayload() so the
               // curve reflects exactly what will be submitted.
               const rawStartMs =
@@ -2479,316 +2232,55 @@ export default function CreateStreamModal({
               return (
                 <>
                   <hr className="divider" />
-                  <div className="review-cards">
-                    {/* Recipient card */}
-                    <div className="review-card review-card-vertical">
-                      <div className="review-card-header">
-                        <span className="review-card-icon" aria-hidden="true">
-                          <svg
-                            width="20"
-                            height="20"
-                            fill="none"
-                            viewBox="0 0 24 24"
-                            stroke="currentColor"
-                            strokeWidth={2}
-                          >
-                            <path
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                              d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"
-                            />
-                          </svg>
-                        </span>
-                        <div className="review-card-title">{t("createStream.step3.recipientCardTitle")}</div>
-                        <button
-                          type="button"
-                          className="review-card-edit"
-                          onClick={() => {
-                            resetTransactionState();
-                            setCurrentStep(1);
-                          }}
-                          disabled={isBusyCreating}
-                          aria-label={t("createStream.step3.editRecipientAria")}
-                        >
-                          {t("createStream.step3.editBtn")}
-                          <svg
-                            width="14"
-                            height="14"
-                            fill="none"
-                            viewBox="0 0 24 24"
-                            stroke="currentColor"
-                            strokeWidth={2}
-                            aria-hidden="true"
-                          >
-                            <path
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                              d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"
-                            />
-                          </svg>
-                        </button>
-                      </div>
-                      <div className="review-card-content">
-                        <div className="review-card-sublabel">{t("createStream.step3.addressLabel")}</div>
-                        <TruncatedAddress
-                          address={reviewRecipient}
-                          className="review-card-address"
-                        />
-                      </div>
-                    </div>
-
-                    {/* Deposit card */}
-                    <div className="review-card review-card-vertical">
-                      <div className="review-card-header">
-                        <span className="review-card-icon" aria-hidden="true">
-                          <svg
-                            width="20"
-                            height="20"
-                            fill="none"
-                            viewBox="0 0 24 24"
-                            stroke="currentColor"
-                            strokeWidth={2}
-                          >
-                            <path
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                              d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
-                            />
-                          </svg>
-                        </span>
-                        <div className="review-card-title">{t("createStream.step3.depositCardTitle")}</div>
-                        <button
-                          type="button"
-                          className="review-card-edit"
-                          onClick={() => {
-                            resetTransactionState();
-                            setCurrentStep(1);
-                          }}
-                          disabled={isBusyCreating}
-                          aria-label={t("createStream.step3.editDepositAria")}
-                        >
-                          {t("createStream.step3.editBtn")}
-                          <svg
-                            width="14"
-                            height="14"
-                            fill="none"
-                            viewBox="0 0 24 24"
-                            stroke="currentColor"
-                            strokeWidth={2}
-                            aria-hidden="true"
-                          >
-                            <path
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                              d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"
-                            />
-                          </svg>
-                        </button>
-                      </div>
-                      <div className="review-card-content">
-                        <div className="review-card-amount">
-                          {reviewDeposit}{" "}
-                          <span className="review-card-unit">USDC</span>
+                  <StreamReviewSummary
+                    recipient={reviewRecipient}
+                    reviewDeposit={reviewDeposit}
+                    accrualRate={accrualRate}
+                    duration={duration}
+                    durationUnit={durationUnit}
+                    startTimeOption={startTimeOption}
+                    customStartDate={customStartDate}
+                    cliffEnabled={cliffEnabled}
+                    cliffDate={cliffDate}
+                    onEditStep={(step) => {
+                      resetTransactionState();
+                      setCurrentStep(step);
+                    }}
+                    isBusyCreating={isBusyCreating}
+                    afterCards={
+                      <>
+                        <div className="review-card review-card-vertical">
+                          <div className="review-card-header">
+                            <div className="review-card-title">Accrual preview</div>
+                          </div>
+                          <AccrualPreview
+                            total={reviewTotalMinor}
+                            startMs={reviewStartMs}
+                            cliffMs={reviewCliffMs}
+                            endMs={reviewEndMs}
+                            decimals={USDC_DECIMAL_PLACES}
+                          />
                         </div>
-                      </div>
-                    </div>
 
-                    {/* Rate & schedule card */}
-                    <div className="review-card review-card-schedule-card">
-                      <div className="review-card-schedule-header">
-                        <span className="review-card-icon" aria-hidden="true">
-                          <svg
-                            width="20"
-                            height="20"
-                            fill="none"
-                            viewBox="0 0 24 24"
-                            stroke="currentColor"
-                            strokeWidth={2}
-                          >
-                            <path
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                              d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6"
-                            />
-                          </svg>
-                        </span>
-                        <div className="review-card-title">{t("createStream.step3.rateScheduleCardTitle")}</div>
-                        <button
-                          type="button"
-                          className="review-card-edit"
-                          onClick={() => {
-                            resetTransactionState();
-                            setCurrentStep(2);
-                          }}
-                          disabled={isBusyCreating}
-                          aria-label={t("createStream.step3.editRateScheduleAria")}
-                        >
-                          {t("createStream.step3.editBtn")}
-                          <svg
-                            width="14"
-                            height="14"
-                            fill="none"
-                            viewBox="0 0 24 24"
-                            stroke="currentColor"
-                            strokeWidth={2}
-                            aria-hidden="true"
-                          >
-                            <path
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                              d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"
-                            />
-                          </svg>
-                        </button>
-                      </div>
-                      <div className="review-card-rows">
-                        <div className="review-card-row">
-                          <span
-                            className="review-card-row-icon"
-                            aria-hidden="true"
-                          >
-                            <svg
-                              width="14"
-                              height="14"
-                              fill="none"
-                              viewBox="0 0 24 24"
-                              stroke="currentColor"
-                              strokeWidth={2}
+                        {streamError && (
+                          <div className="review-error-box" role="alert">
+                            <div>
+                              <strong>{t("createStream.step3.errorTitle")}</strong>
+                              <p>{streamError}</p>
+                            </div>
+                            <button
+                              type="button"
+                              className="review-error-retry"
+                              onClick={handleNext}
+                              disabled={txSubmission.status === "submitting" || txSubmission.status === "pending"}
                             >
-                              <path
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                                d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6"
-                              />
-                            </svg>
-                          </span>
-                          <span className="review-card-row-label">{t("createStream.step3.rateLabel")}</span>
-                          <span className="review-card-row-value">
-                            {t("createStream.step3.rateValue", { accrualRate })}
-                          </span>
-                        </div>
-                        <div className="review-card-row">
-                          <span
-                            className="review-card-row-icon"
-                            aria-hidden="true"
-                          >
-                            <svg
-                              width="14"
-                              height="14"
-                              fill="none"
-                              viewBox="0 0 24 24"
-                              stroke="currentColor"
-                              strokeWidth={2}
-                            >
-                              <path
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                                d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"
-                              />
-                            </svg>
-                          </span>
-                          <span className="review-card-row-label">
-                            {t("createStream.step3.durationLabel")}
-                          </span>
-                          <span className="review-card-row-value">
-                            {t("createStream.step3.durationValue", { duration, unit: durationUnit })}
-                          </span>
-                        </div>
-                        <div className="review-card-row">
-                          <span
-                            className="review-card-row-icon"
-                            aria-hidden="true"
-                          >
-                            <svg
-                              width="14"
-                              height="14"
-                              fill="none"
-                              viewBox="0 0 24 24"
-                              stroke="currentColor"
-                              strokeWidth={2}
-                            >
-                              <path
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                                d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"
-                              />
-                            </svg>
-                          </span>
-                          <span className="review-card-row-label">{t("createStream.step3.startLabel")}</span>
-                          <span className="review-card-row-value">
-                            {startTimeOption === "now"
-                              ? t("createStream.step3.startImmediately")
-                              : customStartDate
-                                ? formatLocalDateTime(customStartDate)
-                                : "—"}
-                          </span>
-                        </div>
-                        <div className="review-card-row">
-                          <span
-                            className="review-card-row-icon"
-                            aria-hidden="true"
-                          >
-                            <svg
-                              width="14"
-                              height="14"
-                              fill="none"
-                              viewBox="0 0 24 24"
-                              stroke="currentColor"
-                              strokeWidth={2}
-                            >
-                              <circle cx="12" cy="12" r="10" />
-                              <path strokeLinecap="round" d="M12 6v6" />
-                            </svg>
-                          </span>
-                          <span className="review-card-row-label">{t("createStream.step3.cliffLabel")}</span>
-                          <span className="review-card-row-value">
-                            {cliffEnabled && cliffDate
-                              ? formatLocalDateTime(cliffDate)
-                              : t("createStream.step3.cliffNotSet")}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="review-card review-card-vertical">
-                    <div className="review-card-header">
-                      <div className="review-card-title">Accrual preview</div>
-                    </div>
-                    <AccrualPreview
-                      total={reviewTotalMinor}
-                      startMs={reviewStartMs}
-                      cliffMs={reviewCliffMs}
-                      endMs={reviewEndMs}
-                      decimals={USDC_DECIMAL_PLACES}
-                    />
-                  </div>
-
-                   {streamError && (
-                     <div className="review-error-box" role="alert">
-                       <div>
-                         <strong>{t("createStream.step3.errorTitle")}</strong>
-                         <p>{streamError}</p>
-                       </div>
-                       <button
-                         type="button"
-                         className="review-error-retry"
-                         onClick={handleNext}
-                         disabled={txSubmission.status === "submitting" || txSubmission.status === "pending"}
-                       >
-                         {t("createStream.step3.tryAgainBtn")}
-                       </button>
-                     </div>
-                   )}
-
-                   <div
-                     className="review-warning-box"
-                     role="region"
-                     aria-live="polite"
-                   >
-                     <strong>{t("createStream.step3.warningTitle")}</strong>{" "}
-                     {t("createStream.step3.warningText", { reviewDeposit })}
-                   </div>
+                              {t("createStream.step3.tryAgainBtn")}
+                            </button>
+                          </div>
+                        )}
+                      </>
+                    }
+                  />
 
                    {/* Offline queue banner */}
                    {queuedSubmission && !queueFlushError && (
@@ -2912,77 +2404,26 @@ export default function CreateStreamModal({
                   </p>
                 </div>
                 <div className="advanced-section__body">
-                  {(() => {
-                    const recipientError = touched.recipient
-                      ? (!recipient.trim()
-                          ? t("createStream.validation.recipientRequired")
-                          : (wallet.connected && wallet.address && recipient.trim().toLowerCase() === wallet.address.toLowerCase())
-                          ? 'Recipient cannot be the same as the connected wallet address.'
-                          : !isValidStellarAddress(recipient.trim())
-                          ? t("createStream.validation.recipientInvalid")
-                          : undefined)
-                      : undefined;
-                    const recipientSuccess = touched.recipient && !recipientError && recipient.trim().length > 0;
-                    const depositAmountNum = parseFloat(depositAmount.replace(/,/g, ''));
-                    const depositError = touched.depositAmount
-                      ? (!depositAmount.trim() || isNaN(depositAmountNum) || depositAmountNum <= 0
-                          ? t("createStream.validation.depositPositive")
-                          : undefined)
-                      : undefined;
-                    const depositSuccess = touched.depositAmount && !depositError && depositAmount.trim().length > 0;
-
-                    return (
-                      <>
-                        <InputField
-                          id="create-stream-recipient"
-                          label={t("createStream.step1.recipientLabel")}
-                          required
-                          error={recipientError}
-                          helperText={t("createStream.step1.recipientHelper")}
-                          success={recipientSuccess}
-                        >
-                          <RecipientAddressPicker
-                            value={recipient}
-                            onRecipientChange={(value) => {
-                              setRecipient(value);
-                              if (error) setError(null);
-                            }}
-                            ref={recipientInputRef}
-                            onBlur={() => handleBlur('recipient')}
-                            placeholder={t("createStream.step1.recipientPlaceholder")}
-                          />
-                        </InputField>
-
-                        <InputField
-                          id="create-stream-deposit"
-                          label={t("createStream.step1.depositLabel")}
-                          required
-                          error={depositError}
-                          helperText={t("createStream.step1.depositHelper")}
-                          success={depositSuccess}
-                        >
-                          <input
-                            type="text"
-                            inputMode="decimal"
-                            className="input-field"
-                            value={depositAmount}
-                            onChange={(e) => {
-                              const v = sanitizeDepositAmountInput(e.target.value);
-                              setDepositAmount(v);
-                              if (error) setError(null);
-                            }}
-                            onBlur={() => handleBlur('depositAmount')}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter') {
-                                e.preventDefault();
-                                handleNext();
-                              }
-                            }}
-                            placeholder={t("createStream.step1.depositPlaceholder")}
-                          />
-                        </InputField>
-
-                        <div className="label-color-section" role="region" aria-labelledby="advanced-label-color-heading">
+                  <RecipientAmountSection
+                    recipient={recipient}
+                    depositAmount={depositAmount}
+                    errors={recipientAmountErrors}
+                    touched={touched}
+                    recipientInputRef={recipientInputRef}
+                    onRecipientChange={(value) => {
+                      setRecipient(value);
+                      if (error) setError(null);
+                    }}
+                    onRecipientBlur={() => handleBlur('recipient')}
+                    onDepositAmountChange={(raw) => {
+                      const v = sanitizeDepositAmountInput(raw);
+                      setDepositAmount(v);
+                      if (error) setError(null);
+                    }}
+                    onDepositAmountBlur={() => handleBlur('depositAmount')}
+                    onDepositEnter={handleNext}
+                  >
+                    <div className="label-color-section" role="region" aria-labelledby="advanced-label-color-heading">
                           <div className="label-color-header">
                             <label id="advanced-label-color-heading" className="label-color-title">
                               Stream Label Color <span style={{ color: 'var(--muted)', fontWeight: 'normal' }}>(Optional)</span>
@@ -3170,10 +2611,8 @@ export default function CreateStreamModal({
                               </div>
                             </div>
                           )}
-                        </div>
-                      </>
-                    );
-                  })()}
+                    </div>
+                  </RecipientAmountSection>
                 </div>
               </section>
 
@@ -3189,279 +2628,30 @@ export default function CreateStreamModal({
                   </p>
                 </div>
                 <div className="advanced-section__body">
-                  {(() => {
-                    const accrualRateError = touched.accrualRate
-                      ? validateAccrualRate(accrualRate, t)
-                      : undefined;
-                    const accrualRateSuccess = touched.accrualRate && !accrualRateError && accrualRate.trim().length > 0;
-                    const durationError = touched.duration
-                      ? validateDuration(duration, t)
-                      : undefined;
-                    const durationSuccess = touched.duration && !durationError && duration.trim().length > 0;
-                    const customStartDateError = (startTimeOption === 'custom' && touched.customStartDate)
-                      ? (!customStartDate
-                          ? t("createStream.validation.startDateRequired")
-                          : isDateTimeInPast(customStartDate)
-                          ? t("createStream.validation.startDateFuture")
-                          : undefined)
-                      : undefined;
-                    const customStartDateSuccess = startTimeOption === 'custom' && touched.customStartDate && !customStartDateError && Boolean(customStartDate);
-                    const cliffDateError = (cliffEnabled && touched.cliffDate)
-                      ? (!cliffDate
-                          ? t("createStream.validation.cliffDateRequired")
-                          : isDateTimeInPast(cliffDate)
-                          ? t("createStream.validation.cliffDatePast")
-                          : (startTimeOption === 'custom' && customStartDate && isBeforeLocalDateTime(cliffDate, customStartDate))
-                          ? t("createStream.validation.cliffDateAfterStart")
-                          : (() => {
-                              const startMs = startTimeOption === 'custom' && customStartDate
-                                ? new Date(customStartDate).getTime()
-                                : Date.now();
-                              const endDate = computeStreamEndDate(new Date(startMs), parseFloat(duration));
-                              if (endDate) {
-                                const msg = validateCliffBeforeEnd(new Date(cliffDate), endDate);
-                                if (msg) return msg;
-                              }
-                              return undefined;
-                            })())
-                      : undefined;
-                    const cliffDateSuccess = cliffEnabled && touched.cliffDate && !cliffDateError && Boolean(cliffDate);
-
-                    return (
-                      <>
-                        <div className="form-group">
-                          <label htmlFor="advanced-accrual-rate" className="form-label">
-                            {t("createStream.step2.rateLabel")}
-                            {<span className="required" aria-hidden="true"> *</span>}
-                            <InfoTooltip
-                              id="advanced-rate-tooltip"
-                              title={t("createStream.step2.rateTooltipTitle")}
-                              ariaLabel={t("createStream.step2.rateTooltipAria")}
-                              content={
-                                <>
-                                  <p>{t("createStream.step2.rateTooltipBody1")}</p>
-                                  <p style={{ marginTop: '8px', fontWeight: 500 }}>
-                                    {t("createStream.step2.rateTooltipBody2")}
-                                  </p>
-                                </>
-                              }
-                            />
-                          </label>
-                          <div className={`input-container ${accrualRateError ? 'input-container--error' : accrualRateSuccess ? 'input-container--success' : ''}`.trim()}>
-                            <InputWithUnit
-                              id="advanced-accrual-rate"
-                              unit="USDC / day"
-                              type="text"
-                              inputMode="decimal"
-                              value={accrualRate}
-                              onChange={(e) => setAccrualRate(e.target.value)}
-                              onBlur={() => handleBlur('accrualRate')}
-                              onKeyDown={(e) => {
-                                if (e.key === 'Enter') {
-                                  e.preventDefault();
-                                  document.getElementById('advanced-duration')?.focus();
-                                }
-                              }}
-                              placeholder="0.00"
-                              hasError={Boolean(accrualRateError)}
-                              aria-required="true"
-                              aria-describedby={accrualRateError ? 'advanced-accrual-rate-error' : 'advanced-accrual-rate-hint'}
-                              keyboardHint="Enter ↵"
-                            />
-                          </div>
-                          {accrualRateError && (
-                            <span id="advanced-accrual-rate-error" className="validation-message validation-message--error" role="alert">
-                              <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none" xmlns="http://www.w3.org/2000/svg" style={{ flexShrink: 0 }}>
-                                <circle cx="6" cy="6" r="5.5" stroke="currentColor" />
-                                <path d="M6 3.5V6.5" stroke="currentColor" strokeLinecap="round" />
-                                <circle cx="6" cy="8.5" r="0.5" fill="currentColor" />
-                              </svg>
-                              {accrualRateError}
-                            </span>
-                          )}
-                          {!accrualRateError && (
-                            <span id="advanced-accrual-rate-hint" className="validation-message validation-message--hint" role="status">
-                              {t("createStream.step2.rateHint")}
-                            </span>
-                          )}
-                        </div>
-
-                        <div className="form-group">
-                          <label htmlFor="advanced-duration" className="form-label">
-                            {t("createStream.step2.durationLabel")}
-                            {<span className="required" aria-hidden="true"> *</span>}
-                            <InfoTooltip
-                              id="advanced-duration-tooltip"
-                              title={t("createStream.step2.durationTooltipTitle")}
-                              ariaLabel={t("createStream.step2.durationTooltipAria")}
-                              content={
-                                <>
-                                  <p>{t("createStream.step2.durationTooltipBody1")}</p>
-                                  <p style={{ marginTop: '8px' }}>{t("createStream.step2.durationTooltipBody2")}</p>
-                                </>
-                              }
-                            />
-                          </label>
-                          <div className={`input-container ${durationError ? 'input-container--error' : durationSuccess ? 'input-container--success' : ''}`.trim()}>
-                            <InputWithUnit
-                              id="advanced-duration"
-                              unit="days"
-                              type="text"
-                              inputMode="decimal"
-                              value={duration}
-                              onChange={(e) => setDuration(e.target.value)}
-                              onBlur={() => handleBlur('duration')}
-                              onKeyDown={(e) => {
-                                if (e.key === 'Enter') {
-                                  e.preventDefault();
-                                  handleNext();
-                                }
-                              }}
-                              placeholder="1"
-                              hasError={Boolean(durationError)}
-                              aria-required="true"
-                              aria-describedby={durationError ? 'advanced-duration-error' : 'advanced-duration-hint'}
-                              keyboardHint="Enter ↵"
-                            />
-                          </div>
-                          {durationError && (
-                            <span id="advanced-duration-error" className="validation-message validation-message--error" role="alert">
-                              <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none" xmlns="http://www.w3.org/2000/svg" style={{ flexShrink: 0 }}>
-                                <circle cx="6" cy="6" r="5.5" stroke="currentColor" />
-                                <path d="M6 3.5V6.5" stroke="currentColor" strokeLinecap="round" />
-                                <circle cx="6" cy="8.5" r="0.5" fill="currentColor" />
-                              </svg>
-                              {durationError}
-                            </span>
-                          )}
-                          {!durationError && (
-                            <span id="advanced-duration-hint" className="validation-message validation-message--hint" role="status">
-                              {t("createStream.step2.durationHint")}
-                            </span>
-                          )}
-                        </div>
-
-                        <div className="form-group">
-                          <label className="form-label">{t("createStream.step2.startTimeLabel")}</label>
-                          <div className="segmented-control">
-                            <button
-                              type="button"
-                              className={`segment-btn ${startTimeOption === 'now' ? 'active' : ''}`}
-                              onClick={() => setStartTimeOption('now')}
-                            >
-                              {t("createStream.step2.startNowBtn")}
-                            </button>
-                            <button
-                              type="button"
-                              className={`segment-btn ${startTimeOption === 'custom' ? 'active' : ''}`}
-                              onClick={() => setStartTimeOption('custom')}
-                            >
-                              {t("createStream.step2.customDateBtn")}
-                            </button>
-                          </div>
-                          {startTimeOption === 'custom' && (
-                            <div style={{ marginTop: '0.75rem' }}>
-                              <InputField
-                                id="advanced-custom-start-date"
-                                label={t("createStream.step2.customStartDateLabel")}
-                                required
-                                error={customStartDateError}
-                                helperText={t("createStream.step2.customStartDateHelper")}
-                                success={customStartDateSuccess}
-                              >
-                                <input
-                                  type="datetime-local"
-                                  className="input-field"
-                                  value={customStartDate}
-                                  onChange={(e) => setCustomStartDate(e.target.value)}
-                                  onBlur={() => handleBlur('customStartDate')}
-                                />
-                              </InputField>
-                            </div>
-                          )}
-                        </div>
-
-                        <div className="form-group">
-                          <label className="form-label">
-                            {t("createStream.step2.cliffPeriodLabel")}{' '}
-                            <span style={{ color: 'var(--muted)', fontWeight: 'normal' }}>{t("createStream.step2.optionalLabel")}</span>
-                            <InfoTooltip
-                              id="advanced-cliff-tooltip"
-                              title={t("createStream.step2.cliffTooltipTitle")}
-                              ariaLabel={t("createStream.step2.cliffTooltipAria")}
-                              content={
-                                <>
-                                  <p>{t("createStream.step2.cliffTooltipBody1")}</p>
-                                  <ul style={{ marginTop: '4px', marginLeft: '16px', listStyle: 'disc' }}>
-                                    <li>{t("createStream.step2.cliffTooltipList1")}</li>
-                                    <li>{t("createStream.step2.cliffTooltipList2")}</li>
-                                    <li>{t("createStream.step2.cliffTooltipList3")}</li>
-                                  </ul>
-                                  <p style={{ marginTop: '8px' }}>{t("createStream.step2.cliffTooltipBody2")}</p>
-                                  <p style={{ marginTop: '8px' }}>{t("createStream.step2.cliffTooltipBody3")}</p>
-                                </>
-                              }
-                            />
-                          </label>
-                          <div
-                            className="toggle-container"
-                            onClick={() => setCliffEnabled(!cliffEnabled)}
-                            role="switch"
-                            aria-checked={cliffEnabled}
-                            aria-label={t("createStream.step2.enableCliffLabel")}
-                            tabIndex={0}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter' || e.key === ' ') {
-                                e.preventDefault();
-                                setCliffEnabled(!cliffEnabled);
-                              }
-                            }}
-                          >
-                            <div className={`toggle-switch ${cliffEnabled ? 'on' : ''}`}>
-                              <div className="toggle-knob" />
-                            </div>
-                            <span>{t("createStream.step2.enableCliffLabel")}</span>
-                          </div>
-                          <span className="validation-message validation-message--hint">
-                            {t("createStream.step2.cliffHint")}
-                          </span>
-                          {cliffEnabled && (
-                            <div style={{ marginTop: '0.75rem' }}>
-                              <InputField
-                                id="advanced-cliff-date"
-                                label={t("createStream.step2.cliffDateLabel")}
-                                required
-                                error={cliffDateError}
-                                helperText={t("createStream.step2.cliffDateHelper")}
-                                success={cliffDateSuccess}
-                              >
-                                <input
-                                  type="datetime-local"
-                                  className="input-field"
-                                  value={cliffDate}
-                                  onChange={(e) => setCliffDate(e.target.value)}
-                                  onBlur={() => handleBlur('cliffDate')}
-                                />
-                              </InputField>
-                            </div>
-                          )}
-                        </div>
-
-                        <div className="deposit-summary">
-                          <div className="deposit-box">
-                            <div className="deposit-label">{t("createStream.step2.requiredDepositLabel")}</div>
-                            <div className={`deposit-value ${parseFloat(requiredDeposit) > userDeposit ? 'required' : ''}`}>
-                              {requiredDeposit} USDC
-                            </div>
-                          </div>
-                          <div className="deposit-box">
-                            <div className="deposit-label">{t("createStream.step2.yourDepositLabel")}</div>
-                            <div className="deposit-value">{userDeposit.toFixed(2)} USDC</div>
-                          </div>
-                        </div>
-                      </>
-                    );
-                  })()}
+                  <RateScheduleSection
+                    accrualRate={accrualRate}
+                    duration={duration}
+                    startTimeOption={startTimeOption}
+                    customStartDate={customStartDate}
+                    cliffEnabled={cliffEnabled}
+                    cliffDate={cliffDate}
+                    requiredDeposit={requiredDeposit}
+                    userDeposit={userDeposit}
+                    errors={rateScheduleErrors}
+                    touched={touched}
+                    onAccrualRateChange={setAccrualRate}
+                    onAccrualRateBlur={() => handleBlur('accrualRate')}
+                    onDurationChange={setDuration}
+                    onDurationBlur={() => handleBlur('duration')}
+                    onDurationEnter={handleNext}
+                    onStartTimeOptionChange={setStartTimeOption}
+                    onCustomStartDateChange={setCustomStartDate}
+                    onCustomStartDateBlur={() => handleBlur('customStartDate')}
+                    onCliffEnabledChange={setCliffEnabled}
+                    onCliffDateChange={setCliffDate}
+                    onCliffDateBlur={() => handleBlur('cliffDate')}
+                    idPrefix="advanced"
+                  />
                 </div>
               </section>
 
@@ -3477,124 +2667,17 @@ export default function CreateStreamModal({
                   </p>
                 </div>
                 <div className="advanced-section__body">
-                  {(() => {
-                    const reviewRecipient = recipient.trim();
-                    const reviewDeposit = formatReviewDeposit(depositAmount);
-                    const durationUnit = formatDurationUnit(duration, t);
-                    return (
-                      <>
-                        <div className="review-cards">
-                          <div className="review-card review-card-vertical">
-                            <div className="review-card-header">
-                              <span className="review-card-icon" aria-hidden="true">
-                                <svg width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                                  <path strokeLinecap="round" strokeLinejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
-                                </svg>
-                              </span>
-                              <div className="review-card-title">{t("createStream.step3.recipientCardTitle")}</div>
-                            </div>
-                            <div className="review-card-content">
-                              <div className="review-card-sublabel">{t("createStream.step3.addressLabel")}</div>
-                              <TruncatedAddress
-                                address={reviewRecipient}
-                                className="review-card-address"
-                              />
-                            </div>
-                          </div>
-
-                          <div className="review-card review-card-vertical">
-                            <div className="review-card-header">
-                              <span className="review-card-icon" aria-hidden="true">
-                                <svg width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                                  <path strokeLinecap="round" strokeLinejoin="round" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                                </svg>
-                              </span>
-                              <div className="review-card-title">{t("createStream.step3.depositCardTitle")}</div>
-                            </div>
-                            <div className="review-card-content">
-                              <div className="review-card-amount">
-                                {reviewDeposit}{" "}
-                                <span className="review-card-unit">USDC</span>
-                              </div>
-                            </div>
-                          </div>
-
-                          <div className="review-card review-card-schedule-card">
-                            <div className="review-card-schedule-header">
-                              <span className="review-card-icon" aria-hidden="true">
-                                <svg width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                                  <path strokeLinecap="round" strokeLinejoin="round" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" />
-                                </svg>
-                              </span>
-                              <div className="review-card-title">{t("createStream.step3.rateScheduleCardTitle")}</div>
-                            </div>
-                            <div className="review-card-rows">
-                              <div className="review-card-row">
-                                <span className="review-card-row-icon" aria-hidden="true">
-                                  <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                                    <path strokeLinecap="round" strokeLinejoin="round" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" />
-                                  </svg>
-                                </span>
-                                <span className="review-card-row-label">{t("createStream.step3.rateLabel")}</span>
-                                <span className="review-card-row-value">
-                                  {t("createStream.step3.rateValue", { accrualRate })}
-                                </span>
-                              </div>
-                              <div className="review-card-row">
-                                <span className="review-card-row-icon" aria-hidden="true">
-                                  <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                                    <path strokeLinecap="round" strokeLinejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
-                                  </svg>
-                                </span>
-                                <span className="review-card-row-label">{t("createStream.step3.durationLabel")}</span>
-                                <span className="review-card-row-value">
-                                  {t("createStream.step3.durationValue", { duration, unit: durationUnit })}
-                                </span>
-                              </div>
-                              <div className="review-card-row">
-                                <span className="review-card-row-icon" aria-hidden="true">
-                                  <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                                    <path strokeLinecap="round" strokeLinejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
-                                  </svg>
-                                </span>
-                                <span className="review-card-row-label">{t("createStream.step3.startLabel")}</span>
-                                <span className="review-card-row-value">
-                                  {startTimeOption === "now"
-                                    ? t("createStream.step3.startImmediately")
-                                    : customStartDate
-                                      ? formatLocalDateTime(customStartDate)
-                                      : "—"}
-                                </span>
-                              </div>
-                              <div className="review-card-row">
-                                <span className="review-card-row-icon" aria-hidden="true">
-                                  <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                                    <circle cx="12" cy="12" r="10" />
-                                    <path strokeLinecap="round" d="M12 6v6" />
-                                  </svg>
-                                </span>
-                                <span className="review-card-row-label">{t("createStream.step3.cliffLabel")}</span>
-                                <span className="review-card-row-value">
-                                  {cliffEnabled && cliffDate
-                                    ? formatLocalDateTime(cliffDate)
-                                    : t("createStream.step3.cliffNotSet")}
-                                </span>
-                              </div>
-                            </div>
-                          </div>
-                        </div>
-
-                        <div
-                          className="review-warning-box"
-                          role="region"
-                          aria-live="polite"
-                        >
-                          <strong>{t("createStream.step3.warningTitle")}</strong>{" "}
-                          {t("createStream.step3.warningText", { reviewDeposit })}
-                        </div>
-                      </>
-                    );
-                  })()}
+                  <StreamReviewSummary
+                    recipient={reviewRecipient}
+                    reviewDeposit={reviewDeposit}
+                    accrualRate={accrualRate}
+                    duration={duration}
+                    durationUnit={durationUnit}
+                    startTimeOption={startTimeOption}
+                    customStartDate={customStartDate}
+                    cliffEnabled={cliffEnabled}
+                    cliffDate={cliffDate}
+                  />
                 </div>
               </section>
             </div>
