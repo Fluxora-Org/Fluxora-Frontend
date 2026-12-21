@@ -5,6 +5,7 @@ import type {
   KeyboardEvent,
 } from "react";
 import { formatAddress } from "./common/TruncatedAddress";
+import { downloadBlob } from "./common/downloadBlob";
 import { sanitizeStellarAddress } from "../data/streamRecords";
 import { MAX_ADDRESS_BOOK_LABEL_LENGTH } from "../lib/addressBook";
 import { useAddressBook } from "../hooks/useAddressBook";
@@ -17,17 +18,6 @@ type Props = Omit<
   onRecipientChange: (value: string) => void;
   onChange?: React.ChangeEventHandler<HTMLInputElement>;
 };
-
-function downloadJson(json: string): void {
-  const url = URL.createObjectURL(
-    new Blob([json], { type: "application/json" }),
-  );
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = "fluxora-address-book.json";
-  link.click();
-  URL.revokeObjectURL(url);
-}
 
 const RecipientAddressPicker = forwardRef<HTMLInputElement, Props>(
   function RecipientAddressPicker(
@@ -377,7 +367,12 @@ const RecipientAddressPicker = forwardRef<HTMLInputElement, Props>(
               type="button"
               onClick={() => {
                 try {
-                  downloadJson(addressBook.exportJson());
+                  downloadBlob(
+                    new Blob([addressBook.exportJson()], {
+                      type: "application/json",
+                    }),
+                    "fluxora-address-book.json",
+                  );
                   showFeedback("Address book exported.");
                 } catch (error) {
                   showFeedback(
