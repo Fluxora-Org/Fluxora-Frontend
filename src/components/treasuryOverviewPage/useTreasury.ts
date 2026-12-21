@@ -7,6 +7,7 @@ import {
 } from "../../lib/api/streamsService";
 import type { StreamRecord } from "../../data/streamRecords";
 import type { Metric } from "./Metric";
+import { formatNumber } from "../../lib/formatters";
 
 /**
  * Data returned by {@link useTreasury}. The hook drives loading-skeleton and
@@ -98,14 +99,29 @@ export function useTreasury(
         };
 
         const updatedMetrics = nextMetrics.map(m => {
-          if (m.label === "Active Streams") {
-            return { ...m, value: String(activeStreams.length) };
+          if (m.labelKey === "treasury.metrics.activeStreams.label" || m.label === "Active Streams") {
+            return {
+              ...m,
+              labelKey: m.labelKey ?? "treasury.metrics.activeStreams.label",
+              descKey: m.descKey ?? "treasury.metrics.activeStreams.desc",
+              value: formatNumber(activeStreams.length),
+            };
           }
-          if (m.label === "Total Streaming") {
-            return { ...m, tokens: toTokens(totalStreamingByAsset) };
+          if (m.labelKey === "treasury.metrics.totalStreaming.label" || m.label === "Total Streaming") {
+            return {
+              ...m,
+              labelKey: m.labelKey ?? "treasury.metrics.totalStreaming.label",
+              descKey: m.descKey ?? "treasury.metrics.totalStreaming.desc",
+              tokens: toTokens(totalStreamingByAsset),
+            };
           }
-          if (m.label === "Withdrawable") {
-            return { ...m, tokens: toTokens(withdrawableByAsset) };
+          if (m.labelKey === "treasury.metrics.withdrawable.label" || m.label === "Withdrawable") {
+            return {
+              ...m,
+              labelKey: m.labelKey ?? "treasury.metrics.withdrawable.label",
+              descKey: m.descKey ?? "treasury.metrics.withdrawable.desc",
+              tokens: toTokens(withdrawableByAsset),
+            };
           }
           return m;
         });
