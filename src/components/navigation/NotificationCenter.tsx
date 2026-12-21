@@ -9,16 +9,12 @@ import {
   type NotificationAccountContext,
   type NotificationKind,
 } from "../../lib/notificationHistory";
+import { useI18n } from "../../i18n";
 import { formatBadgeCount, useFaviconBadge } from "../../utils/faviconBadge";
 import { getRelativeTime } from "../../lib/timePresentation";
 import "./NotificationCenter.css";
 
-const KIND_LABELS: Record<NotificationKind, string> = {
-  "stream-created": "Stream created",
-  withdraw: "Withdrawal",
-  "transaction-confirmed": "Transaction confirmed",
-  "transaction-failed": "Transaction failed",
-};
+
 
 export function NotificationCenter({
   address = null,
@@ -26,6 +22,7 @@ export function NotificationCenter({
   connected = false,
 }: NotificationAccountContext) {
   useNotificationAccountSync({ address, network, connected });
+  const { t } = useI18n();
   const entries = useNotificationHistory();
   const unreadCount = entries.reduce(
     (total, entry) => total + (entry.read ? 0 : 1),
@@ -71,9 +68,7 @@ export function NotificationCenter({
         ref={triggerRef}
         type="button"
         className="notification-center__trigger"
-        aria-label={
-          unreadCount > 0 ? `Notifications, ${unreadCount} unread` : "Notifications"
-        }
+        aria-label={t("notifications.unread_aria", { count: unreadCount })}
         aria-expanded={open}
         aria-controls="notification-center-panel"
         onClick={() => setOpen((current) => !current)}
@@ -95,7 +90,7 @@ export function NotificationCenter({
           id="notification-center-panel"
           className="notification-center__panel"
           role="region"
-          aria-label="Notification history"
+          aria-label={t("notifications.notification_history")}
         >
           <div className="notification-center__header">
             <h2 className="notification-center__title">Notifications</h2>
@@ -107,7 +102,7 @@ export function NotificationCenter({
                 disabled={unreadCount === 0}
               >
                 <CheckCheck size={14} aria-hidden="true" />
-                Mark all as read
+                {t("notifications.mark_all_as_read")}
               </button>
               <button
                 type="button"
@@ -116,12 +111,12 @@ export function NotificationCenter({
                 disabled={entries.length === 0}
               >
                 <Trash2 size={14} aria-hidden="true" />
-                Clear history
+                {t("notifications.clear_history")}
               </button>
             </div>
           </div>
           {entries.length === 0 ? (
-            <p className="notification-center__empty">No notifications yet.</p>
+            <p className="notification-center__empty">{t("notifications.no_notifications")}</p>
           ) : (
             <ul className="notification-center__list">
               {entries.map((entry) => (
@@ -131,7 +126,7 @@ export function NotificationCenter({
                 >
                   <div className="notification-center__item-header">
                     <span className="notification-center__kind">
-                      {KIND_LABELS[entry.kind]}
+                      {t(`notifications.kind.${entry.kind.replace("-", "_")}`)}
                     </span>
                     <time dateTime={new Date(entry.timestamp).toISOString()}>
                       {getRelativeTime(entry.timestamp)}
@@ -147,10 +142,10 @@ export function NotificationCenter({
                     <button
                       type="button"
                       className="notification-center__action"
-                      aria-label={`Mark "${entry.message}" as read`}
+                      aria-label={t("notifications.mark_as_read_aria", { message: entry.message })}
                       onClick={() => markNotificationRead(entry.id)}
                     >
-                      Mark as read
+                      {t("notifications.mark_as_read")}
                     </button>
                   )}
                 </li>

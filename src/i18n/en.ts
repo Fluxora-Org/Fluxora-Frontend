@@ -48,7 +48,6 @@ export const en = {
   // CreateStreamModal Step 2
   "createStream.step2.header": "Rate & schedule",
   "createStream.step2.subheader": "Configure how fast USDC streams and when it starts.",
-  "createStream.step2.timezoneNote": "Start and cliff times use your local timezone.",
   "createStream.step2.rateLabel": "Stream rate",
   "createStream.step2.rateTooltipTitle": "How is stream rate calculated?",
   "createStream.step2.rateTooltipAria": "Learn more about stream rate calculation",
@@ -68,15 +67,6 @@ export const en = {
   "createStream.step2.customStartDateHelper": "When the stream begins accruing USDC",
   "createStream.step2.cliffPeriodLabel": "Cliff period",
   "createStream.step2.optionalLabel": "(optional)",
-  "createStream.step2.cliffHint": "Funds accrue during the cliff and become withdrawable after the cliff date",
-  "createStream.step2.cliffTooltipTitle": "What is a cliff?",
-  "createStream.step2.cliffTooltipAria": "Learn more about cliff periods",
-  "createStream.step2.cliffTooltipBody1": "A cliff is a vesting lockup period. During the cliff:",
-  "createStream.step2.cliffTooltipList1": "USDC continues to accrue normally",
-  "createStream.step2.cliffTooltipList2": "The recipient CANNOT withdraw any funds",
-  "createStream.step2.cliffTooltipList3": "After the cliff date, all accrued funds become withdrawable",
-  "createStream.step2.cliffTooltipBody2": "Common use case: Employee compensation where vesting \"cliff\" prevents withdrawal for the first 3-6 months, ensuring commitment before funds are accessible.",
-  "createStream.step2.cliffTooltipBody3": "Example: 1-year stream with 3-month cliff = No withdrawals for 3 months, then all accrued USDC becomes available.",
   "createStream.step2.enableCliffLabel": "Enable cliff (vesting lockup until specific date)",
   "createStream.step2.cliffDateLabel": "Cliff date",
   "createStream.step2.cliffDateHelper": "The recipient cannot withdraw until this date, even though USDC accrues",
@@ -104,10 +94,6 @@ export const en = {
   "createStream.step3.tryAgainBtn": "Try again",
   "createStream.step3.warningTitle": "By creating this stream:",
   "createStream.step3.warningText": "{reviewDeposit} USDC will be locked in a Soroban smart contract. The recipient can withdraw their accrued amount at any time during the stream.",
-  "createStream.step3.statusSubmitting": "Submitting transaction to Stellar. Keep this window open.",
-  "createStream.step3.statusWaiting": "Waiting for Stellar confirmation before opening the success receipt.",
-  "createStream.step3.statusDetail": "Confirmation check {attempts} - tx {txHash}",
-  "createStream.step3.statusFailed": "{error}",
 
   // CreateStreamModal Step 3 / Offline action queue
   "createStream.queue.bannerTitle": "Queued — will submit when back online",
@@ -149,7 +135,6 @@ export const en = {
   "createStream.validation.networkMismatch": "Wrong Stellar network. Expected {expected}, but wallet is connected to {actual}. Please switch network in Freighter.",
   "createStream.error.generic": "Stream creation failed. Please try again.",
   "createStream.error.failedWithMessage": "Failed to create stream: {message}",
-  "createStream.success.message": "Stream created successfully on-chain!",
 
   // ─── WalletConnectionNotice (dropped connection, #1678) ──────────────────────
   "walletConnection.ariaLabel": "Wallet connection status",
@@ -174,7 +159,6 @@ export const en = {
   "connectWallet.ariaCloseDialog": "Close wallet connection dialog",
   "connectWallet.ariaWalletProviders": "Wallet providers",
   "connectWallet.ariaConnectWith": "Connect with {name}",
-  "connectWallet.ariaComingSoon": "{name} — coming soon",
 
   // Error: Not installed
   "connectWallet.notInstalled.badge": "Extension Required",
@@ -278,7 +262,7 @@ export const en = {
   // Error: Wrong app
   "connectWallet.wrongApp.badge": "Stellar App Closed",
   "connectWallet.wrongApp.title": "Stellar App Not Open",
-  "connectWallet.wrongApp.description": "The Stellar application is not open on your device. Please open the Stellar application on your Ledger or Trezor device before continuing.",
+  "connectWallet.wrongApp.description": "The Stellar application is not open on your device. Please open the Stellar application on your Ledger or Trevor device before continuing.",
   "connectWallet.wrongApp.retryBtn": "Retry Connection",
   "connectWallet.wrongApp.backBtn": "Back to wallet list",
   "connectWallet.wrongApp.ariaRetry": "Retry connection scan",
@@ -580,6 +564,7 @@ export const en = {
   "csvUpload.preview.captionSr": "{valid} valid, {errors} need attention, {dups} duplicate recipients",
   "csvUpload.preview.liveUpdate": "Row {n} updated: {status}.",
   "csvUpload.preview.replaceConfirm": "Replacing the file will clear your current preview. Continue?",
+
   "invalidRowsSkipped_one": "{count} invalid row skipped",
   "invalidRowsSkipped_other": "{count} invalid rows skipped",
 
@@ -598,7 +583,7 @@ export const en = {
   "csvUpload.dryRun.validRows": "Valid rows",
   "csvUpload.dryRun.skippedRows": "Skipped rows",
   "csvUpload.dryRun.errorRows": "Rows needing attention",
-  "csvUpload.dryRun.duplicateRows": "Duplicate recipients",
+  "csvUpload.dryRun.errorRows": "Rows needing attention",
   "csvUpload.dryRun.partialFailureWarning": "Warning: {failed} of {total} streams may fail mid-batch. A partial failure is previewed below so you can review the risk before committing.",
   "csvUpload.dryRun.confirmationLabel": "I understand this will create {count} streams",
   "csvUpload.dryRun.submitBtn": "Create {count} stream{count, plural, one {} other {s}}",
@@ -640,4 +625,91 @@ export const en = {
   "streamDetail.error.contract.unknown": "The smart contract rejected this transaction. Check the details and try again.",
   "streamDetail.error.rejected": "Transaction signature was declined in your wallet. Stream status was not changed.",
   "streamDetail.error.generic": "Transaction failed. Stream status has been restored.",
+
+  // ─── Navigation ───────────────────────────────────────────────────────────
+  "nav.dashboard": "Dashboard",
+  "nav.streams": "Streams",
+  "nav.recipient": "Recipient",
+  "nav.treasury": "Treasury",
+  "nav.features": "Features",
+  "nav.docs": "Docs",
+  "nav.pricing": "Pricing",
+
+  // ─── Wallet Status ────────────────────────────────────────────────────────
+  "wallet.status.testnet": "Testnet",
+  "wallet.status.mainnet": "Mainnet",
+  "wallet.status.wrong_network": "Wrong Network",
+  "wallet.status.copy_address": "Copy address",
+  "wallet.status.copied": "Copied!",
+  "wallet.status.view_in_explorer": "View in explorer",
+  "wallet.status.disconnect": "Disconnect",
+  "wallet.status.disconnect_warning": "Disconnect wallet?",
+  "wallet.status.disconnect_warning_detail": "Your wallet state will be cleared. You can reconnect from the navbar.",
+  "wallet.status.disconnected": "Wallet disconnected. Use Connect Wallet to reconnect.",
+  "wallet.status.share_workspace": "Share workspace",
+  "wallet_status.share_slack": "Connect Slack workspace",
+  "wallet_status.share_teams": "Connect Microsoft Teams",
+
+  // ─── Notifications ────────────────────────────────────────────────────────
+  "notifications.mark_all_as_read": "Mark all as read",
+  "notifications.clear_history": "Clear history",
+  "notifications.no_notifications": "No notifications yet.",
+  "notifications.unread_count_one": "You have 1 unread notification",
+  "notifications.unread_count_other": "You have {count} unread notifications",
+  "notifications.unread_aria": "Notifications, {count} unread",
+
+ // KIND_LABELS for notification types
+  "notifications.kind.stream_created": "Stream created",
+  "notifications.kind.withdrawal": "Withdrawal",
+  "notifications.kind.transaction_confirmed": "Transaction confirmed",
+  "notifications.kind.transaction_failed": "Transaction failed",
+
+  // ─── Theme ────────────────────────────────────────────────────────────────
+  "theme.light": "Light",
+  "theme.dark": "Dark",
+  "theme.cyberpunk": "Cyberpunk",
+  "theme.auto": "Auto",
+
+  // ─── Timezone ─────────────────────────────────────────────────────────────
+  "timezone.local": "Local",
+  "timezone.utc": "UTC",
+  "timezone.fallback": "Fallback",
+  "timezone.details": "Time Details",
+  "timezone.resolved_timezone": "Resolved Timezone",
+  "timezone.utc_offset": "UTC Offset",
+  "timezone.detection_unavailable": "Timezone detection unavailable. Using UTC fallback.",
+
+  // ─── Language Picker ─────────────────────────────────────────────────────
+  "language.language": "Language",
+
+  // ─── Sidebar ─────────────────────────────────────────────────────────────
+  "sidebar.close": "Close navigation sidebar",
+  "sidebar.open": "Open navigation sidebar",
+
+  // ─── Commands ───────────────────────────────────────────────────────────
+  "commands.open_command_palette": "Open command palette and help search (Cmd+K)",
+
+  // ─── Font ───────────────────────────────────────────────────────────────
+  "font.easy_read": "Toggle easy-read font",
+  "font.disable_easy_read": "Disable easy-read font",
+  "font.enable_easy_read": "Enable easy-read font",
+
+  // ─── Wallet ─────────────────────────────────────────────────────────────
+  "wallet.status.connect_your_wallet": "Connect your Stellar wallet",
+  "wallet.status.switch_network": "Switch to correct network",
+
+  // ─── Connect Wallet ─────────────────────────────────────────────────────
+  "wallet.connect": "Connect Wallet",
+
+  // ─── Mobile Menu ────────────────────────────────────────────────────────
+  "mobilemenu.close": "Close navigation menu",
+  "mobilemenu.open": "Open navigation menu",
+
+  // ─── Timezone Labels ────────────────────────────────────────────────────
+  "timezone.iso_timestamp": "ISO Timestamp",
+
+  // ─── Notifications ────────────────────────────────────────────────────────
+  "notifications.mark_as_read_aria": 'Mark "{message}" as read',
+  "notifications.mark_as_read": "Mark as read",
+  "notifications.notification_history": "Notification history",
 };

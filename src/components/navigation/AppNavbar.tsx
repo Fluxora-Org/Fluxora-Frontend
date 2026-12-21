@@ -3,6 +3,7 @@ import { Link, useLocation } from "react-router-dom";
 import { Menu, X, Type, Search, Command, AlertTriangle } from "lucide-react";
 import { useWallet } from "../wallet-connect/Walletcontext";
 import { useTheme } from "../../theme/ThemeProvider";
+import { useI18n } from "../../i18n";
 import NavLink from "./NavLink";
 import WalletStatus from "./WalletStatus";
 import Breadcrumb, { type BreadcrumbItem } from "./Breadcrumb";
@@ -286,6 +287,7 @@ export default function AppNavbar({
   isSidebarOpen = false,
 }: AppNavbarProps) {
   const { easyReadFont, toggleEasyReadFont } = useTheme();
+  const { t, locale } = useI18n();
   const {
     connected,
     address,
@@ -329,10 +331,35 @@ export default function AppNavbar({
     };
   }, [location.pathname]);
 
+  // Translated label maps (catalog falls back to English)
+  const primaryLinks = useMemo(() => [
+    { to: "/app", label: t("nav.dashboard") },
+    { to: "/app/streams", label: t("nav.streams") },
+    { to: "/app/recipient", label: t("nav.recipient") },
+  ], [t]);
+
+  const anonLinks = useMemo(() => [
+    { to: "/#features", label: t("nav.features") },
+    { to: "/#docs", label: t("nav.docs") },
+    { to: "/#pricing", label: t("nav.pricing") },
+  ], [t]);
+
+  const breadcrumbLabels = useMemo(
+    () => ({
+      app: t("nav.dashboard"),
+      dashboard: t("nav.dashboard"),
+      streams: t("nav.streams"),
+      recipient: t("nav.recipient"),
+      treasury: t("nav.treasury"),
+      "empty-state-demo": t("nav.dashboard"),
+      "component-gallery": t("nav.dashboard"),
+    }),
+    [t],
+  );
+
   const isAppView = connected && location.pathname.startsWith("/app");
-  const breadcrumbs = useBreadcrumbs(location.pathname);
   const showBreadcrumb = isAppView && breadcrumbs.length > 1;
-  const links = connected ? APP_PRIMARY_LINKS : ANON_LINKS;
+  const links = connected ? primaryLinks : anonLinks;
 
   // Anon hamburger — kept as a ref so focus can be deterministically returned
   // to it whenever the mobile menu closes via keyboard (Escape) or link
@@ -385,8 +412,8 @@ export default function AppNavbar({
               onClick={onSidebarToggle}
               aria-label={
                 isSidebarOpen
-                  ? "Close navigation sidebar"
-                  : "Open navigation sidebar"
+                  ? t("sidebar.close")
+                  : t("sidebar.open")
               }
               aria-expanded={isSidebarOpen}
               aria-controls="app-sidebar"
@@ -407,7 +434,7 @@ export default function AppNavbar({
           className="hidden md:flex items-center gap-1"
         >
           {/* Primary destinations — full visual weight */}
-          {(connected ? APP_PRIMARY_LINKS : ANON_LINKS).map((link) => (
+          {links.map((link) => (
             <NavLink key={link.to} to={link.to} label={link.label} />
           ))}
 
@@ -452,7 +479,7 @@ export default function AppNavbar({
               onClick={() => {
                 window.dispatchEvent(new CustomEvent("open-command-palette"));
               }}
-              aria-label="Open command palette and help search (Cmd+K)"
+              aria-label={t("commands.open_command_palette")}
               className="flex items-center gap-2.5 px-3.5 py-1.5 h-10 rounded-full border border-[var(--navbar-icon-border)] bg-[var(--surface-sunken)] hover:border-[var(--accent)]/50 text-[var(--text-muted)] hover:text-[var(--text)] transition-all outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] text-xs font-medium"
             >
               <Search size={15} aria-hidden="true" />
@@ -471,12 +498,12 @@ export default function AppNavbar({
             {/* Easy-read font toggle */}
             <button
               onClick={toggleEasyReadFont}
-              aria-label="Toggle easy-read font"
+              aria-label={t("font.easy_read")}
               aria-pressed={easyReadFont}
               title={
                 easyReadFont
-                  ? "Disable easy-read font"
-                  : "Enable easy-read font"
+                  ? t("font.disable_easy_read")
+                  : t("font.enable_easy_read")
               }
               className={`flex items-center justify-center min-h-[44px] min-w-[44px] px-2 rounded-full border transition-colors outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
                 easyReadFont
@@ -499,10 +526,10 @@ export default function AppNavbar({
             ) : !connected ? (
               <Link
                 to="/connect-wallet"
-                aria-label="Connect your Stellar wallet"
+                aria-label={t("wallet.status.connect_your_wallet")}
                 className="px-5 h-[44px] rounded-full bg-[var(--cta-bg)] text-white text-sm font-semibold shadow-[var(--cta-shadow)] hover:opacity-90 transition-opacity outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] flex items-center"
               >
-                Connect Wallet
+                {t("wallet.connect")}
               </Link>
             ) : isNetworkMismatch ? (
               <div className="flex items-center gap-2">
@@ -512,7 +539,7 @@ export default function AppNavbar({
                 </span>
                 <Link
                   to="/connect-wallet"
-                  aria-label="Switch to correct network"
+                  aria-label={t("wallet.status.switch_network")}
                   className="px-4 py-2 text-sm font-medium text-white rounded-lg transition-all duration-200 ease-in-out cursor-pointer bg-[var(--cta-bg)] shadow-[var(--cta-shadow)] hover:opacity-90 outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] flex items-center"
                 >
                   Switch Network
@@ -540,8 +567,8 @@ export default function AppNavbar({
               onClick={() => setMobileMenuOpen((prev) => !prev)}
               aria-label={
                 mobileMenuOpen
-                  ? "Close navigation menu"
-                  : "Open navigation menu"
+                  ? t("mobilemenu.close")
+                  : t("mobilemenu.open")
               }
               aria-expanded={mobileMenuOpen}
               aria-controls="mobile-nav"
@@ -591,12 +618,12 @@ export default function AppNavbar({
             {/* Easy-read font toggle */}
             <button
               onClick={toggleEasyReadFont}
-              aria-label="Toggle easy-read font"
+              aria-label={t("font.easy_read")}
               aria-pressed={easyReadFont}
               title={
                 easyReadFont
-                  ? "Disable easy-read font"
-                  : "Enable easy-read font"
+                  ? t("font.disable_easy_read")
+                  : t("font.enable_easy_read")
               }
               className={`flex items-center justify-center min-h-[44px] min-w-[44px] px-2 rounded-full border transition-colors outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
                 easyReadFont
@@ -613,10 +640,10 @@ export default function AppNavbar({
               <Link
                 to="/connect-wallet"
                 onClick={() => closeMobile({ restoreFocus: true })}
-                aria-label="Connect your Stellar wallet"
+                aria-label={t("wallet.status.connect_your_wallet")}
                 className="px-5 h-[44px] rounded-full bg-[var(--cta-bg)] text-white text-sm font-semibold shadow-[var(--cta-shadow)] hover:opacity-90 transition-opacity outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] flex items-center"
               >
-                Connect Wallet
+                {t("wallet.connect")}
               </Link>
             ) : isNetworkMismatch ? (
               <div className="flex items-center gap-2">
@@ -627,7 +654,7 @@ export default function AppNavbar({
                 <Link
                   to="/connect-wallet"
                   onClick={() => closeMobile({ restoreFocus: true })}
-                  aria-label="Switch to correct network"
+                  aria-label={t("wallet.status.switch_network")}
                   className="px-4 py-2 text-sm font-medium text-white rounded-lg transition-all duration-200 ease-in-out cursor-pointer bg-[var(--cta-bg)] shadow-[var(--cta-shadow)] hover:opacity-90 outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] flex items-center"
                 >
                   Switch Network
