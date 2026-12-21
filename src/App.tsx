@@ -26,6 +26,7 @@ import { VoiceCommandPanel } from "./components/voice/VoiceCommandPanel";
 import { VoiceConfirmModal } from "./components/voice/VoiceConfirmModal";
 import { VoiceProvider } from "./components/voice/VoiceContext";
 import { WalletProvider } from "./components/wallet-connect/Walletcontext";
+import { BackendSessionProvider } from "./components/wallet-connect/BackendSessionProvider";
 import WalletConnectionNotice from "./components/wallet-connect/WalletConnectionNotice";
 import OfflineStatusNotice from "./components/OfflineStatusNotice";
 import { I18nProvider } from "./i18n";
@@ -126,7 +127,8 @@ export default function App() {
         <BrowserRouter>
           <VoiceProvider>
             <WalletProvider>
-              <ToastProvider>
+              <BackendSessionProvider>
+                <ToastProvider>
                 <a href="#main-content" className="skip-link">
                   Skip to content
                 </a>
@@ -269,6 +271,7 @@ export default function App() {
                 <VoiceCommandPanel />
                 <VoiceConfirmModal />
               </ToastProvider>
+              </BackendSessionProvider>
             </WalletProvider>
           </VoiceProvider>
         </BrowserRouter>
