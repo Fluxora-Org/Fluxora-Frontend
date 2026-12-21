@@ -124,13 +124,21 @@ function detectScreenReader(): boolean {
  * the user's typing.
  */
 export function isTextFieldTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof Element)) return false;
+  if (!(target instanceof HTMLElement)) return false;
   const tag = target.tagName;
-  return (
-    tag === 'INPUT' ||
-    tag === 'TEXTAREA' ||
-    target.hasAttribute('contenteditable')
-  );
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+  if (target.isContentEditable) return true;
+
+  // jsdom does not implement isContentEditable, so check the enumerated
+  // attribute values while respecting inherited editable state and boundaries.
+  let element: HTMLElement | null = target;
+  while (element) {
+    const value = element.getAttribute('contenteditable')?.toLowerCase();
+    if (value === 'false') return false;
+    if (value === '' || value === 'true' || value === 'plaintext-only') return true;
+    element = element.parentElement;
+  }
+  return false;
 }
 
 export function useKeyboardShortcuts(
