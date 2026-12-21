@@ -4,6 +4,7 @@ vi.unmock("../index");
 
 import { translate, escapeHtml } from "../index";
 import { en } from "../en";
+import { es } from "../es";
 
 describe("i18n translate helper", () => {
   it("resolves exact translation keys from catalog", () => {
@@ -59,6 +60,48 @@ describe("i18n translate helper", () => {
 
     expect(singular).toBe("month");
     expect(plural).toBe("months");
+  });
+
+  it("uses Intl plural rules for English, Spanish, and the pseudo-locale", () => {
+    const spanishCatalog = { ...en, ...es };
+
+    expect(translate(en, en, "createStream.duration.day", { count: 1 }, "en")).toBe(
+      "day"
+    );
+    expect(
+      translate(spanishCatalog, en, "createStream.duration.day", { count: 1 }, "es")
+    ).toBe("día");
+    expect(
+      translate(spanishCatalog, en, "createStream.duration.day", { count: 2 }, "es")
+    ).toBe("días");
+    expect(translate(en, en, "createStream.duration.day", { count: 1 }, "zx")).toBe(
+      "day"
+    );
+  });
+
+  it("falls back to _other when the locale's _zero plural key is missing", () => {
+    const result = translate(
+      en,
+      en,
+      "createStream.duration.day",
+      { count: 0 },
+      "ar"
+    );
+
+    expect(result).toBe("days");
+  });
+
+  it("preserves an intentionally empty active-catalog plural translation", () => {
+    const emptyTranslationCatalog = {
+      ...en,
+      "createStream.duration.day_one": "",
+    };
+
+    expect(
+      translate(emptyTranslationCatalog, en, "createStream.duration.day", {
+        count: 1,
+      })
+    ).toBe("");
   });
 });
 
