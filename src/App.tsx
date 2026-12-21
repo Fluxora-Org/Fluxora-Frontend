@@ -26,6 +26,7 @@ import { VoiceCommandPanel } from "./components/voice/VoiceCommandPanel";
 import { VoiceConfirmModal } from "./components/voice/VoiceConfirmModal";
 import { VoiceProvider } from "./components/voice/VoiceContext";
 import { WalletProvider } from "./components/wallet-connect/Walletcontext";
+import { AdminSessionProvider } from "./context/AdminSessionContext";
 import WalletConnectionNotice from "./components/wallet-connect/WalletConnectionNotice";
 import OfflineStatusNotice from "./components/OfflineStatusNotice";
 import { I18nProvider } from "./i18n";
@@ -42,6 +43,7 @@ const Streams = lazy(() => import("./pages/Streams"));
 const StreamDetail = lazy(() => import("./pages/StreamDetail"));
 const Recipient = lazy(() => import("./pages/Recipient"));
 const TreasuryPage = lazy(() => import("./pages/TreasuryPage"));
+const AdminConsole = lazy(() => import("./pages/AdminConsole"));
 const EmbedStreamWidget = lazy(() => import("./pages/EmbedStreamWidget"));
 
 const EmptyStateDemo = IS_DEV
@@ -126,7 +128,8 @@ export default function App() {
         <BrowserRouter>
           <VoiceProvider>
             <WalletProvider>
-              <ToastProvider>
+              <AdminSessionProvider>
+                <ToastProvider>
                 <a href="#main-content" className="skip-link">
                   Skip to content
                 </a>
@@ -215,6 +218,13 @@ export default function App() {
                           () => import("./pages/TreasuryPage"),
                         )}
                       />
+                      <Route
+                        path="admin"
+                        element={lazyAppRoute(
+                          <AdminConsole />,
+                          () => import("./pages/AdminConsole"),
+                        )}
+                      />
                       <Route path="error" element={<ErrorPage />} />
                       {IS_DEV && (
                         <Route
@@ -269,6 +279,7 @@ export default function App() {
                 <VoiceCommandPanel />
                 <VoiceConfirmModal />
               </ToastProvider>
+              </AdminSessionProvider>
             </WalletProvider>
           </VoiceProvider>
         </BrowserRouter>
