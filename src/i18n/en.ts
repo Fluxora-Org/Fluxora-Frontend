@@ -616,6 +616,7 @@ export const en = {
   "streamDetail.actions.cancelBtn": "Cancel stream",
   "streamDetail.actions.notSenderNotice": "Only the stream sender ({sender}) can pause or cancel this stream.",
   "streamDetail.actions.completedNotice": "This stream is {status} and can no longer be paused or cancelled.",
+  "streamDetail.actions.unavailableNoChainId": "Pause, cancel and top-up are unavailable because this stream record does not include its numeric on-chain stream ID.",
   "streamDetail.pause.title": "Pause {name}?",
   "streamDetail.pause.description": "Pausing {name} ({id}) stops new accrual immediately. Funds already streamed ({withdrawable}) remain withdrawable by the recipient.",
   "streamDetail.pause.confirmBtn": "Pause stream",
