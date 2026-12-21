@@ -2,6 +2,14 @@ import { createContext, useContext, useEffect, useState, ReactNode } from "react
 import { en } from "./en";
 import { es } from "./es";
 import { createPseudoLocale } from "./zx";
+import {
+  LOCALE_STORAGE_KEY,
+  getBrowserStorage,
+  readBrowserStorage,
+  writeBrowserStorage,
+} from "../lib/browserStorage";
+
+export { LOCALE_STORAGE_KEY } from "../lib/browserStorage";
 
 /**
  * Supported locales in the application.
@@ -95,9 +103,6 @@ export const SELECTABLE_LOCALES: ReadonlyArray<{ code: Locale; label: string }> 
 
 const SUPPORTED_LOCALES: ReadonlySet<Locale> = new Set<Locale>(["en", "es", "zx"]);
 
-/** localStorage key used to persist the user-selected locale. */
-export const LOCALE_STORAGE_KEY = "fluxora:locale";
-
 function isLocale(value: unknown): value is Locale {
   return typeof value === "string" && SUPPORTED_LOCALES.has(value as Locale);
 }
@@ -109,12 +114,11 @@ function isLocale(value: unknown): value is Locale {
 function detectInitialLocale(explicitDefault: Locale): Locale {
   if (typeof window === "undefined") return explicitDefault;
 
-  try {
-    const stored = window.localStorage?.getItem(LOCALE_STORAGE_KEY);
-    if (isLocale(stored)) return stored;
-  } catch {
-    // Storage may be blocked (private mode, no site data). Fall through.
-  }
+  const stored = readBrowserStorage(
+    LOCALE_STORAGE_KEY,
+    getBrowserStorage("localStorage"),
+  );
+  if (isLocale(stored)) return stored;
 
   try {
     const nav = window.navigator?.language?.toLowerCase() ?? "";
@@ -204,11 +208,11 @@ export function I18nProvider({ children, defaultLocale = "en" }: I18nProviderPro
     if (typeof document !== "undefined") {
       document.documentElement.lang = locale;
     }
-    try {
-      window.localStorage?.setItem(LOCALE_STORAGE_KEY, locale);
-    } catch {
-      // Storage may be blocked — the choice still applies for this session.
-    }
+    writeBrowserStorage(
+      LOCALE_STORAGE_KEY,
+      locale,
+      getBrowserStorage("localStorage"),
+    );
   }, [locale]);
 
   // Active catalog selection

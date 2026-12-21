@@ -38,6 +38,12 @@ import { useFaviconBadge } from "../utils/faviconBadge";
 import { useModalAccessibility } from "../components/useModalAccessibility";
 import { useRecipientPageData } from "./useRecipientPageData";
 import { useI18n } from "../i18n";
+import {
+  ALERTS_STORAGE_KEY,
+  getBrowserStorage,
+  readBrowserStorage,
+  writeBrowserStorage,
+} from "../lib/browserStorage";
 
 // (Removed top-level timeoutRef and useEffect; will be added inside component)
 
@@ -48,7 +54,6 @@ const USDC_DECIMALS = 7;
 const DEMO_BALANCE = 22600.0;
 const MAX_U64 = 18_446_744_073_709_551_615n;
 const RECIPIENT_PAGE_TITLE = "Fluxora — Recipient portal";
-const ALERTS_STORAGE_KEY = "fluxora.stream-alerts.enabled";
 
 export type NotificationPermissionState =
   "default" | "granted" | "denied" | "unsupported";
@@ -157,14 +162,11 @@ export default function Recipient() {
   );
   const [notificationPermission, setNotificationPermission] =
     useState<NotificationPermissionState>(getBrowserNotificationPermission);
-  const [alertsEnabled, setAlertsEnabled] = useState(() => {
-    if (typeof window === "undefined") return false;
-    try {
-      return window.localStorage.getItem(ALERTS_STORAGE_KEY) === "true";
-    } catch {
-      return false;
-    }
-  });
+  const [alertsEnabled, setAlertsEnabled] = useState(
+    () =>
+      readBrowserStorage(ALERTS_STORAGE_KEY, getBrowserStorage("localStorage")) ===
+      "true",
+  );
   const [isPrimingNotifications, setIsPrimingNotifications] = useState(false);
   const [notificationState, setNotificationState] = useState<
     | "not-yet-asked"
@@ -317,11 +319,11 @@ export default function Recipient() {
 
   const setStoredAlertsEnabled = (enabled: boolean) => {
     setAlertsEnabled(enabled);
-    try {
-      window.localStorage.setItem(ALERTS_STORAGE_KEY, String(enabled));
-    } catch {
-      // The visual preference remains available for this session.
-    }
+    writeBrowserStorage(
+      ALERTS_STORAGE_KEY,
+      String(enabled),
+      getBrowserStorage("localStorage"),
+    );
   };
 
   const openNotificationPriming = () => {
