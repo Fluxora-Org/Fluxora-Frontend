@@ -188,4 +188,16 @@ export const es: Partial<TranslationCatalog> = {
   "csvUpload.preview.statusSkipped": "Omitido",
   "csvUpload.preview.fixBtn": "Arreglar",
   "csvUpload.preview.skipBtn": "Omitir fila",
+
+  // ─── Time Presentation (#2332) ───────────────────────────────────────────
+  "time.noDate": "Sin fecha",
+  "time.notSet": "No establecido",
+  "time.notScheduled": "Sin programar",
+  "time.navbarFallback": "--:--",
+
+  // Cliff status labels
+  "time.cliff.passed": "superado",
+  "time.cliff.soon": "próximamente",
+  "time.cliff.upcoming": "pendiente",
+  "time.cliff.none": "sin cliff",
 };

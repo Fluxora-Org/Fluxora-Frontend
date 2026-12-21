@@ -248,9 +248,10 @@ const StreamCard = memo(function StreamCard({
   onCopyRecipient,
   onCopyRecipientError,
 }: StreamCardProps) {
+  const { t, locale } = useI18n();
   const urgency = getUrgencyLevel(stream.cliffDate, stream.endDate);
-  const cliffStatus = getCliffStatusText(stream.cliffDate);
-  const endRelative = getRelativeTime(stream.endDate);
+  const cliffStatus = getCliffStatusText(stream.cliffDate, { t: t as (key: import("../lib/timePresentation").CliffLabel) => string });
+  const endRelative = getRelativeTime(stream.endDate, { locale });
   const disclosureId = `stream-expanded-${stream.id}`;
   const toggleId = `stream-toggle-${stream.id}`;
 
@@ -376,7 +377,7 @@ const StreamCard = memo(function StreamCard({
           <strong>{formatUsdc(stream.withdrawableAmount)}</strong>
           <div className="stream-card__meta-label">
             {stream.nextUnlockDate
-              ? `Next unlock ${getRelativeTime(stream.nextUnlockDate)}`
+              ? `Next unlock ${getRelativeTime(stream.nextUnlockDate, { locale })}`
               : "No upcoming unlock"}
           </div>
         </div>
@@ -397,7 +398,7 @@ const StreamCard = memo(function StreamCard({
               {formatDateWithTimezone(stream.cliffDate)}
             </span>
             <span className="stream-time-bar__relative">
-              ({getRelativeTime(stream.cliffDate)})
+              ({getRelativeTime(stream.cliffDate, { locale })})
             </span>
           </div>
         )}

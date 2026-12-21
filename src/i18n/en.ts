@@ -640,4 +640,17 @@ export const en = {
   "streamDetail.error.contract.unknown": "The smart contract rejected this transaction. Check the details and try again.",
   "streamDetail.error.rejected": "Transaction signature was declined in your wallet. Stream status was not changed.",
   "streamDetail.error.generic": "Transaction failed. Stream status has been restored.",
+
+  // ─── Time Presentation (#2332) ───────────────────────────────────────────
+  // Relative-time sentinel labels (non-Intl output — invalid/missing date)
+  "time.noDate": "No date",
+  "time.notSet": "Not set",
+  "time.notScheduled": "Not scheduled",
+  "time.navbarFallback": "--:--",
+
+  // Cliff status labels
+  "time.cliff.passed": "passed",
+  "time.cliff.soon": "soon",
+  "time.cliff.upcoming": "upcoming",
+  "time.cliff.none": "no cliff",
 };
