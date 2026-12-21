@@ -2,17 +2,20 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import StreamCreatedModal from '../StreamCreatedModal';
+import { resetLogSink, setLogSink } from '../../../lib/logger';
 
 describe('StreamCreatedModal View Stream', () => {
   let openSpy: ReturnType<typeof vi.spyOn>;
-  let consoleErrorSpy: ReturnType<typeof vi.spyOn>;
+  let logSpy: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
     openSpy = vi.spyOn(window, 'open');
-    consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    logSpy = vi.fn();
+    setLogSink(logSpy);
   });
 
   afterEach(() => {
+    resetLogSink();
     vi.restoreAllMocks();
   });
 
@@ -91,7 +94,7 @@ describe('StreamCreatedModal View Stream', () => {
     expect(fallbackLink).toHaveAttribute('rel', 'noopener noreferrer');
   });
 
-  it('does not open window and logs error when url has non-https scheme (javascript:)', async () => {
+  it('does not open window and logs warning when url has non-https scheme (javascript:)', async () => {
     const user = userEvent.setup();
     render(
       <StreamCreatedModal
@@ -106,10 +109,15 @@ describe('StreamCreatedModal View Stream', () => {
     await user.click(screen.getByRole('button', { name: /view stream/i }));
 
     expect(openSpy).not.toHaveBeenCalled();
-    expect(consoleErrorSpy).toHaveBeenCalledWith('Invalid URL scheme. Only https is allowed.');
+    expect(logSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        level: 'warn',
+        message: 'Invalid URL scheme. Only https is allowed.',
+      }),
+    );
   });
   
-  it('does not open window and logs error when url has non-https scheme (data:)', async () => {
+  it('does not open window and logs warning when url has non-https scheme (data:)', async () => {
     const user = userEvent.setup();
     render(
       <StreamCreatedModal
@@ -124,7 +132,12 @@ describe('StreamCreatedModal View Stream', () => {
     await user.click(screen.getByRole('button', { name: /view stream/i }));
 
     expect(openSpy).not.toHaveBeenCalled();
-    expect(consoleErrorSpy).toHaveBeenCalledWith('Invalid URL scheme. Only https is allowed.');
+    expect(logSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        level: 'warn',
+        message: 'Invalid URL scheme. Only https is allowed.',
+      }),
+    );
   });
 
   it.each([
@@ -154,7 +167,12 @@ describe('StreamCreatedModal View Stream', () => {
     await user.click(screen.getByRole('button', { name: /view stream/i }));
 
     expect(openSpy).not.toHaveBeenCalled();
-    expect(consoleErrorSpy).toHaveBeenCalledWith(error);
+    expect(logSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        level: 'warn',
+        message: error,
+      }),
+    );
   });
 
   it('preserves HTTPS external-link attributes in the popup-blocked fallback', async () => {
