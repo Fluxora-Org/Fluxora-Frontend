@@ -3,7 +3,6 @@ import "./CsvDropZone.css";
 import type { UploadZoneState } from "./types";
 import {
   buildTemplateCsv,
-  MAX_CSV_FILE_SIZE_BYTES,
   MAX_CSV_FILE_SIZE_LABEL,
   MAX_CSV_ROWS,
 } from './csvParser';
@@ -18,13 +17,6 @@ export interface CsvDropZoneProps {
   /** Called when a file has been successfully read. */
   onParsed: (result: ParseResult, fileName: string, rawText: string) => void;
 }
-
-const ACCEPTED_MIME = new Set([
-  "text/csv",
-  "application/csv",
-  "application/vnd.ms-excel",
-  "text/plain",
-]);
 
 /**
  * CsvDropZone — drag-and-drop / click-to-browse CSV upload zone.
@@ -354,21 +346,20 @@ export const CsvDropZone: React.FC<CsvDropZoneProps> = ({ onParsed }) => {
             Accepts .csv · max {MAX_CSV_ROWS} rows · {MAX_CSV_FILE_SIZE_LABEL}
           </span>
         )}
+      </label>
 
-        </label>
-
-        {/* Visually hidden file input */}
-        <input
-          ref={inputRef}
-          id="csv-file-input"
-          type="file"
-          tabIndex={-1}
-          accept=".csv,text/csv"
-          className="sr-only"
-          aria-label={`Upload CSV file. Accepts .csv format, maximum ${MAX_CSV_ROWS} rows, ${MAX_CSV_FILE_SIZE_LABEL}.`}
-          aria-describedby="csv-upload-status"
-          onChange={onFileChange}
-        />
+      {/* Visually hidden file input */}
+      <input
+        ref={inputRef}
+        id="csv-file-input"
+        type="file"
+        tabIndex={-1}
+        accept=".csv,text/csv"
+        className="sr-only"
+        aria-label={`Upload CSV file. Accepts .csv format, maximum ${MAX_CSV_ROWS} rows, ${MAX_CSV_FILE_SIZE_LABEL}.`}
+        aria-describedby="csv-upload-status"
+        onChange={onFileChange}
+      />
 
       {/* ── Live status region (announced to screen readers) ── */}
       <div

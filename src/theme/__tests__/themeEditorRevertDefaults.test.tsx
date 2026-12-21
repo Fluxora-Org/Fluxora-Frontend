@@ -88,7 +88,7 @@ function renderPanel(opts: { prefersDark?: boolean; onClose?: () => void } = {})
 }
 
 function hexInputForLabel(label: RegExp): HTMLElement {
-  const labelEl = screen.getByText(label);
+  const labelEl = screen.getByText(label, { selector: "label" });
   const fieldGroup = labelEl.closest("[role='group']");
   expect(fieldGroup).not.toBeNull();
   return within(fieldGroup as HTMLElement).getByPlaceholderText("#RRGGBB");
