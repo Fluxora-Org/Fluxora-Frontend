@@ -1,8 +1,15 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, afterEach } from "vitest";
+import { act, render, screen } from "@testing-library/react";
 
 vi.unmock("../index");
 
-import { translate, escapeHtml } from "../index";
+import {
+  I18nProvider,
+  LOCALE_STORAGE_KEY,
+  translate,
+  escapeHtml,
+  useI18n,
+} from "../index";
 import { en } from "../en";
 import { es } from "../es";
 
@@ -102,6 +109,112 @@ describe("i18n translate helper", () => {
         count: 1,
       })
     ).toBe("");
+  });
+});
+
+function LocaleProbe() {
+  const { locale, t } = useI18n();
+  return (
+    <div>
+      <span data-testid="locale">{locale}</span>
+      <span data-testid="title">{t("createStream.title")}</span>
+    </div>
+  );
+}
+
+describe("I18nProvider cross-tab locale sync", () => {
+  afterEach(() => {
+    window.localStorage.clear();
+    document.documentElement.lang = "";
+  });
+
+  const dispatchLocaleChange = (newValue: string) => {
+    act(() => {
+      window.dispatchEvent(
+        new StorageEvent("storage", {
+          key: LOCALE_STORAGE_KEY,
+          newValue,
+        }),
+      );
+    });
+  };
+
+  it("updates the locale, document lang and rendered text from a storage event", () => {
+    render(
+      <I18nProvider>
+        <LocaleProbe />
+      </I18nProvider>,
+    );
+
+    expect(screen.getByTestId("title")).toHaveTextContent("Create stream");
+    expect(document.documentElement.lang).toBe("en");
+
+    dispatchLocaleChange("es");
+
+    expect(screen.getByTestId("locale")).toHaveTextContent("es");
+    expect(screen.getByTestId("title")).toHaveTextContent("Crear flujo");
+    expect(document.documentElement.lang).toBe("es");
+  });
+
+  it("ignores invalid values written by other tabs", () => {
+    render(
+      <I18nProvider>
+        <LocaleProbe />
+      </I18nProvider>,
+    );
+
+    dispatchLocaleChange("fr");
+    dispatchLocaleChange("not-a-locale");
+
+    expect(screen.getByTestId("locale")).toHaveTextContent("en");
+    expect(screen.getByTestId("title")).toHaveTextContent("Create stream");
+    expect(document.documentElement.lang).toBe("en");
+  });
+
+  it("ignores the dev-only zx locale from another tab", () => {
+    render(
+      <I18nProvider>
+        <LocaleProbe />
+      </I18nProvider>,
+    );
+
+    dispatchLocaleChange("zx");
+
+    expect(screen.getByTestId("locale")).toHaveTextContent("en");
+    expect(screen.getByTestId("title")).toHaveTextContent("Create stream");
+    expect(document.documentElement.lang).toBe("en");
+  });
+
+  it("ignores unrelated storage keys", () => {
+    render(
+      <I18nProvider>
+        <LocaleProbe />
+      </I18nProvider>,
+    );
+
+    act(() => {
+      window.dispatchEvent(
+        new StorageEvent("storage", {
+          key: "some-other-key",
+          newValue: "es",
+        }),
+      );
+    });
+
+    expect(screen.getByTestId("locale")).toHaveTextContent("en");
+  });
+
+  it("removes the storage listener on unmount", () => {
+    const { unmount } = render(
+      <I18nProvider>
+        <LocaleProbe />
+      </I18nProvider>,
+    );
+
+    unmount();
+    dispatchLocaleChange("es");
+
+    expect(document.documentElement.lang).toBe("en");
   });
 });
 
