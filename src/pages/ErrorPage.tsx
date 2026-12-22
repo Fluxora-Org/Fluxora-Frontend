@@ -15,6 +15,11 @@ export interface ErrorPageProps {
    * When omitted, a fresh public reference is generated for this render.
    */
   correlationId?: string;
+  /**
+   * Backend request ID from an API error envelope. When provided, it takes
+   * precedence over `correlationId` and the generated reference.
+   */
+  requestId?: string;
   primaryCtaText?: string;
   onRetry?: () => void;
   secondaryCtaText?: string;
@@ -112,6 +117,7 @@ export default function ErrorPage({
   headline,
   errorMessage,
   correlationId,
+  requestId,
   primaryCtaText,
   onRetry,
   secondaryCtaText,
@@ -137,7 +143,7 @@ export default function ErrorPage({
     };
   }, [type, headline, errorMessage, primaryCtaText, secondaryCtaText]);
 
-  const referenceId = correlationId || generatedCorrelationId;
+  const referenceId = requestId || correlationId || generatedCorrelationId;
 
   const handlePrimaryAction = () => {
     if (onRetry) {

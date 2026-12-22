@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes, useNavigate } from "react-router-dom";
 import { HelmetProvider } from "react-helmet-async";
 import StreamDetail from "../StreamDetail";
 import * as streamsService from "../../lib/api/streamsService";
+import * as stellarRead from "../../lib/stellar/read";
 import type { StreamsRequestOptions } from "../../lib/api/streamsService";
 import type { StreamRecord } from "../../data/streamRecords";
 
@@ -346,5 +347,41 @@ describe("StreamDetail Page", () => {
     expect(signals.length).toBe(2);
     expect(signals[0]).not.toBe(signals[1]);
     expect(signals[0]?.aborted).toBe(false); // first request completed (rejected) on its own
+  });
+
+  it("does not re-trigger on-chain verification when re-rendered with an equal stream", async () => {
+    const verifiedStream: StreamRecord = {
+      ...mockStream,
+      onChainStreamId: "7",
+    };
+    vi.spyOn(streamsService, "getStreamById").mockResolvedValue(verifiedStream);
+    const verifySpy = vi
+      .spyOn(stellarRead, "verifyStreamOnChain")
+      .mockResolvedValue({ status: "verified" });
+
+    const tree = (
+      <MemoryRouter initialEntries={["/app/streams/STR-123"]}>
+        <Routes>
+          <Route path="/app/streams/:streamId" element={<StreamDetail />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    const { rerender } = renderWithHelmet(tree);
+
+    expect(
+      await screen.findByRole("heading", { name: "Engineering Grant" }),
+    ).toBeInTheDocument();
+
+    await waitFor(() => {
+      expect(verifySpy).toHaveBeenCalledTimes(1);
+    });
+
+    // Re-render the component tree with the same stream route; verification must not re-run.
+    rerender(<HelmetProvider>{tree}</HelmetProvider>);
+
+    await waitFor(() => {
+      expect(verifySpy).toHaveBeenCalledTimes(1);
+    });
   });
 });

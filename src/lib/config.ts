@@ -39,6 +39,8 @@ const NETWORK_PASSPHRASES: Record<StellarNetwork, string> = {
 
 export interface AppConfig {
   apiUrl: string | null;
+  /** Optional HTTPS endpoint for batched production log shipping. */
+  logEndpoint: string | null;
   network: StellarNetwork;
   networkLabel: string;
   networkPassphrase: string;
@@ -239,6 +241,10 @@ export function createConfig(env: ImportMetaEnv): AppConfig {
 
   const apiUrlResult = optionalUrl("apiUrl", env.VITE_API_URL);
   const rpcUrlResult = optionalUrl("rpcUrl", env.VITE_RPC_URL);
+  const logEndpointResult = optionalUrl(
+    "logEndpoint",
+    env.VITE_LOG_ENDPOINT,
+  );
   const contractIdResult = optionalContractId(
     "streamContractId",
     env.VITE_STREAM_CONTRACT_ID,
@@ -260,6 +266,19 @@ export function createConfig(env: ImportMetaEnv): AppConfig {
     errors.push(apiUrlResult);
   if (rpcUrlResult && typeof rpcUrlResult === "object")
     errors.push(rpcUrlResult);
+  if (logEndpointResult && typeof logEndpointResult === "object")
+    errors.push(logEndpointResult);
+  if (
+    typeof logEndpointResult === "string" &&
+    isProductionBuild(env) &&
+    !logEndpointResult.startsWith("https://")
+  ) {
+    errors.push({
+      field: "VITE_LOG_ENDPOINT",
+      message:
+        "VITE_LOG_ENDPOINT must use HTTPS in production builds; log entries carry redacted diagnostics and must not travel in clear text.",
+    });
+  }
   if (contractIdResult && typeof contractIdResult === "object")
     errors.push(contractIdResult);
 
@@ -279,6 +298,7 @@ export function createConfig(env: ImportMetaEnv): AppConfig {
 
   return {
     apiUrl: apiUrlResult as string | null,
+    logEndpoint: logEndpointResult as string | null,
     network,
     networkLabel: getNetworkLabel(network),
     networkPassphrase: getNetworkPassphrase(network),
@@ -302,6 +322,7 @@ export interface LoadedConfig {
 
 const SAFE_CONFIG: AppConfig = {
   apiUrl: null,
+  logEndpoint: null,
   network: "TESTNET",
   networkLabel: getNetworkLabel("TESTNET"),
   networkPassphrase: getNetworkPassphrase("TESTNET"),

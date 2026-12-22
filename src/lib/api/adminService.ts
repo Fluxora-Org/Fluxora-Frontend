@@ -1,8 +1,17 @@
+import {
+  backendFetchJson,
+  BackendFetchError,
+  type BackendFetchOptions,
+} from "./backendFetch";
 import { config, validateContractId } from "../config";
 
+export { BackendFetchError as AdminServiceError };
 const DEFAULT_BASE_URL = "http://localhost:8787";
 const DEFAULT_TIMEOUT_MS = 10_000;
 
+export interface AdminPauseFlags {
+  streamCreation: boolean;
+  ingestion: boolean;
 export const PRODUCTION_CONFIRM_PHRASE = "RESTORE PRODUCTION";
 
 export type ReindexJobStatus =
@@ -27,6 +36,18 @@ export interface ReindexJob {
   error?: string | null;
 }
 
+export interface AdminReindexStatus {
+  running?: boolean;
+  status?: string;
+  lastRunAt?: string | null;
+export interface AdminApiKey {
+  id: string;
+  name: string;
+  scopes?: string[];
+  active?: boolean;
+  createdAt?: string;
+  rotatedAt?: string;
+  [key: string]: unknown;
 export interface StartReindexRequest {
   contract_id: string;
   ledger: number;
@@ -34,6 +55,12 @@ export interface StartReindexRequest {
   to_block?: number;
 }
 
+export interface AdminStatusResponse {
+  pauseFlags: AdminPauseFlags;
+  reindex?: AdminReindexStatus | null;
+export interface AdminApiKeySecret {
+  apiKey: AdminApiKey;
+  secret: string;
 export type StartReindexResult =
   | { conflict: false; job: ReindexJob }
   | { conflict: true; job: ReindexJob; message?: string };
@@ -59,6 +86,9 @@ export interface RestoreJob {
   error?: string | null;
 }
 
+export interface AdminPauseUpdatePayload {
+  streamCreation?: boolean;
+  ingestion?: boolean;
 export interface StartRestoreRequest {
   backupId: string;
   targetEnvironment: RestoreEnvironment;
@@ -79,8 +109,10 @@ export interface AdminRequestOptions {
 export class AdminServiceError extends Error {
   readonly kind: "network" | "http" | "shape" | "timeout" | "validation";
   readonly status?: number;
+  readonly code?: string;
   readonly issues?: readonly string[];
 
+  constructor(message: string, status?: number, code?: string) {
   constructor(
     message: string,
     kind: "network" | "http" | "shape" | "timeout" | "validation",
@@ -91,10 +123,26 @@ export class AdminServiceError extends Error {
     this.name = "AdminServiceError";
     this.kind = kind;
     this.status = status;
+    this.code = code;
     this.issues = issues;
   }
 }
 
+export interface AdminDeprecationItem {
+  id?: string;
+  route?: string;
+  endpoint?: string;
+  feature?: string;
+  sunset?: string;
+  sunsetAt?: string;
+  replacement?: string;
+  message?: string;
+  [key: string]: unknown;
+function getBaseUrl(): string {
+  const raw = typeof import.meta.env.VITE_API_URL === "string"
+    ? import.meta.env.VITE_API_URL.trim()
+    : "";
+  return (raw || "http://localhost:3000").replace(/\/$/, "");
 export interface ReindexFormInput {
   contract_id: string;
   ledger: string;
@@ -102,6 +150,12 @@ export interface ReindexFormInput {
   to_block?: string;
 }
 
+export type AdminDiagnosticsResponse = Record<string, unknown>;
+
+export interface AdminDeprecationsResponse {
+  deprecations: AdminDeprecationItem[];
+function joinUrl(path: string): string {
+  return `${getBaseUrl()}${path.startsWith("/") ? path : `/${path}`}`;
 export interface ReindexValidationErrors {
   contract_id?: string;
   ledger?: string;
@@ -109,6 +163,16 @@ export interface ReindexValidationErrors {
   to_block?: string;
 }
 
+function buildAdminHeaders(
+  adminKey: string,
+  extra?: Record<string, string>,
+): Record<string, string> {
+async function readJson(response: Response): Promise<unknown> {
+  try {
+    return await response.json();
+  } catch {
+    return null;
+  }
 export type ReindexValidationResult =
   | { valid: true; payload: StartReindexRequest }
   | { valid: false; errors: ReindexValidationErrors };
@@ -123,6 +187,8 @@ function parseNonNegativeInteger(raw: string): number | null {
   return parsed;
 }
 
+function optionalString(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() ? value : undefined;
 /**
  * Validates reindex form inputs against the backend schema:
  * `{ contract_id, ledger, from_block?, to_block? }`.
@@ -192,18 +258,29 @@ export function validateReindexInput(
   return { valid: true, payload };
 }
 
+function optionalBoolean(value: unknown): boolean | undefined {
+  return typeof value === "boolean" ? value : undefined;
 export interface RestoreFormInput {
   backupId: string;
   targetEnvironment: RestoreEnvironment;
   productionConfirmText: string;
 }
 
+export function validateApiKey(value: unknown): AdminApiKey | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const record = value as Record<string, unknown>;
+  const id = optionalString(record.id);
+  const name = optionalString(record.name);
+  if (!id || !name) return null;
 export interface RestoreValidationErrors {
   backupId?: string;
   targetEnvironment?: string;
   productionConfirmText?: string;
 }
 
+  const scopes = Array.isArray(record.scopes)
+    ? record.scopes.filter((scope): scope is string => typeof scope === "string")
+    : undefined;
 export type RestoreValidationResult =
   | { valid: true; payload: StartRestoreRequest }
   | { valid: false; errors: RestoreValidationErrors };
@@ -246,6 +323,21 @@ export function validateRestoreInput(
   }
 
   return {
+    Authorization: `Bearer ${adminKey}`,
+    ...(extra ?? {}),
+    ...record,
+    id,
+    name,
+    scopes,
+    active: optionalBoolean(record.active),
+    createdAt:
+      optionalString(record.createdAt) ??
+      optionalString(record.created_at),
+    rotatedAt:
+      optionalString(record.rotatedAt) ??
+      optionalString(record.rotated_at) ??
+      optionalString(record.updatedAt) ??
+      optionalString(record.updated_at),
     valid: true,
     payload: {
       backupId,
@@ -255,6 +347,10 @@ export function validateRestoreInput(
   };
 }
 
+function normalizePauseFlags(raw: unknown): AdminPauseFlags {
+  if (!raw || typeof raw !== "object") {
+    throw new BackendFetchError(
+      "Admin pause response had an unexpected shape",
 export function isTerminalReindexStatus(status: ReindexJobStatus): boolean {
   return (
     status === "idle" ||
@@ -315,6 +411,16 @@ export function validateReindexJobResponse(
       undefined,
       ["Response body must be a JSON object."],
     );
+function parseError(payload: unknown, status: number): AdminServiceError {
+  const record =
+    payload && typeof payload === "object" && !Array.isArray(payload)
+      ? payload as Record<string, unknown>
+      : {};
+  const code = optionalString(record.code);
+  const message =
+    optionalString(record.message) ??
+    (status === 404 ? "API key not found" : "The API key request failed");
+  return new AdminServiceError(message, status, code);
   }
 
   const candidate = isRecord(raw.job) ? raw.job : raw;
@@ -447,9 +553,12 @@ function resolveBaseUrl(override?: string): string {
 async function adminFetch(
   path: string,
   adminKey: string,
+  init: RequestInit = {},
   init: RequestInit,
   options?: AdminRequestOptions,
 ): Promise<Response> {
+  if (!adminKey.trim()) {
+    throw new AdminServiceError("An admin API key is required", 401);
   const url = `${resolveBaseUrl(options?.baseUrl)}${path}`;
   const timeoutMs = options?.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const controller = new AbortController();
@@ -462,7 +571,18 @@ async function adminFetch(
     }
     options.signal.addEventListener("abort", onExternalAbort, { once: true });
   }
+  const obj = raw as Record<string, unknown>;
+  const source =
+    obj.pauseFlags && typeof obj.pauseFlags === "object"
+      ? (obj.pauseFlags as Record<string, unknown>)
+      : obj;
 
+  if (
+    typeof source.streamCreation !== "boolean" ||
+    typeof source.ingestion !== "boolean"
+  ) {
+    throw new BackendFetchError(
+      "Admin pause flags must contain boolean streamCreation and ingestion fields",
   const timer =
     Number.isFinite(timeoutMs) && timeoutMs > 0
       ? setTimeout(() => {
@@ -514,6 +634,20 @@ async function parseJsonSafe(response: Response, path: string): Promise<unknown>
     throw new AdminServiceError(
       `Invalid JSON response from ${path}.`,
       "shape",
+  let response: Response;
+  try {
+    response = await fetch(joinUrl(path), {
+      ...init,
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${adminKey}`,
+        "x-admin-key": adminKey,
+        "x-api-key": adminKey,
+        ...(init.headers ?? {}),
+      },
+    });
+  } catch (error) {
       response.status,
       ["Response body is not valid JSON."],
     );
@@ -540,6 +674,7 @@ export async function getReindexStatus(
 
   if (!response.ok) {
     throw new AdminServiceError(
+      error instanceof Error ? `Network request failed: ${error.message}` : "Network request failed",
       extractErrorMessage(body, `Failed to load reindex status (${response.status}).`),
       "http",
       response.status,
@@ -583,11 +718,36 @@ export async function startReindex(
   }
 
   return {
+    streamCreation: source.streamCreation,
+    ingestion: source.ingestion,
     conflict: false,
     job: validateReindexJobResponse(body, path),
   };
+  if (!response.ok) {
+    throw parseError(await readJson(response), response.status);
+  }
+  return response;
 }
 
+export function isAdminAuthError(error: unknown): boolean {
+  return (
+    error instanceof BackendFetchError &&
+    error.kind === "http" &&
+    (error.status === 401 || error.status === 403)
+export async function listApiKeys(adminKey: string): Promise<AdminApiKey[]> {
+  const response = await adminFetch("/api/admin/api-keys", adminKey);
+  const payload = await readJson(response);
+  const record =
+    payload && typeof payload === "object" && !Array.isArray(payload)
+      ? payload as Record<string, unknown>
+      : null;
+  const values = Array.isArray(record?.apiKeys)
+    ? record.apiKeys
+    : Array.isArray(payload)
+      ? payload
+      : null;
+  if (!values) {
+    throw new AdminServiceError("The API key list response was invalid", 502);
 export async function cancelReindex(
   adminKey: string,
   options?: AdminRequestOptions,
@@ -608,10 +768,35 @@ export async function cancelReindex(
       response.status,
     );
   }
+  const keys = values
+    .map(validateApiKey)
+    .filter((key): key is AdminApiKey => key !== null);
+  if (keys.length !== values.length) {
+    throw new AdminServiceError("The API key list response was invalid", 502);
+  }
+  return keys;
 
   return validateReindexJobResponse(body, path);
 }
 
+function parseSecretPayload(payload: unknown): AdminApiKeySecret {
+  const record =
+    payload && typeof payload === "object" && !Array.isArray(payload)
+      ? payload as Record<string, unknown>
+      : null;
+  const keyRecord =
+    record?.apiKey && typeof record.apiKey === "object"
+      ? record.apiKey
+      : record;
+  const key = validateApiKey(keyRecord);
+  const secret =
+    optionalString(record?.key) ??
+    optionalString(record?.apiKey) ??
+    optionalString(record?.secret) ??
+    optionalString(record?.rawKey) ??
+    optionalString(record?.raw_key) ??
+    optionalString(record?.api_key) ??
+    optionalString(record?.token);
 export async function clearIndexerStall(
   adminKey: string,
   options?: AdminRequestOptions,
@@ -625,6 +810,8 @@ export async function clearIndexerStall(
   );
   const body = await parseJsonSafe(response, path);
 
+  if (!key || !secret) {
+    throw new AdminServiceError("The API key response was invalid", 502);
   if (!response.ok) {
     throw new AdminServiceError(
       extractErrorMessage(body, `Failed to clear indexer stall (${response.status}).`),
@@ -632,6 +819,7 @@ export async function clearIndexerStall(
       response.status,
     );
   }
+  return { apiKey: key, secret };
 
   if (!isRecord(body)) {
     throw new AdminServiceError(
@@ -648,8 +836,16 @@ export async function clearIndexerStall(
   };
 }
 
+export async function createApiKey(
 export async function listRestoreJobs(
   adminKey: string,
+  name: string,
+): Promise<AdminApiKeySecret> {
+  const response = await adminFetch("/api/admin/api-keys", adminKey, {
+    method: "POST",
+    body: JSON.stringify({ name }),
+  });
+  return parseSecretPayload(await readJson(response));
   options?: AdminRequestOptions,
 ): Promise<RestoreJob[]> {
   const path = "/api/admin/restore";
@@ -667,8 +863,17 @@ export async function listRestoreJobs(
   return validateRestoreJobListResponse(body, path);
 }
 
+export async function rotateApiKey(
 export async function getRestoreJob(
   adminKey: string,
+  id: string,
+): Promise<AdminApiKeySecret> {
+  const response = await adminFetch(
+    `/api/admin/api-keys/${encodeURIComponent(id)}/rotate`,
+    adminKey,
+    { method: "POST" },
+  );
+  return parseSecretPayload(await readJson(response));
   jobId: string,
   options?: AdminRequestOptions,
 ): Promise<RestoreJob> {
@@ -688,6 +893,9 @@ export async function getRestoreJob(
   return validateRestoreJobResponse(body, path);
 }
 
+export async function revokeApiKey(adminKey: string, id: string): Promise<void> {
+  await adminFetch(
+    `/api/admin/api-keys/${encodeURIComponent(id)}`,
 export async function startRestoreJob(
   adminKey: string,
   payload: StartRestoreRequest,
@@ -697,7 +905,19 @@ export async function startRestoreJob(
   const response = await adminFetch(
     path,
     adminKey,
+    { method: "DELETE" },
+  );
+}
+
+export async function getAdminStatus(
+  adminKey: string,
+  options?: BackendFetchOptions,
+): Promise<AdminStatusResponse> {
+  const payload = await backendFetchJson<Record<string, unknown>>(
+    "/api/admin/status",
     {
+      method: "GET",
+      headers: buildAdminHeaders(adminKey),
       method: "POST",
       body: JSON.stringify(payload),
     },
@@ -705,6 +925,43 @@ export async function startRestoreJob(
   );
   const body = await parseJsonSafe(response, path);
 
+  const pauseFlags = normalizePauseFlags(payload);
+  const reindex =
+    payload && typeof payload === "object" && "reindex" in payload
+      ? (payload.reindex as AdminReindexStatus | null)
+      : undefined;
+
+  return { pauseFlags, reindex };
+}
+
+export async function getAdminPause(
+  adminKey: string,
+  options?: BackendFetchOptions,
+): Promise<AdminPauseFlags> {
+  const payload = await backendFetchJson<unknown>(
+    "/api/admin/pause",
+    {
+      method: "GET",
+      headers: buildAdminHeaders(adminKey),
+    },
+    options,
+  );
+
+  return normalizePauseFlags(payload);
+}
+
+export async function updateAdminPause(
+  adminKey: string,
+  update: AdminPauseUpdatePayload,
+  options?: BackendFetchOptions,
+): Promise<AdminPauseFlags> {
+  const hasStreamCreation = typeof update.streamCreation === "boolean";
+  const hasIngestion = typeof update.ingestion === "boolean";
+
+  if (!hasStreamCreation && !hasIngestion) {
+    throw new BackendFetchError(
+      "Pause update requires at least one boolean field: streamCreation or ingestion",
+      "shape",
   if (!response.ok) {
     throw new AdminServiceError(
       extractErrorMessage(body, `Failed to start restore job (${response.status}).`),
@@ -713,5 +970,81 @@ export async function startRestoreJob(
     );
   }
 
+  const body: AdminPauseUpdatePayload = {};
+  if (hasStreamCreation) body.streamCreation = update.streamCreation;
+  if (hasIngestion) body.ingestion = update.ingestion;
+
+  const payload = await backendFetchJson<unknown>(
+    "/api/admin/pause",
+    {
+      method: "PUT",
+      headers: buildAdminHeaders(adminKey, {
+        "Content-Type": "application/json",
+      }),
+      body: JSON.stringify(body),
+    },
+    options,
+  );
+
+  return normalizePauseFlags(payload);
   return validateRestoreJobResponse(body, path);
 }
+
+export async function getAdminDiagnostics(
+  adminKey: string,
+  options?: BackendFetchOptions,
+): Promise<AdminDiagnosticsResponse> {
+  const payload = await backendFetchJson<unknown>(
+    "/api/admin/diagnostics",
+    {
+      method: "GET",
+      headers: buildAdminHeaders(adminKey),
+    },
+    options,
+  );
+
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    throw new BackendFetchError(
+      "Admin diagnostics response must be an object",
+      "shape",
+    );
+  }
+
+  return payload as AdminDiagnosticsResponse;
+}
+
+export async function getAdminDeprecations(
+  adminKey: string,
+  options?: BackendFetchOptions,
+): Promise<AdminDeprecationItem[]> {
+  const payload = await backendFetchJson<unknown>(
+    "/api/admin/deprecations",
+    {
+      method: "GET",
+      headers: buildAdminHeaders(adminKey),
+    },
+    options,
+  );
+
+  if (Array.isArray(payload)) {
+    return payload.filter(
+      (item): item is AdminDeprecationItem =>
+        Boolean(item) && typeof item === "object",
+    );
+  }
+
+  if (payload && typeof payload === "object") {
+    const record = payload as Record<string, unknown>;
+    const list = record.deprecations ?? record.items;
+    if (Array.isArray(list)) {
+      return list.filter(
+        (item): item is AdminDeprecationItem =>
+          Boolean(item) && typeof item === "object",
+      );
+    }
+  }
+
+  return [];
+}
+export const getApiKeys = listApiKeys;
+export const deleteApiKey = revokeApiKey;

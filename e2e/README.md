@@ -11,17 +11,17 @@ deploy credentials or live backend is required.
 
 | Command | What it runs |
 | --- | --- |
-| `npm run test:e2e` | Every spec in `e2e/` on Chromium and Firefox, against the dev server managed by `playwright.config.ts`. |
-| `npm run test:e2e:full` | The full browser matrix, including WebKit (`PLAYWRIGHT_WEBKIT=1`). Use on macOS or a WebKit-capable runner. |
-| `npm run test:a11y` | The axe accessibility scans (specs matching `accessibility`). |
-| `npm run test:performance` | The landing FCP budget against a production build served by `playwright.performance.config.ts` (Chromium only). |
+| `pnpm run test:e2e` | Every spec in `e2e/` on Chromium and Firefox, against the dev server managed by `playwright.config.ts`. |
+| `pnpm run test:e2e:full` | The full browser matrix, including WebKit (`PLAYWRIGHT_WEBKIT=1`). Use on macOS or a WebKit-capable runner. |
+| `pnpm run test:a11y` | The axe accessibility scans (specs matching `accessibility`). |
+| `pnpm run test:performance` | The landing FCP budget against a production build served by `playwright.performance.config.ts` (Chromium only). |
 
 Filter or debug with standard Playwright options, for example:
 
 ```bash
-npm run test:e2e -- stream-filter-sort --project=chromium
-npx playwright test wallet-connect --ui
-npx playwright test --reporter=html && npx playwright show-report
+pnpm run test:e2e -- stream-filter-sort --project=chromium
+pnpm exec playwright test wallet-connect --ui
+pnpm exec playwright test --reporter=html && pnpm exec playwright show-report
 ```
 
 ### Running the full matrix (all browsers)
@@ -29,20 +29,38 @@ npx playwright test --reporter=html && npx playwright show-report
 On macOS or a WebKit-capable runner:
 
 ```bash
-npm run test:e2e:full
-# equivalent to: PLAYWRIGHT_WEBKIT=1 playwright test
+pnpm run test:e2e:full
+# equivalent to: PLAYWRIGHT_WEBKIT=1 pnpm exec playwright test
 ```
 
 ### CI configuration
 
-The default `test:e2e` script runs Chromium and Firefox. WebKit is opt-in via
-`PLAYWRIGHT_WEBKIT=1` because most Linux CI runners do not support WebKit.
+CI runs Chromium and Firefox as separate four-way shards. Each shard uses
+Playwright's `--shard=N/4` with four workers, browser binaries are cached, and
+blob reports are merged into an uploaded HTML report. The workflow targets
+the existing 15-minute per-shard budget; the slowest shard determines the
+matrix wall-clock time. The earlier unsharded CI attempt took about 48 minutes
+(reported in issue #2262); record the actual matrix and slowest-shard durations
+from the Actions run when reviewing CI performance.
+
+E2E and accessibility runs use the Vite dev server with mock/demo flags. The
+dedicated production performance run is quarantined because the production
+preview currently has a runtime error in its vendor chunk graph. WebKit is
+opt-in via `PLAYWRIGHT_WEBKIT=1` because most Linux CI runners do not support
+it.
+
+Run an individual CI-style shard locally with:
+
+```bash
+pnpm exec playwright test --project=chromium --shard=1/4
+pnpm exec playwright test --project=firefox --shard=1/4
+```
 
 To enable WebKit on a macOS CI runner:
 
 ```yaml
 - name: Run full cross-browser e2e
-  run: npm run test:e2e:full
+  run: pnpm run test:e2e:full
   env:
     CI: true
     PLAYWRIGHT_WEBKIT: "1"
@@ -53,10 +71,20 @@ To enable WebKit on a macOS CI runner:
 The landing route has a production-build median FCP budget of 1,800 ms across
 three uncached navigations. Each run uses Chromium at a fixed 1280x720 viewport
 with 4x CPU throttling and 40 ms / 1.5 Mbps network emulation. The performance
-gate also measures CLS from navigation using the Web Vitals session-window
-definition, with a maximum score of 0.1:
+gate measures FCP; `landing-cls.spec.ts` separately measures CLS from navigation
+using the Web Vitals session-window definition, with a maximum score of 0.1:
 Traces and failure screenshots are enabled in the default config; CI retries
 each test twice. HTML reports are written locally with `open: "never"`.
+
+## Quarantined specs
+
+| Spec | Reason |
+| --- | --- |
+| `landing-performance.spec.ts` | Production bundle throws while loading the vendor chunk graph (`forwardRef` is undefined); tracked in #2262. |
+
+The Visual Regression suite is skipped on non-Windows platforms because the
+committed snapshots are win32-only; run it on Windows or add reviewed
+platform-specific baselines before enabling it on Linux.
 
 ## Browsers
 
@@ -68,7 +96,7 @@ each test twice. HTML reports are written locally with `open: "never"`.
 
 WebKit is opt-in because most Linux CI runners do not support it; locally it is
 included unless `CI=true`. Run one project with
-`npx playwright test --project=firefox`. Firefox can differ in
+`pnpm exec playwright test --project=firefox`. Firefox can differ in
 `backdrop-filter` rendering, and WebKit in Web Crypto behaviour, but every
 flow uses mock wallet state, so no extension or elevated browser permission is
 needed.
@@ -207,12 +235,12 @@ allowlist empty wherever possible.
 ## Performance budget
 
 The landing route has a 1,800 ms first-contentful-paint budget. The dedicated
-run builds the app, serves it with `npm run preview` on port 4173, and measures
+run builds the app, serves it with `pnpm run preview` on port 4173, and measures
 Chromium at a fixed 1280x720 viewport with 4x CPU throttling and 40 ms /
 1.5 Mbps network emulation:
 
 ```bash
-npm run test:performance
+pnpm run test:performance
 ```
 
 The HTML report is written to `playwright-performance-report/`. To adjust a
@@ -240,8 +268,8 @@ Automated axe-core accessibility scans cover all primary Fluxora Frontend routes
 Dependencies are installed with the rest of the project:
 
 ```bash
-npm install
-npx playwright install chromium
+pnpm install
+pnpm exec playwright install chromium
 ```
 
 ### Running the scans
@@ -249,14 +277,14 @@ npx playwright install chromium
 Start the dev server and run the accessibility suite:
 
 ```bash
-npm run dev &
-npm run test:a11y
+pnpm run dev &
+pnpm run test:a11y
 ```
 
 Or let the Playwright config start the server automatically:
 
 ```bash
-npx playwright test accessibility
+pnpm exec playwright test accessibility
 ```
 
 ### What is scanned
@@ -276,8 +304,8 @@ Each route is scanned against WCAG 2.0/2.1 AA rules. The suite **fails on any se
 
 1. Run with `--reporter=html` for a visual report:
    ```bash
-   npx playwright test --reporter=html
-   npx playwright show-report
+   pnpm exec playwright test --reporter=html
+   pnpm exec playwright show-report
    ```
 2. Each failure message includes the axe rule ID, impact level, and description.
 3. Look up the rule at [dequeuniversity.com/rules/axe](https://dequeuniversity.com/rules/axe/).
@@ -297,11 +325,12 @@ export const ALLOWLISTED_RULES: Record<string, string> = {
 
 ### CI integration
 
-The `webServer` option in `playwright.config.ts` starts `npm run dev` automatically when `CI=true`. Add to your workflow:
+The `webServer` option in `playwright.config.ts` starts the configured Vite
+dev server automatically:
 
 ```yaml
 - name: Run accessibility tests
-  run: npm run test:a11y
+  run: pnpm run test:a11y
   env:
     CI: true
 ```
@@ -314,7 +343,7 @@ The theme customization flow has dedicated end-to-end coverage in `theme-customi
 ### Running theme tests only
 
 ```bash
-npm run test:e2e -- theme-customization
+pnpm run test:e2e -- theme-customization
 ```
 
 ### What's covered
@@ -348,12 +377,12 @@ affected flow first, then regenerate and inspect the baselines:
 
 ```bash
 # From the repo root, on the platform whose baselines you are updating
-npx playwright test e2e/visual-regression.spec.ts --update-snapshots
+pnpm exec playwright test e2e/visual-regression.spec.ts --update-snapshots
 # For one engine only
-npx playwright test e2e/visual-regression.spec.ts --project=chromium --update-snapshots
+pnpm exec playwright test e2e/visual-regression.spec.ts --project=chromium --update-snapshots
 ```
 
 Commit only the PNGs you intended to change. Running the update on Linux or
 macOS creates new platform-specific files rather than replacing the win32
 baselines; add those only if you want to maintain baselines for that platform.
-Verify the result with `npm run test:e2e -- visual-regression`.
+Verify the result with `pnpm run test:e2e -- visual-regression`.
