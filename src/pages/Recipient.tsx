@@ -20,7 +20,7 @@ import {
   formatReceiptAmount,
   type ReceiptData,
 } from "../utils/receiptGenerator";
-import { config } from "../lib/config";
+import { config, readDemoModeFlag } from "../lib/config";
 import {
   Shield,
   Fingerprint,
@@ -291,10 +291,13 @@ export default function Recipient() {
     withdrawableAmount: DEMO_BALANCE,
   };
 
+  const isDemoMode = readDemoModeFlag() || config.demoMode;
   const withdrawStreamCandidates = walletConnected
     ? hasLiveStreams
       ? liveStreams
-      : [demoWithdrawStream]
+      : isDemoMode && !streamsError
+        ? [demoWithdrawStream]
+        : []
     : [];
   const pendingWithdrawalCount = withdrawStreamCandidates.filter(
     (stream) =>
