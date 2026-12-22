@@ -950,6 +950,13 @@ export const en = {
   "time.cliff.soon": "soon",
   "time.cliff.upcoming": "upcoming",
   "time.cliff.none": "no cliff",
+  // ─── Treasury Chart Shell (shared across Sankey, Heatmap, Treemap) ──────────
+  "treasuryChart.viewAs.table": "View as table",
+  "treasuryChart.viewAs.diagram": "View as diagram",
+  "treasuryChart.viewAs.heatmap": "View as heatmap",
+  "treasuryChart.viewAs.treemap": "View as treemap",
+  "treasuryChart.retry": "Retry",
+  "treasuryChart.loading": "Loading chart...",
 };
   // ─── Navigation ───────────────────────────────────────────────────────────
   "nav.dashboard": "Dashboard",

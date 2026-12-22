@@ -943,4 +943,12 @@ export const es: Partial<TranslationCatalog> = {
   "streamDetail.error.contract.unknown": "El contrato inteligente rechazó esta transacción. Compruebe los detalles e inténtelo de nuevo.",
   "streamDetail.error.rejected": "La firma de la transacción fue rechazada en su cartera. El estado del flujo no cambió.",
   "streamDetail.error.generic": "La transacción falló. El estado del flujo se ha restaurado.",
+
+  // Treasury Chart Shell
+  "treasuryChart.viewAs.table": "Ver como tabla",
+  "treasuryChart.viewAs.diagram": "Ver como diagrama",
+  "treasuryChart.viewAs.heatmap": "Ver como mapa de calor",
+  "treasuryChart.viewAs.treemap": "Ver como mapa de árbol",
+  "treasuryChart.retry": "Reintentar",
+  "treasuryChart.loading": "Cargando gráfico...",
 };
