@@ -8,13 +8,13 @@ import { useI18n, SELECTABLE_LOCALES, type Locale } from "../../i18n";
  * persisted and reflected on `<html lang>` by `I18nProvider`.
  */
 export default function LanguagePicker() {
-  const { locale, changeLocale } = useI18n();
+  const { locale, changeLocale, t } = useI18n();
 
   return (
     <label className="relative inline-flex items-center">
-      <span className="sr-only">Language</span>
+      <span className="sr-only">{t("language.language")}</span>
       <select
-        aria-label="Language"
+        aria-label={t("language.language")}
         value={locale === "zx" ? "en" : locale}
         onChange={(e) => changeLocale(e.target.value as Locale)}
         className="appearance-none rounded-md border border-[var(--navbar-icon-border)] bg-transparent px-2 py-1 pr-6 text-xs font-medium text-[var(--navbar-icon-color)] hover:border-[var(--accent)]/50 hover:text-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-focus)]"

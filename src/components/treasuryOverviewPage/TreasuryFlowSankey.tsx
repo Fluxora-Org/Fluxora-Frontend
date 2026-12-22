@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { KeyboardEvent } from "react";
 import type { Stream } from "./Stream";
 import { formatNumber } from "../../lib/formatters";
 import { mediaDown } from "../../lib/breakpoints";
@@ -183,9 +184,13 @@ export default function TreasuryFlowSankey({
 }: TreasuryFlowSankeyProps) {
   const isBelowMd = useIsBelowMdBreakpoint();
   const [viewMode, setViewMode] = useState<"diagram" | "table">("diagram");
-  const [activeKey, setActiveKey] = useState<string | null>(null);
+  const [hoverKey, setHoverKey] = useState<string | null>(null);
+  const [focusedKey, setFocusedKey] = useState<string | null>(null);
+  const [pinnedKey, setPinnedKey] = useState<string | null>(null);
+  const [focusIndex, setFocusIndex] = useState(0);
   const [sortColumn, setSortColumn] = useState<SortColumn | null>(null);
   const [sortDirection, setSortDirection] = useState<SortDirection>("desc");
+  const itemRefs = useRef<Array<SVGElement | null>>([]);
 
   useEffect(() => {
     const saved = localStorage.getItem(LOCAL_STORAGE_KEY);
@@ -277,7 +282,57 @@ export default function TreasuryFlowSankey({
     targetSegments.length > 0 ? targetSegments[targetSegments.length - 1].y1 : 0;
   const effectiveSvgHeight = Math.max(svgHeight, targetChartHeight + CHART_PADDING_Y * 2);
 
+  const activeKey = hoverKey ?? focusedKey ?? pinnedKey;
   const activeNode = nodes.find((n) => n.key === activeKey) ?? null;
+  const effectiveFocusIndex = Math.min(focusIndex, nodes.length);
+
+  function moveFocus(nextIndex: number) {
+    const clamped = Math.max(0, Math.min(nodes.length, nextIndex));
+    setFocusIndex(clamped);
+    itemRefs.current[clamped]?.focus();
+  }
+
+  function handleItemKeyDown(
+    event: KeyboardEvent<SVGElement>,
+    index: number,
+    nodeKey: string | null,
+  ) {
+    switch (event.key) {
+      case "ArrowDown":
+      case "ArrowRight":
+        event.preventDefault();
+        moveFocus(index + 1);
+        break;
+      case "ArrowUp":
+      case "ArrowLeft":
+        event.preventDefault();
+        moveFocus(index - 1);
+        break;
+      case "Home":
+        event.preventDefault();
+        moveFocus(0);
+        break;
+      case "End":
+        event.preventDefault();
+        moveFocus(nodes.length);
+        break;
+      case "Enter":
+      case " ":
+        event.preventDefault();
+        if (nodeKey !== null) {
+          setPinnedKey((prev) => (prev === nodeKey ? null : nodeKey));
+        } else {
+          setPinnedKey(null);
+        }
+        break;
+      case "Escape":
+        event.preventDefault();
+        setPinnedKey(null);
+        setHoverKey(null);
+        setFocusedKey(null);
+        break;
+    }
+  }
 
   const tableId = "treasury-flow-table";
   const isEmpty = nodes.length === 0;
@@ -328,24 +383,33 @@ export default function TreasuryFlowSankey({
                 className="sankey-svg"
                 preserveAspectRatio="xMidYMid meet"
               >
-                <g transform={`translate(0, ${CHART_PADDING_Y})`}>
+                <g transform={`translate(0, ${CHART_PADDING_Y})`} role="list" aria-label="Treasury flows">
                   <rect
+                    ref={(el) => {
+                      itemRefs.current[0] = el;
+                    }}
                     x={sourceX}
                     y={0}
                     width={NODE_WIDTH}
                     height={chartHeight}
                     rx={4}
                     className="sankey-node sankey-node--source"
-                    tabIndex={0}
-                    role="button"
+                    tabIndex={effectiveFocusIndex === 0 ? 0 : -1}
+                    role="listitem"
                     aria-label={`Treasury (source): ${formatAmount(totalAmount)} total across ${nodes.length} recipient${nodes.length === 1 ? "" : "s"}`}
-                    onFocus={() => setActiveKey(null)}
+                    onFocus={() => {
+                      setFocusIndex(0);
+                      setFocusedKey(null);
+                      setHoverKey(null);
+                    }}
+                    onKeyDown={(e) => handleItemKeyDown(e, 0, null)}
                   />
                   <text x={sourceX - 8} y={chartHeight / 2} className="sankey-node-label" textAnchor="end" dominantBaseline="middle">
                     Treasury
                   </text>
 
                   {nodes.map((node, idx) => {
+                    const itemIndex = idx + 1;
                     const source = sourceSegments[idx];
                     const target = targetSegments[idx];
                     const isActive = activeKey === node.key;
@@ -356,14 +420,24 @@ export default function TreasuryFlowSankey({
                     return (
                       <g
                         key={node.key}
+                        ref={(el) => {
+                          itemRefs.current[itemIndex] = el;
+                        }}
                         className={`sankey-flow-group${isActive ? " is-active" : ""}${isDimmed ? " is-dimmed" : ""}`}
-                        tabIndex={0}
-                        role="button"
+                        tabIndex={effectiveFocusIndex === itemIndex ? 0 : -1}
+                        role="listitem"
                         aria-label={`Flow to ${node.fullLabel}: ${formatAmount(node.amount)} across ${node.streamCount} stream${node.streamCount === 1 ? "" : "s"}`}
-                        onMouseEnter={() => setActiveKey(node.key)}
-                        onMouseLeave={() => setActiveKey(null)}
-                        onFocus={() => setActiveKey(node.key)}
-                        onBlur={() => setActiveKey(null)}
+                        onMouseEnter={() => setHoverKey(node.key)}
+                        onMouseLeave={() => setHoverKey(null)}
+                        onFocus={() => {
+                          setFocusIndex(itemIndex);
+                          setFocusedKey(node.key);
+                        }}
+                        onBlur={() => setFocusedKey(null)}
+                        onClick={() =>
+                          setPinnedKey((prev) => (prev === node.key ? null : node.key))
+                        }
+                        onKeyDown={(e) => handleItemKeyDown(e, itemIndex, node.key)}
                       >
                         <path
                           d={linkPath(sourceX + NODE_WIDTH, targetX, source, target)}
