@@ -1,21 +1,18 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, Link, useSearchParams } from "react-router-dom";
 import { getStreamById } from "../lib/api/streamsService";
 import type { StreamRecord } from "../data/streamRecords";
-import { verifyStreamOnChain, type StreamVerification } from "../lib/stellar/read";
+import type { StreamVerification } from "../lib/stellar/read";
 import { formatAssetAmount } from "../lib/formatters";
 import Breadcrumb from "../components/navigation/Breadcrumb";
 import { Skeleton } from "../components/Skeleton";
 import StreamTimeline from "../components/StreamTimeline";
-import StreamComparePane from "../components/StreamComparePane";
 import { useTickingNow } from "../hooks/useTickingNow";
 import { MetaTags } from "../components/MetaTags";
 import { usePresenceViewers } from "../hooks/usePresenceViewers";
 import { PresenceBadge, PresenceCursorOverlay } from "../components/presence";
 import { useWallet } from "../components/wallet-connect/Walletcontext";
-import { StreamOGPreviewModal } from "../components/StreamOGPreviewModal";
 import { Calendar, Pause, Share2, XCircle } from "lucide-react";
-import { downloadStreamIcs } from "../lib/icsExport";
 import { ConfirmModal } from "../components/common/ConfirmModal";
 import RequireWalletAction from "../components/RequireWalletAction";
 import { useTransactionSubmission } from "../hooks/useTransactionSubmission";
@@ -44,6 +41,13 @@ import {
 import { compareAmountStrings } from "../lib/amountPrecision";
 import { useI18n, type TranslationKey } from "../i18n";
 import { en } from "../i18n/en";
+
+const StreamComparePane = lazy(() => import("../components/StreamComparePane"));
+const StreamOGPreviewModal = lazy(() =>
+  import("../components/StreamOGPreviewModal").then(({ StreamOGPreviewModal }) => ({
+    default: StreamOGPreviewModal,
+  })),
+);
 
 type StreamActionTranslator = ReturnType<typeof useI18n>["t"];
 
@@ -490,9 +494,12 @@ export default function StreamDetail() {
     }
 
     setVerification({ status: "verifying" });
-    verifyStreamOnChain(stream)
+    import("../lib/stellar/read")
+      .then(({ verifyStreamOnChain }) =>
+        cancelled ? null : verifyStreamOnChain(stream),
+      )
       .then((result) => {
-        if (!cancelled) setVerification(result);
+        if (!cancelled && result) setVerification(result);
       })
       .catch(() => {
         if (!cancelled) {
@@ -573,14 +580,22 @@ export default function StreamDetail() {
           />
         </div>
 
-        <StreamComparePane
-          leftId={decodeURIComponent(streamId)}
-          rightId={decodeURIComponent(compareWithId)}
-          onExit={() => {
-            // Remove compare param — return to single-stream view
-            setSearchParams({});
-          }}
-        />
+        <Suspense
+          fallback={
+            <div role="status" aria-label="Loading stream comparison">
+              <Skeleton height={200} borderRadius={12} />
+            </div>
+          }
+        >
+          <StreamComparePane
+            leftId={decodeURIComponent(streamId)}
+            rightId={decodeURIComponent(compareWithId)}
+            onExit={() => {
+              // Remove compare param — return to single-stream view
+              setSearchParams({});
+            }}
+          />
+        </Suspense>
       </div>
     );
   }
@@ -937,8 +952,9 @@ export default function StreamDetail() {
         >
           <button
             type="button"
-            onClick={() => {
+            onClick={async () => {
               try {
+                const { downloadStreamIcs } = await import("../lib/icsExport");
                 const { hasCliff } = downloadStreamIcs(stream);
                 setCalendarStatus(
                   hasCliff
@@ -1434,12 +1450,16 @@ export default function StreamDetail() {
       {isPresenceEnabled && <PresenceCursorOverlay viewers={viewers} />}
 
       {/* Open Graph Social Preview Modal */}
-      <StreamOGPreviewModal
-        stream={displayStream}
-        isOpen={isOgModalOpen}
-        onClose={() => setIsOgModalOpen(false)}
-        triggerRef={shareTriggerRef}
-      />
+      {isOgModalOpen && (
+        <Suspense fallback={null}>
+          <StreamOGPreviewModal
+            stream={displayStream}
+            isOpen={isOgModalOpen}
+            onClose={() => setIsOgModalOpen(false)}
+            triggerRef={shareTriggerRef}
+          />
+        </Suspense>
+      )}
 
       {/* Pause / Cancel Confirmation Modal */}
       <ConfirmModal
