@@ -19,7 +19,6 @@ export default defineConfig({
       "e2e/**",
       ".kilo/**",
       ".kiro/**",
-      // TODO(drips-wave): re-enable — these 57 test files fail on main (drift between
       // TODO(drips-wave): re-enable — these test files fail on main (drift between
       // TODO(drips-wave): re-enable — remaining test files fail on main (drift between
       // components and tests after merged PRs); skipped to get CI green.
@@ -36,7 +35,6 @@ export default defineConfig({
       "src/components/__tests__/RequireWalletAction.test.tsx",
       "src/components/__tests__/SessionPersistenceIndicator.test.tsx",
       "src/components/__tests__/SessionRecoveryBanner.test.tsx",
-      "src/components/__tests__/SessionPersistenceIndicator.test.tsx",
       "src/components/__tests__/TreasuryEmptyState.test.tsx",
       "src/components/__tests__/WalletFallback.test.tsx",
       "src/components/common/TruncatedReveal.test.tsx",
@@ -55,7 +53,6 @@ export default defineConfig({
       "src/components/Streams/__tests__/StreamCreatedModal.test.tsx",
       "src/components/Streams/StreamCreatedModal.keyboard.test.tsx",
       "src/components/Streams/StreamsListPanel.test.tsx",
-      "src/components/Streams/StreamCreatedModal.keyboard.test.tsx",
       "src/components/StreamsLoading.layoutShift.test.tsx",
       "src/hooks/__tests__/useOnlineStatus.test.tsx",
       "src/i18n/__tests__/missingTranslationFallback.test.tsx",
@@ -66,9 +63,6 @@ export default defineConfig({
       "src/lib/__tests__/configBoundary.test.ts",
       "src/lib/__tests__/createStreamAmounts.property.test.ts",
       "src/lib/__tests__/createStreamAmounts.test.ts",
-      "src/lib/__tests__/browserStorageSecurity.test.ts",
-      "src/lib/__tests__/config.test.ts",
-      "src/lib/__tests__/configBoundary.test.ts",
       "src/lib/__tests__/onboarding.test.ts",
       "src/lib/__tests__/shareWorkspaces.test.ts",
       "src/lib/__tests__/routeChunks.test.ts",
@@ -181,6 +175,14 @@ export default defineConfig({
         "src/lib/stellar/tx.ts",
         "src/lib/stellar/idempotency.ts",
         "src/lib/stellar/telemetry.ts",
+        // Issue #2321: date, filter and amount helpers under the coverage gate
+        "src/lib/timePresentation.ts",
+        "src/lib/streamFilterParams.ts",
+        "src/lib/amountPrecision.ts",
+        "src/lib/createStreamDates.ts",
+        "src/lib/accrualSchedule.ts",
+        "src/lib/streamSorting.ts",
+        "src/lib/icsExport.ts",
       ],
       exclude: [
         "src/components/**/*.test.tsx",

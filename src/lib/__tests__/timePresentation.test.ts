@@ -734,6 +734,186 @@ describe("navbar timezone utilities", () => {
   });
 });
 
+// ─── Coverage edge cases: fallbacks, invalid inputs, option variants ────────
+
+describe("timePresentation fallbacks and edge cases", () => {
+  const ISO = "2025-06-15T12:00:00.000Z";
+  const DATE = new Date(ISO);
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  it("parseDateInput rejects unsupported types, out-of-range numbers, and huge numeric strings", () => {
+    expect(parseDateInput({} as unknown as string)).toBeNull();
+    expect(parseDateInput(true as unknown as string)).toBeNull();
+    expect(parseDateInput(1e20)).toBeNull();
+    expect(parseDateInput("9".repeat(400))).toBeNull();
+    expect(parseDateInput("9".repeat(30))).toBeNull();
+    expect(parseDateInput(-1)?.getTime()).toBe(-1000);
+    expect(parseDateInput("1750000000.5")?.getTime()).toBe(1750000000500);
+  });
+
+  it("getDaysBetween returns null for an invalid base date", () => {
+    expect(getDaysBetween(BASE, new Date(NaN))).toBeNull();
+  });
+
+  it("formatDateWithTimezone supports the lowercase timezone option and custom zones with showTimezone", () => {
+    const lower = formatDateWithTimezone(ISO, { timezone: "Asia/Tokyo" });
+    expect(lower.length).toBeGreaterThan(0);
+
+    const tokyoWithTimezone = formatDateWithTimezone(ISO, {
+      showTime: true,
+      showTimezone: true,
+      timeZone: "Asia/Tokyo",
+    });
+    expect(tokyoWithTimezone).not.toContain("UTC");
+
+    const utcWithTimezone = formatDateWithTimezone(ISO, {
+      showTimezone: true,
+      timeZone: "UTC",
+    });
+    expect(utcWithTimezone).toContain("UTC");
+    expect(utcWithTimezone.match(/UTC/g)).toHaveLength(1);
+  });
+
+  it("formatDateWithTimezone falls back to en-US formatting for every format", () => {
+    for (const format of ["short", "medium", "long"] as const) {
+      const withZone = formatDateWithTimezone(ISO, {
+        timeZone: "Invalid/Zone",
+        format,
+        showTimezone: true,
+      });
+      expect(withZone.length).toBeGreaterThan(0);
+      expect(withZone).toContain("UTC");
+
+      const withoutZone = formatDateWithTimezone(ISO, {
+        timeZone: "Invalid/Zone",
+        format,
+      });
+      expect(withoutZone.length).toBeGreaterThan(0);
+      expect(withoutZone).not.toContain("UTC");
+    }
+  });
+
+  it("formatDateWithTimezone returns 'Not set' when every formatter throws", () => {
+    vi.spyOn(Intl, "DateTimeFormat").mockImplementation((function () {
+      throw new RangeError("formatter unavailable");
+    }) as unknown as typeof Intl.DateTimeFormat);
+    expect(formatDateWithTimezone(ISO)).toBe("Not set");
+  });
+
+  it("getUrgencyLevel treats empty and null dates as none", () => {
+    expect(getUrgencyLevel("", "")).toEqual({ cliff: "none", end: "none" });
+    expect(getUrgencyLevel("", undefined)).toEqual({ cliff: "none", end: "none" });
+    expect(getUrgencyLevel(undefined, "")).toEqual({ cliff: "none", end: "none" });
+    expect(getUrgencyLevel(null, null)).toEqual({ cliff: "none", end: "none" });
+  });
+
+  it("getBrowserTimezone falls back to UTC for missing, unknown, or throwing zone detection", () => {
+    const resolvedSpy = vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions");
+    resolvedSpy.mockReturnValue({ timeZone: "" } as Intl.ResolvedDateTimeFormatOptions);
+    expect(getBrowserTimezone()).toBe("UTC");
+
+    resolvedSpy.mockReturnValue({ timeZone: "Etc/Unknown" } as Intl.ResolvedDateTimeFormatOptions);
+    expect(getBrowserTimezone()).toBe("UTC");
+
+    resolvedSpy.mockReturnValue({ timeZone: "Europe/Paris" } as Intl.ResolvedDateTimeFormatOptions);
+    expect(getBrowserTimezone()).toBe("Europe/Paris");
+
+    resolvedSpy.mockImplementation(() => {
+      throw new Error("resolvedOptions unavailable");
+    });
+    expect(getBrowserTimezone()).toBe("UTC");
+  });
+
+  it("formatNavbarTime covers default browser timezone, compact non-UTC, and pre-suffixed output", () => {
+    vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockReturnValue({
+      timeZone: "UTC",
+    } as Intl.ResolvedDateTimeFormatOptions);
+    expect(formatNavbarTime(DATE)).toContain("UTC");
+
+    vi.restoreAllMocks();
+    expect(formatNavbarTime(DATE, { timeZone: "Asia/Tokyo", compact: true })).not.toContain(
+      "UTC",
+    );
+
+    vi.spyOn(Intl, "DateTimeFormat").mockImplementation((function () {
+      return { format: () => "2:45 PM UTC" };
+    }) as unknown as typeof Intl.DateTimeFormat);
+    expect(formatNavbarTime(DATE, { timezone: "UTC" })).toBe("2:45 PM UTC");
+  });
+
+  it("formatNavbarTime falls back to en-US UTC when the requested zone is invalid", () => {
+    const full = formatNavbarTime(DATE, { timezone: "Invalid/Zone" });
+    expect(full.length).toBeGreaterThan(0);
+    expect(full).toContain("UTC");
+    expect(full).not.toContain("Invalid");
+
+    const compact = formatNavbarTime(DATE, {
+      timezone: "Invalid/Zone",
+      compact: true,
+    });
+    expect(compact.length).toBeGreaterThan(0);
+    expect(compact).not.toContain("UTC");
+  });
+
+  it("formatNavbarTime returns '--:--' when every formatter throws", () => {
+    vi.spyOn(Intl, "DateTimeFormat").mockImplementation((function () {
+      throw new RangeError("formatter unavailable");
+    }) as unknown as typeof Intl.DateTimeFormat);
+    expect(formatNavbarTime(DATE, { timezone: "UTC" })).toBe("--:--");
+  });
+
+  it("formatLocalISOWithOffset handles invalid dates, invalid zones, and negative offsets", () => {
+    expect(formatLocalISOWithOffset("not-a-date")).toBe("");
+    expect(formatLocalISOWithOffset(undefined)).toBe("");
+    expect(formatLocalISOWithOffset(DATE, "Invalid/Zone")).toBe(DATE.toISOString());
+    expect(formatLocalISOWithOffset(DATE, "America/New_York")).toBe(
+      "2025-06-15T08:00:00-04:00",
+    );
+  });
+
+  it("getFormattedUTCOffset handles missing dates, browser fallback zones, and invalid zones", () => {
+    vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockReturnValue({
+      timeZone: "UTC",
+    } as Intl.ResolvedDateTimeFormatOptions);
+    expect(getFormattedUTCOffset(undefined, "UTC")).toBe("UTC+00:00");
+    expect(getFormattedUTCOffset("not-a-date", "UTC")).toBe("UTC+00:00");
+    expect(getFormattedUTCOffset(DATE)).toBe("UTC+00:00");
+    expect(getFormattedUTCOffset(DATE, "Invalid/Zone")).toBe("UTC+00:00");
+  });
+
+  it("formatLedgerTimestamp respects explicit display options", () => {
+    const short = formatLedgerTimestamp(1719580800, {
+      showTime: false,
+      showTimezone: false,
+      format: "short",
+      locale: "en-US",
+    });
+    expect(short).not.toContain("UTC");
+    expect(formatLedgerTimestamp(1719580800, {})).toContain("UTC");
+  });
+
+  it("formatDetailTime accepts lowercase timezone and explicit locale options", () => {
+    expect(
+      formatDetailTime(ISO, {
+        includeTimezone: true,
+        timezone: "Asia/Tokyo",
+        includeRelative: false,
+      }).length,
+    ).toBeGreaterThan(0);
+    expect(
+      formatDetailTime(ISO, {
+        timeZone: "UTC",
+        locale: "de-DE",
+        includeRelative: false,
+      }).length,
+    ).toBeGreaterThan(0);
+  });
+});
+
 // ─── fast-check property tests ───────────────────────────────────────────────
 
 describe("property: getRelativeTime sign is consistent with date ordering", () => {
