@@ -35,21 +35,104 @@
 // ─── Locale Resolution ───────────────────────────────────────────────────────
 
 /**
- * Resolve the user's preferred locale with a safe fallback.
+ * Locale explicitly selected in the app (e.g. via the language picker), or
+ * `null` to fall back to `navigator.language`.
+ */
+let activeFormattingLocale: string | null = null;
+
+/**
+ * Set the active formatting locale.
  *
- * Reads `navigator.language` and validates it by attempting to construct an
- * `Intl.NumberFormat`. If the locale is unavailable in the runtime's ICU data
- * or is malformed, returns `"en-US"` instead.
+ * Pass an app locale (`"en"`, `"es"`, `"zx"`) or a BCP-47 tag, or `null` to
+ * clear the override and fall back to `navigator.language` → `"en-US"`.
+ */
+export function setFormattingLocale(locale: string | null): void {
+  activeFormattingLocale = locale;
+}
+
+/**
+ * Return the explicitly set formatting locale, or `null` if none is set.
+ */
+export function getFormattingLocale(): string | null {
+  return activeFormattingLocale;
+}
+
+function getNavigatorLanguage(): string | null {
+  try {
+    const language = navigator?.language;
+    return typeof language === "string" && language.length > 0 ? language : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Map an app locale to a BCP-47 tag. `en` → `en-US`, `es` → `es-ES`, `zx` →
+ * `en-US`. When a bare language code matches `navigator.language`, the
+ * navigator's region is preserved (e.g. `es` + `es-MX` → `es-MX`).
+ */
+function mapAppLocale(locale: string): string {
+  const trimmed = locale.trim();
+  const lower = trimmed.toLowerCase();
+  if (lower === "zx") return "en-US";
+  const [base, ...rest] = lower.split("-");
+  if ((base === "en" || base === "es") && rest.length === 0) {
+    const navLang = getNavigatorLanguage();
+    if (navLang && navLang.toLowerCase().startsWith(`${base}-`)) {
+      return navLang;
+    }
+    return base === "en" ? "en-US" : "es-ES";
+  }
+  return trimmed;
+}
+
+/**
+ * Validate a BCP-47 locale tag against the runtime's ICU data.
+ * Falls back to constructing an `Intl.NumberFormat` if `supportedLocalesOf`
+ * is unavailable.
+ */
+function isSupportedLocale(locale: string): boolean {
+  try {
+    const supportedLocalesOf = Intl.NumberFormat.supportedLocalesOf;
+    if (typeof supportedLocalesOf === "function") {
+      return supportedLocalesOf.call(Intl.NumberFormat, locale).length > 0;
+    }
+    new Intl.NumberFormat(locale);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Resolve the user's preferred locale with a safe fallback chain:
+ * explicitly-set formatting locale → `navigator.language` → `"en-US"`.
+ *
+ * Each candidate is validated against `Intl.NumberFormat.supportedLocalesOf`;
+ * unsupported or malformed locales are skipped.
  */
 export function resolveLocale(): string {
+  if (activeFormattingLocale !== null) {
+    try {
+      const mapped = mapAppLocale(activeFormattingLocale);
+      if (isSupportedLocale(mapped)) return mapped;
+    } catch {
+      // Fall through to navigator.language.
+    }
+  }
+
   try {
     const locale = navigator.language;
-    // Quick validation: try constructing a formatter with the locale
-    new Intl.NumberFormat(locale);
-    return locale;
+    if (typeof locale === "string") {
+      // Validate by constructing a formatter, matching the original behaviour.
+      new Intl.NumberFormat(locale);
+      return locale;
+    }
   } catch {
-    return "en-US";
+    // Fall through to the default locale.
   }
+
+  return "en-US";
 }
 
 /**
