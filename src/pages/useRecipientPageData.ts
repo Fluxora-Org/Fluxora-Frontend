@@ -4,6 +4,8 @@ import { useRecipientStreams } from "../components/treasuryOverviewPage/useTreas
 import type { StreamRecord } from "../data/streamRecords";
 import { config, readDemoModeFlag } from "../lib/config";
 import { subtractTokenAmounts, sumTokenAmounts } from "../lib/formatters";
+import { useStreamSubscription } from "../lib/realtime/useStreamSubscription";
+import { getSnapshot as getOptimisticSnapshot } from "../lib/optimisticTransactions";
 
 const MIN_LOADING_MS = 300;
 
@@ -79,6 +81,71 @@ export function useRecipientPageData({
   const minLoadingRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const retryButtonRef = useRef<HTMLButtonElement>(null!);
 
+  // ── Real-time overlay ────────────────────────────────────────────────────────
+  // Merge WS-delivered stream updates onto the server-authoritative list.
+  const realtimeOverlayRef = useRef<Map<string, StreamRecord>>(new Map());
+  const [realtimeTick, setRealtimeTick] = useState(0);
+
+  const handleRealtimeUpdate = useCallback((incoming: StreamRecord) => {
+    // If there is a pending optimistic op for this stream, the optimistic
+    // overlay from useOptimisticStreams (used by parent pages) wins; skip.
+    const { pending } = getOptimisticSnapshot();
+    const hasPending = pending.some(
+      (op) =>
+        (op.data.id === incoming.id || op.data.streamId === incoming.id) &&
+        op.status === "pending",
+    );
+    if (hasPending) return;
+
+    // Filter to streams belonging to this recipient.
+    if (incoming.recipientAddress !== address) return;
+
+    realtimeOverlayRef.current.set(incoming.id, incoming);
+    setRealtimeTick((t) => t + 1);
+  }, [address]);
+
+  useStreamSubscription({
+    filter: address ? { recipient_address: address } : null,
+    onUpdate: handleRealtimeUpdate,
+    accountContextVersion,
+    enabled: Boolean(address) && connected,
+  });
+
+  // Reset overlay when server delivers fresh data or account changes.
+  const prevServerStreamsRef = useRef(recipientStreams.streams);
+  useEffect(() => {
+    if (prevServerStreamsRef.current !== recipientStreams.streams) {
+      prevServerStreamsRef.current = recipientStreams.streams;
+      const serverIds = new Set(recipientStreams.streams.map((s) => s.id));
+      for (const id of realtimeOverlayRef.current.keys()) {
+        if (serverIds.has(id)) {
+          realtimeOverlayRef.current.delete(id);
+        }
+      }
+      setRealtimeTick((t) => t + 1);
+    }
+  }, [recipientStreams.streams]);
+
+  useEffect(() => {
+    realtimeOverlayRef.current.clear();
+    setRealtimeTick((t) => t + 1);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [accountContextVersion]);
+
+  // Merge overlay onto server list.
+  const streams = useMemo(() => {
+    const serverList = recipientStreams.streams;
+    if (realtimeOverlayRef.current.size === 0) return serverList;
+    const result = serverList.map((s) => realtimeOverlayRef.current.get(s.id) ?? s);
+    for (const [id, record] of realtimeOverlayRef.current) {
+      if (!serverList.some((s) => s.id === id)) {
+        result.push(record);
+      }
+    }
+    return result;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [recipientStreams.streams, realtimeTick]);
+
   useEffect(() => {
     minLoadingRef.current = setTimeout(() => setMinLoadingElapsed(true), MIN_LOADING_MS);
     return () => {
@@ -109,7 +176,6 @@ export function useRecipientPageData({
     }
   }, [recipientStreams]);
 
-  const streams = recipientStreams.streams;
   const hasLiveStreams = streams.length > 0 && !recipientStreams.error;
   const isDemoMode = readDemoModeFlag() || config.demoMode;
   const useDemoFallback = isDemoMode && !hasLiveStreams && !recipientStreams.error;
