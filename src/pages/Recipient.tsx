@@ -568,6 +568,22 @@ export default function Recipient() {
     }
   };
 
+  // ── Command-palette integration ───────────────────────────────────────────
+  // When the palette fires `fluxora:open-withdraw`, scroll to and focus the
+  // withdraw button so the user can confirm and sign without extra clicks.
+  useEffect(() => {
+    function handlePaletteWithdraw() {
+      withdrawButtonRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+      withdrawButtonRef.current?.focus();
+    }
+    window.addEventListener("fluxora:open-withdraw", handlePaletteWithdraw);
+    return () => {
+      window.removeEventListener("fluxora:open-withdraw", handlePaletteWithdraw);
+    };
+  }, []);
+
+  const withdrawButtonRef = useRef<HTMLButtonElement>(null);
+
   const handleWithdraw = async () => {
     if (disabled) return;
     setErrorMsg(null);
@@ -781,6 +797,7 @@ export default function Recipient() {
         </div>
         <div className="streams-hero__actions">
           <button
+            ref={withdrawButtonRef}
             disabled={disabled}
             className={`streams-primary-button ${disabled ? "opacity-50 cursor-not-allowed" : ""}`}
             onClick={handleWithdraw}

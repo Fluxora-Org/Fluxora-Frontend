@@ -920,6 +920,23 @@ export default function Streams() {
     rolledBackToastRef.current = rolledBackCount;
   }, [rolledBackCount, addToast]);
 
+  // ── Command-palette integration ───────────────────────────────────────────
+  // The palette fires `fluxora:open-create-stream` instead of navigating with
+  // a query param so this page doesn't need to read (and clear) the URL.
+  useEffect(() => {
+    function handlePaletteOpen() {
+      resolveSessionOnInteraction();
+      setIsCreateModalOpen(true);
+    }
+    window.addEventListener("fluxora:open-create-stream", handlePaletteOpen);
+    return () => {
+      window.removeEventListener(
+        "fluxora:open-create-stream",
+        handlePaletteOpen,
+      );
+    };
+  }, [resolveSessionOnInteraction]);
+
   // ── Callbacks ──────────────────────────────────────────────────────────────
   const handleCreateStream = useCallback(() => {
     resolveSessionOnInteraction();
