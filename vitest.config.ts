@@ -26,7 +26,7 @@ export default defineConfig({
       "src/components/__tests__/CreateStreamModal.accountSwitch.test.tsx",
       "src/components/__tests__/CreateStreamModal.dryRun.test.tsx",
       "src/components/__tests__/CreateStreamModal.offlineQueue.test.tsx",
-      "src/components/__tests__/CreateStreamModal.contrast.test.tsx",
+      // "src/components/__tests__/CreateStreamModal.contrast.test.tsx", -- re-enabled with LabelColorPicker refactor
       "src/components/__tests__/CreateStreamModal.edgeCases.test.tsx",
       "src/components/__tests__/CreateStreamModal.failure.test.tsx",
       "src/components/__tests__/CreateStreamModal.review.test.tsx",
