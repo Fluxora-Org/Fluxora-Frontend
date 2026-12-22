@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { useI18n, type TranslationKey } from "../../i18n";
 
 export type TreasuryPeriod = "7d" | "30d" | "90d" | "1y" | "all";
 
@@ -14,6 +15,14 @@ export const PERIOD_LABELS: Record<TreasuryPeriod, string> = {
   "90d": "Last 90 Days",
   "1y": "Last 1 Year",
   "all": "All Time",
+};
+
+const PERIOD_LABEL_KEYS: Record<TreasuryPeriod, TranslationKey> = {
+  "7d": "treasury.header.period.7d",
+  "30d": "treasury.header.period.30d",
+  "90d": "treasury.header.period.90d",
+  "1y": "treasury.header.period.1y",
+  "all": "treasury.header.period.all",
 };
 
 export function getPeriodBoundaries(
@@ -68,6 +77,7 @@ export default function Header({
   boundaries: propBoundaries,
 }: HeaderProps) {
   const navigate = useNavigate();
+  const { t } = useI18n();
   const [announcement, setAnnouncement] = useState("");
   const [internalPeriod, setInternalPeriod] = useState<TreasuryPeriod>(
     propSelectedPeriod || "30d"
@@ -86,26 +96,27 @@ export default function Header({
     const newPeriod = e.target.value as TreasuryPeriod;
     setInternalPeriod(newPeriod);
     onPeriodChange?.(newPeriod);
+    const periodLabel = t(PERIOD_LABEL_KEYS[newPeriod]);
     setAnnouncement(
-      `Selected period changed to ${PERIOD_LABELS[newPeriod]}. ${
-        loading ? "Loading new metrics..." : ""
-      }`
+      loading
+        ? t("treasury.header.periodChangedLoading", { period: periodLabel })
+        : t("treasury.header.periodChanged", { period: periodLabel })
     );
   };
 
   const handleRefresh = () => {
     onRefresh?.();
-    setAnnouncement("Treasury metrics refresh completed.");
+    setAnnouncement(t("treasury.header.refreshCompleted"));
   };
 
   return (
     <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
       <div>
         <h1 className="text-3xl font-bold text-[var(--color-text-primary)]">
-          Treasury overview
+          {t("treasury.header.title")}
         </h1>
         <p className="text-[var(--color-text-secondary)]">
-          Your streaming activity at a glance.
+          {t("treasury.header.subtitle")}
         </p>
 
         {/* Treasury Period Header Display */}
@@ -118,21 +129,21 @@ export default function Header({
               htmlFor="treasury-period-select"
               className="font-medium text-[var(--color-text-primary)]"
             >
-              Period:
+              {t("treasury.header.periodLabel")}
             </label>
             <select
               id="treasury-period-select"
-              aria-label="Select treasury period"
+              aria-label={t("treasury.header.periodSelectAria")}
               value={activeSelectedPeriod}
               onChange={handlePeriodChange}
               className="px-2 py-1 border rounded-md text-sm bg-white text-[var(--color-text-primary)] cursor-pointer"
               style={{ borderColor: "var(--color-border-default)" }}
             >
-              <option value="7d">Last 7 Days</option>
-              <option value="30d">Last 30 Days</option>
-              <option value="90d">Last 90 Days</option>
-              <option value="1y">Last 1 Year</option>
-              <option value="all">All Time</option>
+              <option value="7d">{t("treasury.header.period.7d")}</option>
+              <option value="30d">{t("treasury.header.period.30d")}</option>
+              <option value="90d">{t("treasury.header.period.90d")}</option>
+              <option value="1y">{t("treasury.header.period.1y")}</option>
+              <option value="all">{t("treasury.header.period.all")}</option>
             </select>
           </div>
 
@@ -147,10 +158,10 @@ export default function Header({
                 style={{ color: "var(--color-warning, #d97706)" }}
               >
                 <span className="animate-spin text-xs">⏳</span>
-                Loading {PERIOD_LABELS[activeSelectedPeriod]} figures...
+                {t("treasury.header.loadingPeriod", { period: t(PERIOD_LABEL_KEYS[activeSelectedPeriod]) })}
                 {activeResolvedPeriod !== activeSelectedPeriod && (
                   <span className="text-xs text-gray-500 font-normal">
-                    (currently showing {PERIOD_LABELS[activeResolvedPeriod]})
+                    {t("treasury.header.currentlyShowing", { period: t(PERIOD_LABEL_KEYS[activeResolvedPeriod]) })}
                   </span>
                 )}
               </span>
@@ -159,15 +170,17 @@ export default function Header({
                 data-testid="figures-period-label"
                 className="font-medium text-[var(--color-text-primary)]"
               >
-                Figures cover: {PERIOD_LABELS[activeResolvedPeriod]}
+                {t("treasury.header.figuresCover", { period: t(PERIOD_LABEL_KEYS[activeResolvedPeriod]) })}
               </span>
             )}
 
             <span className="text-gray-400">|</span>
 
             <span data-testid="period-boundaries" className="text-xs font-mono">
-              Boundaries: {activeBoundaries.startDate} to{" "}
-              {activeBoundaries.endDate}
+              {t("treasury.header.boundaries", {
+                start: activeBoundaries.startDate,
+                end: activeBoundaries.endDate,
+              })}
             </span>
           </div>
         </div>
@@ -181,7 +194,7 @@ export default function Header({
             className="px-4 py-2 text-[var(--color-text-primary)] bg-white rounded-lg border"
             style={{ borderColor: "var(--color-border-default)" }}
           >
-            Refresh metrics
+            {t("treasury.header.refreshBtn")}
           </button>
         )}
         {onExportClick && (
@@ -192,7 +205,7 @@ export default function Header({
               borderColor: "var(--color-border-default)",
             }}
           >
-            Export Report
+            {t("treasury.header.exportBtn")}
           </button>
         )}
         <button
@@ -204,7 +217,7 @@ export default function Header({
           }}
         >
           <span className="text-xl font-bold">+</span>
-          Create stream
+          {t("treasury.header.createStreamBtn")}
         </button>
       </div>
       <span className="sr-only" aria-live="polite">
