@@ -14,34 +14,48 @@ import { invalidateStreamCache, setStreamCacheAccountContext } from "../streamCa
 
 const VALID_RECIPIENT = `G${"A".repeat(55)}`;
 
-/**
- * A payload that satisfies the declared {@link StreamRecord} schema. Used by
- * tests that exercise successful responses through the live API client.
- */
-const VALID_RECORD = {
+const BACKEND_STREAM_FIXTURE = {
   id: "STR-001",
-  name: "Dev Grant",
-  recipientName: "Alice M.",
-  recipientAddress: "GAJCGNCFKZTXRCM2VO6M3XXPAAISEM2EKVTHPCEZVK54ZXPO74ICCA3P",
-  treasuryName: "Protocol Growth Treasury",
-  treasuryAddress: "GAJSINKGK5UHTCU3VS645X7QAEJCGNCFKZTXRCM2VO6M3XXPAAISFPVT",
-  asset: "USDC",
-  status: "Active",
-  monthlyRate: 5000,
-  depositAmount: 48000,
-  streamedAmount: 19250,
-  withdrawableAmount: 4200,
-  remainingAmount: 28750,
-  progress: 40,
-  startDate: "2026-01-15",
-  endDate: "2026-10-15",
-  summary: "Core grant stream.",
-  health: "Healthy",
-  healthNote: "Healthy.",
-  auditNote: "No intervention required.",
-  tags: ["Engineering"],
-  timeline: [],
+  sender: "GAJSINKGK5UHTCU3VS645X7QAEJCGNCFKZTXRCM2VO6M3XXPAAISFPVT",
+  recipient: "GAJCGNCFKZTXRCM2VO6M3XXPAAISEM2EKVTHPCEZVK54ZXPO74ICCA3P",
+  depositAmount: "48000.00",
+  streamedAmount: "19200.00",
+  remainingAmount: "28800.00",
+  ratePerSecond: "0.001",
+  startTime: 1768435200,
+  endTime: 1792022400,
+  status: "active",
 };
+
+function backendStreamsEnvelope(
+  streams: unknown[] = [],
+  options: { has_more?: boolean; next_cursor?: string | null; total?: number; requestId?: string } = {},
+) {
+  return {
+    success: true,
+    data: {
+      streams,
+      has_more: options.has_more ?? false,
+      next_cursor: options.next_cursor ?? null,
+      ...(options.total !== undefined ? { total: options.total } : {}),
+    },
+    meta: {
+      timestamp: "2026-04-01T12:00:00.000Z",
+      requestId: options.requestId ?? "req-test-1",
+    },
+  };
+}
+
+function backendStreamDetailEnvelope(stream: unknown, requestId = "req-detail-1") {
+  return {
+    success: true,
+    data: { stream },
+    meta: {
+      timestamp: "2026-04-01T12:00:00.000Z",
+      requestId,
+    },
+  };
+}
 
 function jsonResponse(body: unknown, init: ResponseInit = {}): Response {
   return new Response(JSON.stringify(body), {
@@ -92,7 +106,7 @@ describe("streamsService live mode", () => {
   });
 
   it("forwards filter values as URL-encoded query params", async () => {
-    fetchMock.mockResolvedValue(jsonResponse({ data: [] }));
+    fetchMock.mockResolvedValue(jsonResponse(backendStreamsEnvelope([])));
 
     await getStreams({
       status: "Active",
@@ -102,6 +116,7 @@ describe("streamsService live mode", () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const requestedUrl = fetchMock.mock.calls[0]![0] as string;
+    expect(requestedUrl).toContain("/api/streams?");
     expect(requestedUrl).toContain("status=Active");
     expect(requestedUrl).toContain("recipient=GABC%26injected%3Dtrue");
     expect(requestedUrl).toContain("treasury=GDEF%2Fsegment");
@@ -109,7 +124,7 @@ describe("streamsService live mode", () => {
   });
 
   it("omits the status param when callers pass 'All'", async () => {
-    fetchMock.mockResolvedValue(jsonResponse({ data: [] }));
+    fetchMock.mockResolvedValue(jsonResponse(backendStreamsEnvelope([])));
 
     await getStreams({ status: "All", recipient: VALID_RECIPIENT });
 
@@ -234,6 +249,50 @@ describe("streamsService live mode", () => {
     controller.abort();
 
     await expect(promise).rejects.toMatchObject({ name: "AbortError" });
+  it("parses paginated backend envelopes via getStreamsPage", async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse(
+        backendStreamsEnvelope([BACKEND_STREAM_FIXTURE], {
+          has_more: true,
+          next_cursor: "cursor-next-2",
+          total: 10,
+          requestId: "req-page-42",
+        }),
+      ),
+    );
+
+    const page = await getStreamsPage();
+
+    expect(fetchMock.mock.calls[0]![0]).toBe(
+      "https://api.example.test/api/streams",
+    );
+    expect(page.streams).toHaveLength(1);
+    expect(page.streams[0]!.id).toBe("STR-001");
+    expect(page.streams[0]!.depositAmountRaw).toBe("48000.00");
+    expect(page.hasMore).toBe(true);
+    expect(page.nextCursor).toBe("cursor-next-2");
+    expect(page.total).toBe(10);
+    expect(page.requestId).toBe("req-page-42");
+  });
+
+  it("reports field-level issues in StreamsServiceError.issues for malformed backend streams", async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse(
+        backendStreamsEnvelope([
+          { ...BACKEND_STREAM_FIXTURE, sender: "bad-address", status: "unknown" },
+        ]),
+      ),
+    );
+
+    const error = await getStreams().catch((err) => err);
+    expect(error).toBeInstanceOf(StreamsServiceError);
+    expect(error).toMatchObject({ kind: "shape" });
+    expect(error.issues).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining("streams[0].sender"),
+        expect.stringContaining("streams[0].status"),
+      ]),
+    );
   });
 
   it("propagates HTTP errors as StreamsServiceError", async () => {
@@ -269,14 +328,19 @@ describe("streamsService live mode", () => {
 
   it("URL-encodes the stream id when fetching a single record", async () => {
     fetchMock.mockResolvedValue(
-      jsonResponse({ data: { ...VALID_RECORD, id: "STR/1?" } }),
+      jsonResponse(
+        backendStreamDetailEnvelope({
+          ...BACKEND_STREAM_FIXTURE,
+          id: "STR/1?",
+        }),
+      ),
     );
 
     const record = await getStreamById("STR/1?");
 
     expect(record?.id).toBe("STR/1?");
     expect(fetchMock.mock.calls[0]![0]).toBe(
-      "https://api.example.test/streams/STR%2F1%3F",
+      "https://api.example.test/api/streams/STR%2F1%3F",
     );
   });
 
@@ -635,12 +699,12 @@ describe("streamsService live mode", () => {
 
   it("falls back to the default base URL when VITE_API_URL is blank", async () => {
     vi.stubEnv("VITE_API_URL", "   ");
-    fetchMock.mockResolvedValue(jsonResponse({ data: [] }));
+    fetchMock.mockResolvedValue(jsonResponse(backendStreamsEnvelope([])));
 
     await getStreams();
 
     const requestedUrl = fetchMock.mock.calls[0]![0] as string;
-    expect(requestedUrl.startsWith("http://localhost:8787")).toBe(true);
+    expect(requestedUrl.startsWith("http://localhost:3000/api/streams")).toBe(true);
   });
 
   it("rejects malformed metric entries with a diagnosable shape error", async () => {
@@ -681,7 +745,7 @@ describe("streamsService live mode", () => {
 
     fetchMock
       .mockRejectedValueOnce(new Error("connection refused"))
-      .mockResolvedValueOnce(jsonResponse({ data: [] }));
+      .mockResolvedValueOnce(jsonResponse(backendStreamsEnvelope([])));
 
     const promise = getStreams();
     // Explicit 0 must schedule an immediate retry — advancing 0ms is enough.
@@ -692,14 +756,14 @@ describe("streamsService live mode", () => {
   });
 
   it("computes deterministic bounded retry delays with jitter", () => {
-    const first = getRetryDelayMs("/streams", 1, 500, 0.2);
-    const second = getRetryDelayMs("/streams", 1, 500, 0.2);
+    const first = getRetryDelayMs("/api/streams", 1, 500, 0.2);
+    const second = getRetryDelayMs("/api/streams", 1, 500, 0.2);
 
     expect(first).toBe(second);
     expect(first).toBeGreaterThanOrEqual(1000);
     expect(first).toBeLessThanOrEqual(1200);
-    expect(getRetryDelayMs("/streams", 10, 500, 1)).toBe(8000);
-    expect(getRetryDelayMs("/streams", 2, 500, 0)).toBe(2000);
+    expect(getRetryDelayMs("/api/streams", 10, 500, 1)).toBe(8000);
+    expect(getRetryDelayMs("/api/streams", 2, 500, 0)).toBe(2000);
   });
 
   it("waits for the deterministic jittered retry delay before retrying", async () => {
@@ -710,10 +774,10 @@ describe("streamsService live mode", () => {
 
     fetchMock
       .mockRejectedValueOnce(new Error("connection refused"))
-      .mockResolvedValueOnce(jsonResponse({ data: [] }));
+      .mockResolvedValueOnce(jsonResponse(backendStreamsEnvelope([])));
 
     const promise = getStreams();
-    const delayMs = getRetryDelayMs("/streams", 0, 100, 0.5);
+    const delayMs = getRetryDelayMs("/api/streams", 0, 100, 0.5);
 
     await vi.advanceTimersByTimeAsync(delayMs - 1);
     expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -784,7 +848,7 @@ describe("streamsService live mode", () => {
     fetchMock.mockImplementation(
       () =>
         new Promise((resolve) =>
-          setTimeout(() => resolve(jsonResponse({ data: [] })), 2000),
+          setTimeout(() => resolve(jsonResponse(backendStreamsEnvelope([]))), 2000),
         ),
     );
 
@@ -804,7 +868,7 @@ describe("streamsService live mode", () => {
     fetchMock.mockImplementation(
       () =>
         new Promise((resolve) =>
-          setTimeout(() => resolve(jsonResponse({ data: [] })), 2000),
+          setTimeout(() => resolve(jsonResponse(backendStreamsEnvelope([]))), 2000),
         ),
     );
 
@@ -820,7 +884,7 @@ describe("streamsService live mode", () => {
   });
 
   it("does not set timeout timer when timeoutMs is not finite", async () => {
-    fetchMock.mockResolvedValue(jsonResponse({ data: [] }));
+    fetchMock.mockResolvedValue(jsonResponse(backendStreamsEnvelope([])));
 
     await getStreams(undefined, { timeoutMs: NaN });
 

@@ -26,8 +26,8 @@ Copy `.env.example` to `.env` or `.env.local` to override these configurations i
 ## Core Variables
 
 ### `VITE_API_URL`
-- **Purpose**: Base URL endpoint for the Fluxora backend REST API services.
-- **Required/Optional**: Optional. If not set (or empty), frontend operations requiring the backend may gracefully fail or fall back to mock data paths (if `VITE_USE_MOCKS` is enabled).
+- **Purpose**: Base origin URL endpoint for the Fluxora backend REST API services. Do **not** include a `/api` suffix — the streams client automatically prefixes backend routes with `/api` (e.g. `${VITE_API_URL}/api/streams`, `${VITE_API_URL}/api/streams/:id`).
+- **Required/Optional**: Optional. Defaults to `http://localhost:3000` (matching the default `Fluxora-Backend` port) when `VITE_USE_MOCKS` is `false`. If `VITE_USE_MOCKS` is enabled, mock data is used instead of contacting the backend.
 
 The frontend checks `${VITE_API_URL}/version` once at startup when live API mode
 is enabled. The endpoint must return a JSON object such as `{ "version": "1.2.0" }`
@@ -35,8 +35,8 @@ or the `X-Fluxora-API-Version` response header. The supported range is `1.x`;
 patch and minor releases are compatible, while a new major version requires a
 coordinated frontend release. An incompatible version shows a reload/update
 notice instead of silently using an unknown API contract.
-- **Format**: A valid absolute URL including the protocol (`http://` or `https://`).
-- **Example**: `https://api.fluxora.example.com`
+- **Format**: A valid absolute origin URL including the protocol (`http://` or `https://`), without a trailing `/api` path segment.
+- **Example**: `https://api.fluxora.example.com` (or `http://localhost:3000` for local development)
 
 ### `VITE_NETWORK`
 - **Purpose**: The expected Stellar network for wallet validation and connection. Used by the wallet state manager to verify that the connected Freighter/Albedo/WalletConnect extension is configured for the matching network.

@@ -64,6 +64,16 @@ export function setBackendSessionToken(token: string | null): void {
 export function getBackendSessionToken(): string | null {
   return backendSessionToken;
 }
+  adaptBackendStreamDetail,
+  adaptBackendStreamsPage,
+  parseBackendEnvelope,
+  type ParsedBackendEnvelope,
+  type StreamsPage,
+} from "./backendStream";
+
+export type { StreamsPage };
+
+const DEFAULT_BASE_URL = "http://localhost:3000";
 
 interface ServiceEnv {
   baseUrl: string;
@@ -425,6 +435,11 @@ async function fetchJsonWithMetadata<T>(
   options: FetchJsonOptions = {},
   allowNotModified = false,
 ): Promise<FetchJsonMetadata<T>> {
+async function fetchRawJson(
+  path: string,
+  init?: RequestInit,
+  options: FetchJsonOptions = {},
+): Promise<unknown> {
   const {
     baseUrl,
     fetchMaxRetries,
@@ -660,6 +675,9 @@ async function fetchJsonWithMetadata<T>(
         ) {
           throw new DOMException("Aborted", "AbortError");
         }
+      try {
+        return await response.json();
+      } catch {
         // Shape errors are not transient — propagate immediately.
         throw new StreamsServiceError(
           "Streams service returned a non-JSON payload",
@@ -714,6 +732,7 @@ async function fetchJson<T>(
       "shape",
     );
   }
+  const payload = await fetchRawJson(path, init, options);
 
   if (!payload || typeof payload !== "object" || !("data" in payload)) {
     throw new StreamsServiceError(
@@ -728,6 +747,23 @@ async function fetchJson<T>(
   const response = await fetchJsonWithMetadata<T>(path, init, options);
   return response.data;
 }
+async function fetchBackendEnvelope(
+  path: string,
+  init?: RequestInit,
+  options: FetchJsonOptions = {},
+): Promise<ParsedBackendEnvelope<unknown>> {
+  const payload = await fetchRawJson(path, init, options);
+  const parsed = parseBackendEnvelope(payload);
+  if (!parsed.ok) {
+    throw shapeError(
+      path,
+      `${parsed.issues.length} invalid envelope field(s)`,
+      parsed.issues,
+    );
+  }
+  return parsed.value;
+}
+
 function metricIcon(src: string, alt: string) {
   return createElement("img", {
     src,
@@ -1019,10 +1055,46 @@ export async function getTreasuryMetrics(
 }
 
 /**
+ * Fetch a single page of streams from `GET /api/streams`, preserving cursor
+ * pagination fields (`hasMore`, `nextCursor`, `total`) and `meta.requestId`.
+ *
+ * @param filters - Optional status, recipient, or treasury filters.
+ * @param options - Timeout, cancellation signal, and retry configuration.
+ */
+export async function getStreamsPage(
+  filters?: StreamsFilters,
+  options?: StreamsRequestOptions,
+): Promise<StreamsPage> {
+  if (isMockMode()) {
+    const streams = applyStreamFilters(seededStreamRecords, filters);
+    return {
+      streams,
+      hasMore: false,
+      nextCursor: null,
+      total: streams.length,
+    };
+  }
+  const path = `/api/streams${buildStreamsQuery(filters)}`;
+  const envelope = await fetchBackendEnvelope(path, undefined, options);
+  const adapted = adaptBackendStreamsPage(envelope.data, envelope.meta);
+  if (!adapted.ok) {
+    throw shapeError(
+      path,
+      `${adapted.issues.length} invalid stream page field(s)`,
+      adapted.issues,
+    );
+  }
+  return adapted.page;
+}
+
+/**
  * Fetch the full set of streams visible to the current treasury, optionally
  * filtered by status, recipient, or treasury address. Filter values are
  * URL-encoded before they reach the wire so untrusted strings cannot inject
  * additional query parameters.
+ *
+ * In live mode, returns the `streams` array from the first page of
+ * {@link getStreamsPage} so existing callers keep working.
  *
  * @param filters - Optional status, recipient, or treasury filters.
  * @param options - Timeout, cancellation signal, and retry configuration.
@@ -1034,9 +1106,8 @@ export async function getStreams(
   if (isMockMode()) {
     return applyStreamFilters(seededStreamRecords, filters);
   }
-  const path = `/streams${buildStreamsQuery(filters)}`;
-  const raw = await fetchJson<unknown>(path, undefined, options);
-  return validateStreamEntries(raw, path);
+  const page = await getStreamsPage(filters, options);
+  return page.streams;
 }
 
 export interface CreateStreamInput {
@@ -1329,7 +1400,7 @@ export async function getStreamById(
       ? { signal: signalOrOptions }
       : signalOrOptions ?? {};
 
-  const path = `/streams/${encodeURIComponent(id)}`;
+  const path = `/api/streams/${encodeURIComponent(id)}`;
   try {
     return await getOrFetchCachedStream<StreamRecord | null>(
       readEnv().baseUrl,
@@ -1467,6 +1538,16 @@ export async function getStreamJsonLd(
     }
 
     return payload as StreamJsonLd;
+    const envelope = await fetchBackendEnvelope(path, undefined, options);
+    const adapted = adaptBackendStreamDetail(envelope.data);
+    if (!adapted.ok) {
+      throw shapeError(
+        path,
+        `${adapted.issues.length} invalid stream field(s)`,
+        adapted.issues,
+      );
+    }
+    return adapted.record;
   } catch (error) {
     if (error instanceof StreamsServiceError && error.status === 404) {
       return null;
