@@ -45,6 +45,7 @@ const StreamDetail = lazy(() => import("./pages/StreamDetail"));
 const Recipient = lazy(() => import("./pages/Recipient"));
 const TreasuryPage = lazy(() => import("./pages/TreasuryPage"));
 const AdminConsole = lazy(() => import("./pages/AdminConsole"));
+const AdminDlq = lazy(() => import("./pages/AdminDlq"));
 const EmbedStreamWidget = lazy(() => import("./pages/EmbedStreamWidget"));
 
 const EmptyStateDemo = IS_DEV
@@ -231,6 +232,10 @@ export default function App() {
                         element={lazyAppRoute(
                           <AdminConsole />,
                           () => import("./pages/AdminConsole"),
+                        path="admin/dlq"
+                        element={lazyAppRoute(
+                          <AdminDlq />,
+                          () => import("./pages/AdminDlq"),
                         )}
                       />
                       <Route path="error" element={<ErrorPage />} />
