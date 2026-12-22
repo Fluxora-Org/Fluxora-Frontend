@@ -618,20 +618,26 @@ function deriveMockMetrics(records: StreamRecord[]): Metric[] {
     {
       icon: metricIcon(IconActive, "active streams"),
       label: "Active Streams",
+      labelKey: "treasury.metrics.activeStreams.label",
       value: String(active.length),
       desc: "streams currently accruing",
+      descKey: "treasury.metrics.activeStreams.desc",
     },
     {
       icon: metricIcon(IconTotal, "total streaming"),
       label: "Total Streaming",
+      labelKey: "treasury.metrics.totalStreaming.label",
       value: formatUsdc(totalStreaming),
       desc: "combined deposit in active streams",
+      descKey: "treasury.metrics.totalStreaming.desc",
     },
     {
       icon: metricIcon(IconWithdrawable, "withdrawable"),
       label: "Withdrawable",
+      labelKey: "treasury.metrics.withdrawable.label",
       value: formatUsdc(withdrawable),
       desc: "available for recipients to withdraw",
+      descKey: "treasury.metrics.withdrawable.desc",
     },
   ];
 }
