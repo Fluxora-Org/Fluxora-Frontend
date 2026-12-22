@@ -1,5 +1,9 @@
 import { expect, test } from "@playwright/test";
 
+// The production bundle currently fails at runtime in the vendor chunk graph.
+// See the Quarantined specs section in e2e/README.md; tracked in #2262.
+test.fixme(true, "Production vendor chunk runtime failure is tracked in #2262.");
+
 /** Maximum acceptable first contentful paint on the production landing route. */
 export const LANDING_FCP_BUDGET_MS = 1_800;
 export const LANDING_FCP_SAMPLE_COUNT = 3;

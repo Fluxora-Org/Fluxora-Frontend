@@ -50,6 +50,20 @@ describe("DashboardSummaryWidget", () => {
     expect(screen.getAllByText("-- USDC")).toHaveLength(2);
   });
 
+  it("renders 0 and 0.00 USDC after loading with an empty treasury", () => {
+    render(
+      <DashboardSummaryWidget
+        streamCount={0}
+        totalStreaming={0}
+        withdrawable={0}
+        loading={false}
+      />,
+    );
+
+    expect(screen.getByText("0")).toBeInTheDocument();
+    expect(screen.getAllByText("0.00 USDC")).toHaveLength(2);
+  });
+
   it("shows placeholders for a disconnected wallet", () => {
     render(
       <DashboardSummaryWidget

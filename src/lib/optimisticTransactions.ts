@@ -173,6 +173,17 @@ export function confirmOptimistic(id: string): void {
 }
 
 /**
+ * Patch an optimistic operation's data (used to reconcile with the backend record).
+ */
+export function patchOptimisticData(id: string, patch: Record<string, unknown>): void {
+  ensureLoaded();
+  const op = registry.get(id);
+  if (!op) return;
+  op.data = { ...op.data, ...patch };
+  persistAndEmit();
+}
+
+/**
  * Mark an optimistic operation as rolled-back (rejected or timed-out).
  *
  * The rollback reason is stored for diagnostics and debugging but does not

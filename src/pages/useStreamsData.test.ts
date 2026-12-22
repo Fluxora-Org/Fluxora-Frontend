@@ -19,8 +19,34 @@ import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useStreamsData } from "./useStreamsData";
 import type { StreamRecord } from "../data/streamRecords";
+import { StreamsServiceError, type StreamsPage } from "../lib/api/streamsService";
 
 // ─── Mocks ────────────────────────────────────────────────────────────────────
+
+// `isMockMode` defaults to true so the pre-existing mock-mode suites keep using
+// the whole-list `useTreasury` path. The live-mode suite flips it to false and
+// stubs `getStreamsPage` to exercise the cursor-paged path.
+const { mockIsMockMode, mockGetStreamsPage, mockWalletState, mockAnnounce } =
+  vi.hoisted(() => ({
+    mockIsMockMode: vi.fn(() => true),
+    mockGetStreamsPage: vi.fn(),
+    mockWalletState: {
+      address: "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+      loading: false,
+    },
+    mockAnnounce: vi.fn(),
+  }));
+
+vi.mock("../lib/api/streamsService", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("../lib/api/streamsService")>();
+  return {
+    ...actual,
+    isMockMode: () => mockIsMockMode(),
+    getStreamsPage: ((...args: Parameters<typeof actual.getStreamsPage>) =>
+      mockGetStreamsPage(...args)) as typeof actual.getStreamsPage,
+  };
+});
 
 /** Mutable ref that useTreasury mock returns */
 const mockTreasuryState: {
@@ -58,10 +84,14 @@ vi.mock("../hooks/useOptimisticStreams", () => ({
 
 vi.mock("../components/wallet-connect/Walletcontext", () => ({
   useWallet: () => ({
-    address: "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+    get address() {
+      return mockWalletState.address;
+    },
     network: "TESTNET",
     connected: true,
-    loading: false,
+    get loading() {
+      return mockWalletState.loading;
+    },
     error: null,
     connect: vi.fn(),
     disconnect: vi.fn(),
@@ -72,7 +102,7 @@ vi.mock("../hooks/useLiveAnnouncer", () => ({
   useLiveAnnouncer: () => ({
     announcement: "",
     alertAnnouncement: "",
-    announce: vi.fn(),
+    announce: mockAnnounce,
     announceStatus: vi.fn(),
     announceAlert: vi.fn(),
   }),
@@ -773,5 +803,312 @@ describe("useStreamsData — visibleStreams reflects all streams when no filters
 
     const { result } = renderDataHook();
     expect(result.current.streams.some((r) => r.id === "UNIQUE-001")).toBe(true);
+  });
+});
+
+// ─── Live-mode server paging (cursor API) ─────────────────────────────────────
+
+/** Build a page the cursor API would return. */
+function streamPage(
+  ids: string[],
+  opts: { nextCursor?: string | null; hasMore?: boolean; total?: number } = {},
+): StreamsPage {
+  return {
+    streams: ids.map((id) => makeStream({ id })),
+    nextCursor: opts.nextCursor ?? null,
+    hasMore: opts.hasMore ?? false,
+    total: opts.total,
+  };
+}
+
+/** A promise with an externally-controlled resolver. */
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
+}
+
+const WALLET = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
+
+describe("useStreamsData — live-mode server paging", () => {
+  beforeEach(() => {
+    seq = 0;
+    mockIsMockMode.mockReturnValue(false);
+    mockGetStreamsPage.mockReset();
+    mockAnnounce.mockReset();
+    mockWalletState.address = WALLET;
+    mockWalletState.loading = false;
+    mockTreasuryState.streams = [];
+    mockTreasuryState.loading = false;
+    mockTreasuryState.error = null;
+  });
+
+  afterEach(() => {
+    mockIsMockMode.mockReturnValue(true);
+    mockWalletState.address = WALLET;
+    mockWalletState.loading = false;
+  });
+
+  it("requests the page with limit + sender and appends via loadMore", async () => {
+    mockGetStreamsPage
+      .mockResolvedValueOnce(
+        streamPage(["STR-001", "STR-002"], {
+          nextCursor: "c2",
+          hasMore: true,
+          total: 3,
+        }),
+      )
+      .mockResolvedValueOnce(
+        streamPage(["STR-003"], { nextCursor: null, hasMore: false, total: 3 }),
+      );
+
+    const { result } = renderDataHook();
+    await act(async () => {});
+
+    expect(result.current.pagedMode).toBe(true);
+    expect(result.current.visibleStreams.map((s) => s.id).sort()).toEqual([
+      "STR-001",
+      "STR-002",
+    ]);
+    expect(result.current.hasMore).toBe(true);
+    expect(result.current.totalCount).toBe(3);
+
+    const firstParams = mockGetStreamsPage.mock.calls[0]![0];
+    expect(firstParams).toMatchObject({
+      limit: 10,
+      cursor: null,
+      sender: WALLET,
+      includeTotal: true,
+    });
+    expect(firstParams.status).toBeUndefined();
+
+    await act(async () => {
+      result.current.loadMore();
+    });
+
+    expect(result.current.visibleStreams.map((s) => s.id).sort()).toEqual([
+      "STR-001",
+      "STR-002",
+      "STR-003",
+    ]);
+    expect(result.current.hasMore).toBe(false);
+    expect(mockGetStreamsPage.mock.calls[1]![0].cursor).toBe("c2");
+  });
+
+  it("merges pages without duplicate or dropped ids", async () => {
+    mockGetStreamsPage
+      .mockResolvedValueOnce(
+        streamPage(["STR-001", "STR-002"], { nextCursor: "c2", hasMore: true }),
+      )
+      .mockResolvedValueOnce(
+        streamPage(["STR-002", "STR-003"], { nextCursor: null, hasMore: false }),
+      );
+
+    const { result } = renderDataHook();
+    await act(async () => {});
+    await act(async () => {
+      result.current.loadMore();
+    });
+
+    const ids = result.current.visibleStreams.map((s) => s.id);
+    expect([...ids].sort()).toEqual(["STR-001", "STR-002", "STR-003"]);
+    expect(new Set(ids).size).toBe(3);
+  });
+
+  it("restarts paging from page 1 when the status filter changes", async () => {
+    mockGetStreamsPage.mockResolvedValue(streamPage(["STR-001"]));
+
+    const { result } = renderDataHook();
+    await act(async () => {});
+    expect(mockGetStreamsPage).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      result.current.setStatusFilter("Active");
+    });
+
+    expect(mockGetStreamsPage).toHaveBeenCalledTimes(2);
+    const secondParams = mockGetStreamsPage.mock.calls[1]![0];
+    expect(secondParams.status).toBe("active");
+    expect(secondParams.cursor).toBeNull();
+  });
+
+  it("aborts the in-flight page when the filter changes", async () => {
+    const first = deferred<StreamsPage>();
+    mockGetStreamsPage
+      .mockReturnValueOnce(first.promise)
+      .mockResolvedValue(streamPage(["STR-009"]));
+
+    const { result } = renderDataHook();
+    const firstSignal = mockGetStreamsPage.mock.calls[0]![1]!.signal as AbortSignal;
+    expect(firstSignal.aborted).toBe(false);
+
+    await act(async () => {
+      // Trigger a fresh context; the previous request's signal must be aborted.
+      result.current.setStatusFilter("Paused");
+    });
+
+    expect(firstSignal.aborted).toBe(true);
+  });
+
+  it("restarts from page 1 when a scope-mismatch 400 is returned mid-pagination", async () => {
+    mockGetStreamsPage
+      .mockResolvedValueOnce(
+        streamPage(["STR-001"], { nextCursor: "c2", hasMore: true }),
+      )
+      .mockRejectedValueOnce(
+        new StreamsServiceError("cursor mismatch", "http", 400),
+      )
+      .mockResolvedValueOnce(
+        streamPage(["STR-001"], { nextCursor: null, hasMore: false }),
+      );
+
+    const { result } = renderDataHook();
+    await act(async () => {});
+    expect(result.current.hasMore).toBe(true);
+
+    await act(async () => {
+      result.current.loadMore();
+    });
+
+    const cursors = mockGetStreamsPage.mock.calls.map((c) => c[0]?.cursor);
+    expect(cursors).toEqual([null, "c2", null]);
+    expect(result.current.error).toBeNull();
+    expect(result.current.hasMore).toBe(false);
+  });
+
+  it("waits for the wallet to resolve before issuing the sender-scoped request", async () => {
+    mockWalletState.loading = true;
+    mockGetStreamsPage.mockResolvedValue(
+      streamPage(["STR-001"], { total: 1 }),
+    );
+
+    const { result, rerender } = renderDataHook();
+    await act(async () => {});
+    expect(mockGetStreamsPage).not.toHaveBeenCalled();
+    expect(result.current.loading).toBe(true);
+
+    mockWalletState.loading = false;
+    rerender();
+    await act(async () => {});
+
+    expect(mockGetStreamsPage).toHaveBeenCalledTimes(1);
+    expect(mockGetStreamsPage.mock.calls[0]![0]).toMatchObject({
+      limit: 10,
+      cursor: null,
+      sender: WALLET,
+      includeTotal: true,
+    });
+    expect(result.current.visibleStreams.map((s) => s.id)).toEqual([
+      "STR-001",
+    ]);
+  });
+
+  it("restarts paging and aborts the old request when the account changes", async () => {
+    const nextAccount = "GBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB";
+    const first = deferred<StreamsPage>();
+    const second = deferred<StreamsPage>();
+    mockGetStreamsPage
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise);
+
+    const { result, rerender } = renderDataHook();
+    const firstSignal = mockGetStreamsPage.mock.calls[0]![1]!.signal as AbortSignal;
+    expect(firstSignal.aborted).toBe(false);
+
+    mockWalletState.address = nextAccount;
+    rerender();
+
+    expect(firstSignal.aborted).toBe(true);
+    expect(mockGetStreamsPage).toHaveBeenCalledTimes(2);
+    expect(mockGetStreamsPage.mock.calls[1]![0]).toMatchObject({
+      cursor: null,
+      sender: nextAccount,
+    });
+
+    // The stale account's response must never leak into the new list.
+    await act(async () => {
+      first.resolve(
+        streamPage(["STR-OLD"], { nextCursor: "stale-cursor", hasMore: true }),
+      );
+    });
+    await act(async () => {
+      second.resolve(streamPage(["STR-NEW"], { total: 1 }));
+    });
+
+    expect(result.current.visibleStreams.map((s) => s.id)).toEqual([
+      "STR-NEW",
+    ]);
+    expect(result.current.totalCount).toBe(1);
+    expect(result.current.error).toBeNull();
+  });
+
+  it("recovers from a generic mid-page error via retry without losing loaded rows", async () => {
+    mockGetStreamsPage
+      .mockResolvedValueOnce(
+        streamPage(["STR-001"], {
+          nextCursor: "c2",
+          hasMore: true,
+          total: 2,
+        }),
+      )
+      .mockRejectedValueOnce(new Error("gateway unavailable"))
+      .mockResolvedValueOnce(
+        streamPage(["STR-002"], { nextCursor: null, hasMore: false, total: 2 }),
+      );
+
+    const { result } = renderDataHook();
+    await act(async () => {});
+
+    await act(async () => {
+      result.current.loadMore();
+    });
+
+    expect(result.current.error).toBe("gateway unavailable");
+    expect(result.current.visibleStreams.map((s) => s.id)).toEqual([
+      "STR-001",
+    ]);
+    expect(result.current.hasMore).toBe(true);
+
+    await act(async () => {
+      result.current.retry();
+    });
+
+    expect(mockGetStreamsPage.mock.calls.map((c) => c[0]?.cursor)).toEqual([
+      null,
+      "c2",
+      "c2",
+    ]);
+    expect(result.current.error).toBeNull();
+    expect(result.current.visibleStreams.map((s) => s.id).sort()).toEqual([
+      "STR-001",
+      "STR-002",
+    ]);
+    expect(result.current.hasMore).toBe(false);
+  });
+
+  it("announces loaded pages through the live announcer", async () => {
+    mockGetStreamsPage
+      .mockResolvedValueOnce(
+        streamPage(["STR-001", "STR-002"], {
+          nextCursor: "c2",
+          hasMore: true,
+          total: 3,
+        }),
+      )
+      .mockResolvedValueOnce(
+        streamPage(["STR-003"], { nextCursor: null, hasMore: false, total: 3 }),
+      );
+
+    const { result } = renderDataHook();
+    await act(async () => {});
+    expect(mockAnnounce).toHaveBeenCalledWith("Showing 2 of 3 streams.");
+
+    mockAnnounce.mockClear();
+    await act(async () => {
+      result.current.loadMore();
+    });
+    expect(mockAnnounce).toHaveBeenCalledWith("Loaded 1 more stream.");
   });
 });
