@@ -60,10 +60,15 @@ export default function RouteErrorBoundary({
   return (
     <ErrorBoundary
       key={`${location.pathname}${location.search}`}
-      fallback={({ reset }) => (
+      fallback={({ error, reset }) => (
         <ErrorPage
           type="default"
           errorMessage="This page could not be loaded. Try again or return to the dashboard."
+          requestId={
+            error && typeof (error as { requestId?: unknown }).requestId === "string"
+              ? (error as { requestId?: string }).requestId
+              : undefined
+          }
           primaryCtaText="Try Again"
           onRetry={() => {
             reset();

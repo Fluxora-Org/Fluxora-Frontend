@@ -3,6 +3,7 @@ import {
   getRecipientStreams,
   getStreams,
   getTreasuryMetrics,
+  StreamsServiceError,
   type StreamsFilters,
 } from "../../lib/api/streamsService";
 import type { StreamRecord } from "../../data/streamRecords";
@@ -21,6 +22,8 @@ export interface TreasuryData {
   streams: StreamRecord[];
   loading: boolean;
   error: string | null;
+  errorCode?: string | null;
+  errorRequestId?: string | null;
   refetch: () => void;
   retryCount: number;
 }
@@ -32,6 +35,19 @@ function readError(error: unknown): string {
     return error.message;
   }
   return GENERIC_ERROR;
+}
+
+function readErrorMeta(error: unknown): {
+  code: string | null;
+  requestId: string | null;
+} {
+  if (error instanceof StreamsServiceError) {
+    return {
+      code: error.code ?? null,
+      requestId: error.requestId ?? null,
+    };
+  }
+  return { code: null, requestId: null };
 }
 
 /**
@@ -59,6 +75,8 @@ export function useTreasury(
   const [streams, setStreams] = useState<StreamRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [errorCode, setErrorCode] = useState<string | null>(null);
+  const [errorRequestId, setErrorRequestId] = useState<string | null>(null);
   const [retryCount, setRetryCount] = useState(0);
   const [reloadToken, setReloadToken] = useState(0);
   const accountContextVersionRef = useRef(accountContextVersion);
@@ -81,6 +99,8 @@ export function useTreasury(
     }
     setLoading(true);
     setError(null);
+    setErrorCode(null);
+    setErrorRequestId(null);
     setRetryCount((count) => count + 1);
 
     Promise.all([
@@ -139,14 +159,19 @@ export function useTreasury(
         setMetrics(updatedMetrics);
         setStreams(nextStreams);
         setError(null);
+        setErrorCode(null);
+        setErrorRequestId(null);
         setRetryCount(0);
         setLoading(false);
       })
       .catch((cause) => {
         if (controller.signal.aborted) return;
+        const meta = readErrorMeta(cause);
         setMetrics([]);
         setStreams([]);
         setError(readError(cause));
+        setErrorCode(meta.code);
+        setErrorRequestId(meta.requestId);
         setLoading(false);
       });
 
@@ -159,7 +184,16 @@ export function useTreasury(
     setReloadToken((token) => token + 1);
   }, []);
 
-  return { metrics, streams, loading, error, refetch, retryCount };
+  return {
+    metrics,
+    streams,
+    loading,
+    error,
+    errorCode,
+    errorRequestId,
+    refetch,
+    retryCount,
+  };
 }
 
 /**
@@ -176,12 +210,16 @@ export function useRecipientStreams(
   streams: StreamRecord[];
   loading: boolean;
   error: string | null;
+  errorCode?: string | null;
+  errorRequestId?: string | null;
   refetch: () => void;
   retryCount: number;
 } {
   const [streams, setStreams] = useState<StreamRecord[]>([]);
   const [loading, setLoading] = useState<boolean>(Boolean(address));
   const [error, setError] = useState<string | null>(null);
+  const [errorCode, setErrorCode] = useState<string | null>(null);
+  const [errorRequestId, setErrorRequestId] = useState<string | null>(null);
   const [retryCount, setRetryCount] = useState(0);
   const [reloadToken, setReloadToken] = useState(0);
   const accountContextVersionRef = useRef(accountContextVersion);
@@ -193,18 +231,24 @@ export function useRecipientStreams(
     if (accountChanged) {
       setStreams([]);
       setError(null);
+      setErrorCode(null);
+      setErrorRequestId(null);
     }
 
     if (!address) {
       setStreams([]);
       setLoading(false);
       setError(null);
+      setErrorCode(null);
+      setErrorRequestId(null);
       return;
     }
 
     const controller = new AbortController();
     setLoading(true);
     setError(null);
+    setErrorCode(null);
+    setErrorRequestId(null);
     setRetryCount((count) => count + 1);
 
     getRecipientStreams(address, { signal: controller.signal })
@@ -212,13 +256,18 @@ export function useRecipientStreams(
         if (controller.signal.aborted) return;
         setStreams(next.filter((stream) => stream.recipientAddress === address));
         setError(null);
+        setErrorCode(null);
+        setErrorRequestId(null);
         setRetryCount(0);
         setLoading(false);
       })
       .catch((cause) => {
         if (controller.signal.aborted) return;
+        const meta = readErrorMeta(cause);
         setStreams([]);
         setError(readError(cause));
+        setErrorCode(meta.code);
+        setErrorRequestId(meta.requestId);
         setLoading(false);
       });
 
@@ -229,7 +278,15 @@ export function useRecipientStreams(
     setReloadToken((token) => token + 1);
   }, []);
 
-  return { streams, loading, error, refetch, retryCount };
+  return {
+    streams,
+    loading,
+    error,
+    errorCode,
+    errorRequestId,
+    refetch,
+    retryCount,
+  };
 }
 
 function serializeFilters(filters?: StreamsFilters): string {

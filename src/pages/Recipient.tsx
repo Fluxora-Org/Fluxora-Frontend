@@ -156,6 +156,7 @@ export default function Recipient() {
     effectiveEmptyStateLoading,
     isRetryingDisabled,
     error: streamsError,
+    errorRequestId: streamsErrorRequestId,
     retryCount,
     isRetryExhausted,
     retryButtonRef: pageRetryButtonRef,
@@ -575,6 +576,88 @@ export default function Recipient() {
       </button>
     </div>
   );
+          {t("recipient.heading")}
+        </h1>
+        <p style={{ color: "var(--muted)", marginBottom: "2rem" }}>
+          {t("recipient.description")}
+        </p>
+        <RecipientEmptyState
+          walletConnected={walletConnected}
+          loading={effectiveEmptyStateLoading}
+          error={walletConnected ? streamsError : null}
+          errorRequestId={walletConnected ? streamsErrorRequestId : null}
+          onRetry={walletConnected ? handlePageRefetch : undefined}
+          onPrimaryAction={
+            walletConnected ? undefined : () => setIsConnectModalOpen(true)
+          }
+          ctaDisabled={isRetryingDisabled}
+          retryButtonRef={pageRetryButtonRef}
+        />
+
+        {/* ── Local Security Gate (shown even without streams) ── */}
+        {walletConnected && (
+          <section
+            className="security-gate-section"
+            aria-labelledby="security-gate-title"
+          >
+            <div className="security-gate-card">
+              <div className="security-gate-card__header">
+                <div className="security-gate-icon-container">
+                  <Shield className="security-gate-icon" aria-hidden="true" />
+                </div>
+                <div>
+                  <h2 id="security-gate-title">{t("recipient.security.title")}</h2>
+                  <p className="security-gate-description">
+                    {t("recipient.security.description")}
+                  </p>
+                </div>
+              </div>
+              <div className="security-gate-card__actions">
+                <div className="security-gate-status">
+                  <span className="security-status-label">{t("recipient.security.status")}</span>
+                  <span
+                    className={`security-status-badge ${isSecurityGateEnabled ? "security-status-badge--active" : "security-status-badge--inactive"}`}
+                    aria-live="polite"
+                    role="status"
+                    aria-label={t("recipient.security.statusAria", { status: isSecurityGateEnabled ? t("recipient.security.active") : t("recipient.security.disabled") })}
+                  >
+                    {isSecurityGateEnabled ? t("recipient.security.active") : t("recipient.security.disabled")}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  className={`streams-primary-button security-gate-toggle-btn ${isSecurityGateEnabled ? "danger" : ""}`}
+                  onClick={handleToggleSecurityGate}
+                >
+                  {isSecurityGateEnabled ? t("recipient.security.disable") : t("recipient.security.enable")}
+                </button>
+                {isSecurityGateEnabled && (
+                  <button
+                    type="button"
+                    className="security-gate-pin-btn"
+                    onClick={handleUpdatePIN}
+                    aria-label={t("recipient.security.updatePinAria")}
+                  >
+                    <Key size={14} aria-hidden="true" /> {t("recipient.security.updatePin")}
+                  </button>
+                )}
+              </div>
+            </div>
+          </section>
+        )}
+
+        {/* ── Connect-wallet dialog (#1732): the not-connected empty state's
+             "Connect wallet" CTA opens this so the visitor can act on the
+             offer, instead of being shown a dead button. ── */}
+        {!walletConnected && (
+          <ConnectWalletModal
+            isOpen={isConnectModalOpen}
+            onClose={() => setIsConnectModalOpen(false)}
+          />
+        )}
+      </main>
+    );
+  }
 
   const securityGateCard = (
     <section

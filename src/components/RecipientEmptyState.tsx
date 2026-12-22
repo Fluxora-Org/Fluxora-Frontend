@@ -5,6 +5,7 @@ interface RecipientEmptyStateProps {
   walletConnected?: boolean;
   loading?: boolean;
   error?: string | null;
+  errorRequestId?: string | null;
   onRetry?: () => void;
   onPrimaryAction?: () => void;
   ctaDisabled?: boolean;
@@ -15,6 +16,7 @@ export default function RecipientEmptyState({
   walletConnected = false,
   loading = false,
   error = null,
+  errorRequestId = null,
   onRetry,
   onPrimaryAction,
   ctaDisabled = false,
@@ -26,6 +28,7 @@ export default function RecipientEmptyState({
       walletConnected={walletConnected}
       loading={loading}
       error={error}
+      errorRequestId={errorRequestId}
       onRetry={onRetry}
       onPrimaryAction={onPrimaryAction}
       ctaDisabled={ctaDisabled}

@@ -812,6 +812,7 @@ export default function Streams() {
     rolledBackCount,
     loading,
     error,
+    errorRequestId,
     retryCount,
     refetch,
     retry,
@@ -1231,6 +1232,11 @@ export default function Streams() {
         <p role="alert" style={{ color: "var(--color-danger, #ef4444)" }}>
           {visibleError}
         </p>
+        {errorRequestId && (
+          <p className="error-reference" data-testid="streams-error-reference">
+            Reference: <code>{errorRequestId}</code>
+          </p>
+        )}
         <button
           type="button"
           className="streams-primary-button"

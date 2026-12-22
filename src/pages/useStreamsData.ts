@@ -90,6 +90,8 @@ export interface StreamsDataResult {
   // ── Async state from useTreasury ──────────────────────────────────────────
   loading: boolean;
   error: string | null;
+  errorCode?: string | null;
+  errorRequestId?: string | null;
   retryCount: number;
   refetch: () => void;
   /**
@@ -341,6 +343,14 @@ export function useStreamsData(): StreamsDataResult {
     // realtimeTick forces recalculation when the overlay changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [serverStreams, realtimeTick]);
+    streams: serverStreams,
+    loading,
+    error,
+    errorCode,
+    errorRequestId,
+    refetch,
+    retryCount,
+  } = useTreasury();
 
   const { streams, pendingCount, rolledBackCount } = useOptimisticStreams({
     streams: mergedServerStreams,
@@ -727,6 +737,8 @@ export function useStreamsData(): StreamsDataResult {
     // async state
     loading,
     error,
+    errorCode,
+    errorRequestId,
     retryCount,
     refetch,
     retry,

@@ -1066,6 +1066,18 @@ export const en = {
   "txError.contract.StreamNotPaused": "This stream is not currently paused.",
   "txError.contract.StreamTerminated": "This stream has already been cancelled or completed.",
   "txError.unknown.wallet_signing_failed": "{wallet} signing failed. Please try again.",
+  // API error codes
+  "api.error.VALIDATION_ERROR": "The request could not be validated. Please check your inputs and try again.",
+  "api.error.NOT_FOUND": "The requested resource could not be found.",
+  "api.error.UNAUTHORIZED": "Authentication is required to access this resource.",
+  "api.error.FORBIDDEN": "You do not have permission to perform this action.",
+  "api.error.CONFLICT": "This request conflicts with the current state. Refresh and try again.",
+  "api.error.RATE_LIMITED": "Too many requests. Please wait a moment and try again.",
+  "api.error.SERVICE_UNAVAILABLE": "The service is temporarily unavailable. Please try again shortly.",
+  "api.error.INTERNAL_ERROR": "An unexpected server error occurred. Please try again.",
+  "api.error.unknown": "We couldn't complete your request. Please try again.",
+  "api.error.reference": "Reference: {requestId}",
+  "api.error.retryAfter": "Please try again in {seconds}s.",
 };
   // ─── Navigation ───────────────────────────────────────────────────────────
   "nav.dashboard": "Dashboard",
