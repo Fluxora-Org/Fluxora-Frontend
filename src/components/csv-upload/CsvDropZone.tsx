@@ -12,6 +12,7 @@ import { CsvParseCancelledError, parseCsvAsync } from './csvParseClient';
 import type { CsvParseTask, CsvProgressPayload } from './csvParseClient';
 import type { ParseResult } from './types';
 import { ValidationMessage } from '../ValidationMessage';
+import { downloadBlob } from '../common/downloadBlob';
 
 export interface CsvDropZoneProps {
   /** Called when a file has been successfully read. */
@@ -179,12 +180,7 @@ export const CsvDropZone: React.FC<CsvDropZoneProps> = ({ onParsed }) => {
   const handleTemplateDownload = useCallback(() => {
     const csv = buildTemplateCsv();
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "fluxora-streams-template.csv";
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadBlob(blob, "fluxora-streams-template.csv");
   }, []);
 
   // ── Derived state ──────────────────────────────────────────────────────────

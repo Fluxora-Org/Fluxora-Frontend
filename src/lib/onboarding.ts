@@ -1,4 +1,5 @@
 import {
+  getBrowserStorage,
   readBrowserStorage,
   removeBrowserStorage,
   writeBrowserStorage,
@@ -50,11 +51,7 @@ type OnboardingStorageReader = Pick<Storage, "getItem">;
 type OnboardingStorageWriter = Pick<Storage, "removeItem" | "setItem">;
 
 function getLocalStorage(): Storage | null {
-  if (typeof window === "undefined") {
-    return null;
-  }
-
-  return window.localStorage;
+  return getBrowserStorage("localStorage");
 }
 
 /** The progress a user has when nothing valid is persisted. */

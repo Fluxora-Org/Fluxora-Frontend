@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef, useCallback } from "react";
+import { useEffect, useState, useRef, useCallback, useMemo } from "react";
 import RecipientEmptyState from "../components/RecipientEmptyState";
 import { MetaTags } from "../components/MetaTags";
 import ConnectWalletModal from "../components/ConnectWalletModal";
@@ -20,7 +20,9 @@ import {
   formatReceiptAmount,
   type ReceiptData,
 } from "../utils/receiptGenerator";
+import { config, readDemoModeFlag } from "../lib/config";
 import { config } from "../lib/config";
+import { toRecipientStream } from "../lib/recipientStreamMapper";
 import {
   Shield,
   Fingerprint,
@@ -37,7 +39,15 @@ import "./Recipient.css";
 import { useFaviconBadge } from "../utils/faviconBadge";
 import { useModalAccessibility } from "../components/useModalAccessibility";
 import { useRecipientPageData } from "./useRecipientPageData";
+import { useI18n, type TranslationKey } from "../i18n";
+import { useSecurityGate } from "../hooks/useSecurityGate";
 import { useI18n } from "../i18n";
+import {
+  ALERTS_STORAGE_KEY,
+  getBrowserStorage,
+  readBrowserStorage,
+  writeBrowserStorage,
+} from "../lib/browserStorage";
 
 // (Removed top-level timeoutRef and useEffect; will be added inside component)
 
@@ -46,9 +56,13 @@ import { useI18n } from "../i18n";
 const USDC_SCALE = 10_000_000;
 const USDC_DECIMALS = 7;
 const DEMO_BALANCE = 22600.0;
+const DEMO_INCOMING_STREAMS: Stream[] = [
+  { id: "1", sender: "Treasury", amount: "12000", status: "active" },
+  { id: "2", sender: "Payroll", amount: "8600", status: "active" },
+];
+
 const MAX_U64 = 18_446_744_073_709_551_615n;
 const RECIPIENT_PAGE_TITLE = "Fluxora — Recipient portal";
-const ALERTS_STORAGE_KEY = "fluxora.stream-alerts.enabled";
 
 export type NotificationPermissionState =
   "default" | "granted" | "denied" | "unsupported";
@@ -157,14 +171,11 @@ export default function Recipient() {
   );
   const [notificationPermission, setNotificationPermission] =
     useState<NotificationPermissionState>(getBrowserNotificationPermission);
-  const [alertsEnabled, setAlertsEnabled] = useState(() => {
-    if (typeof window === "undefined") return false;
-    try {
-      return window.localStorage.getItem(ALERTS_STORAGE_KEY) === "true";
-    } catch {
-      return false;
-    }
-  });
+  const [alertsEnabled, setAlertsEnabled] = useState(
+    () =>
+      readBrowserStorage(ALERTS_STORAGE_KEY, getBrowserStorage("localStorage")) ===
+      "true",
+  );
   const [isPrimingNotifications, setIsPrimingNotifications] = useState(false);
   const [notificationState, setNotificationState] = useState<
     | "not-yet-asked"
@@ -179,69 +190,61 @@ export default function Recipient() {
   const [isConnectModalOpen, setIsConnectModalOpen] = useState(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // ── Local Security Gate States ──
-  const [isBiometricSupported, setIsBiometricSupported] = useState(false);
-  const [isBiometricEnrolled, setIsBiometricEnrolled] = useState(() => {
-    return false;
-  });
-  const [backupPin, setBackupPin] = useState<string | null>(() => {
-    return null;
-  });
-  const [isSecurityGateEnabled, setIsSecurityGateEnabled] = useState(() => {
-    return false;
-  });
-
-  // Enrollment Modal States
-  const [isEnrollmentModalOpen, setIsEnrollmentModalOpen] = useState(false);
-  const [enrollmentStep, setEnrollmentStep] = useState("check-support");
-  const [pinValue, setPinValue] = useState("");
-  const [confirmPinValue, setConfirmPinValue] = useState("");
-  const [enrollmentError, setEnrollmentError] = useState<string | null>(null);
-
-  // Verification Modal States
-  const [isVerifyModalOpen, setIsVerifyModalOpen] = useState(false);
-  const [verifyState, setVerifyState] = useState("prompt-active");
-  const [verifyPinValue, setVerifyPinValue] = useState("");
-  const [verifyActionType, setVerifyActionType] = useState("withdraw");
-  const [verifyError, setVerifyError] = useState<string | null>(null);
-
   // Refs for modal accessibility
   const enrollmentModalRef = useRef(null);
   const verifyModalRef = useRef(null);
 
+  const securityGate = useSecurityGate({
+    accountId: wallet.address,
+    onWithdrawVerified: () => {
+      void executeOnChainWithdraw();
+    },
+    onGateDisabled: () => {
+      addToast(t("recipient.security.gateDisabledToast"), "success");
+    },
+  });
+  const {
+    isBiometricSupported,
+    isBiometricEnrolled,
+    isSecurityGateEnabled,
+    enrollmentStep,
+    enrollmentError,
+    isEnrollmentModalOpen,
+    verifyState,
+    verifyActionType,
+    verifyError,
+    isVerifyModalOpen,
+    pinValue,
+    confirmPinValue,
+    verifyPinValue,
+    handleToggleSecurityGate,
+    handleUpdatePIN,
+    continueToPinSetup,
+    closeEnrollment,
+    closeVerification,
+    beginVerification,
+    switchToPinFallback,
+    triggerBiometricEnrollment,
+    triggerBiometricVerification,
+    handleEnrollPinKeyPress,
+    handleVerifyPinKeyPress,
+  } = securityGate;
+
   // Connect accessibility focus trap/scroll lock hooks
   useModalAccessibility({
     isOpen: isEnrollmentModalOpen,
-    onClose: () => setIsEnrollmentModalOpen(false),
+    onClose: closeEnrollment,
     modalRef: enrollmentModalRef,
   });
 
   useModalAccessibility({
     isOpen: isVerifyModalOpen,
     onClose: () => {
-      setIsVerifyModalOpen(false);
+      closeVerification();
       if (txState === "signing") setTxState("idle");
     },
     modalRef: verifyModalRef,
   });
-
-  // Detect biometric capabilities
-  useEffect(() => {
-    const checkSupport = async () => {
-      if (typeof window !== "undefined" && window.PublicKeyCredential) {
-        try {
-          const isAvailable =
-            await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable();
-          setIsBiometricSupported(isAvailable);
-        } catch {
-          setIsBiometricSupported(false);
-        }
-      } else {
-        setIsBiometricSupported(false);
-      }
-    };
-    checkSupport();
-  }, []);
 
   /**
    * Resets transaction state when the active wallet address changes.
@@ -274,16 +277,12 @@ export default function Recipient() {
     };
   }, []);
 
-  const fetchIncomingStreams = useCallback(
-    async (_cursor: string | null): Promise<{ streams: Stream[]; nextCursor: string | null }> => ({
-      streams: [
-        { id: "1", sender: "Treasury", amount: "12000", status: "active" },
-        { id: "2", sender: "Payroll", amount: "8600", status: "active" },
-      ],
-      nextCursor: null,
-    }),
-    [],
-  );
+  const incomingStreams = useMemo<Stream[]>(() => {
+    if (liveStreams.length > 0) {
+      return liveStreams.map(toRecipientStream);
+    }
+    return config.demoMode ? DEMO_INCOMING_STREAMS : [];
+  }, [liveStreams]);
 
   const demoWithdrawStream: WithdrawStreamCandidate = {
     id: "1",
@@ -291,10 +290,13 @@ export default function Recipient() {
     withdrawableAmount: DEMO_BALANCE,
   };
 
+  const isDemoMode = readDemoModeFlag() || config.demoMode;
   const withdrawStreamCandidates = walletConnected
     ? hasLiveStreams
       ? liveStreams
-      : [demoWithdrawStream]
+      : isDemoMode && !streamsError
+        ? [demoWithdrawStream]
+        : []
     : [];
   const pendingWithdrawalCount = withdrawStreamCandidates.filter(
     (stream) =>
@@ -317,11 +319,11 @@ export default function Recipient() {
 
   const setStoredAlertsEnabled = (enabled: boolean) => {
     setAlertsEnabled(enabled);
-    try {
-      window.localStorage.setItem(ALERTS_STORAGE_KEY, String(enabled));
-    } catch {
-      // The visual preference remains available for this session.
-    }
+    writeBrowserStorage(
+      ALERTS_STORAGE_KEY,
+      String(enabled),
+      getBrowserStorage("localStorage"),
+    );
   };
 
   const openNotificationPriming = () => {
@@ -379,215 +381,18 @@ export default function Recipient() {
     isPending ||
     !selectedWithdrawStream;
 
-  const handleToggleSecurityGate = () => {
-    if (isSecurityGateEnabled) {
-      setVerifyActionType("disable_gate");
-      setVerifyState(
-        isBiometricEnrolled && isBiometricSupported
-          ? "prompt-active"
-          : "unsupported-device-fallback",
-      );
-      setVerifyPinValue("");
-      setVerifyError(null);
-      setIsVerifyModalOpen(true);
-    } else {
-      setIsEnrollmentModalOpen(true);
-      setEnrollmentStep(isBiometricSupported ? "check-support" : "set-pin");
-      setPinValue("");
-      setConfirmPinValue("");
-      setEnrollmentError(null);
-    }
-  };
-
-  const handleUpdatePIN = () => {
-    setIsEnrollmentModalOpen(true);
-    setEnrollmentStep("set-pin");
-    setPinValue("");
-    setConfirmPinValue("");
-    setEnrollmentError(null);
-  };
-
-  const triggerBiometricEnrollment = async () => {
-    setEnrollmentError(null);
-    try {
-      if (
-        typeof window !== "undefined" &&
-        window.PublicKeyCredential &&
-        navigator.credentials?.create
-      ) {
-        const challenge = new Uint8Array(32);
-        window.crypto.getRandomValues(challenge);
-        const options = {
-          publicKey: {
-            challenge,
-            rp: { name: "Fluxora" },
-            user: {
-              id: new Uint8Array([1, 2, 3, 4]),
-              name: "recipient@fluxora.xyz",
-              displayName: "Recipient",
-            },
-            pubKeyCredParams: [{ type: "public-key", alg: -7 }],
-            authenticatorSelection: {
-              authenticatorAttachment: "platform",
-              userVerification: "required",
-            },
-            timeout: 60000,
-          },
-        } as CredentialCreationOptions;
-        await navigator.credentials.create(options);
-      } else {
-        await new Promise((resolve) => setTimeout(resolve, 1000));
-      }
-      setIsBiometricEnrolled(true);
-      setEnrollmentStep("set-pin");
-    } catch (err: unknown) {
-      const message =
-        err instanceof Error ? err.message : "Failed to register biometrics.";
-      setEnrollmentError(message);
-    }
-  };
-
-  const triggerBiometricVerification = async () => {
-    setVerifyState("prompt-active");
-    setVerifyError(null);
-    try {
-      if (
-        typeof window !== "undefined" &&
-        window.PublicKeyCredential &&
-        navigator.credentials?.get
-      ) {
-        const challenge = new Uint8Array(32);
-        window.crypto.getRandomValues(challenge);
-        const options = {
-          publicKey: {
-            challenge,
-            timeout: 60000,
-            userVerification: "required" as const,
-          },
-        } as CredentialRequestOptions;
-        await navigator.credentials.get(options);
-      } else {
-        await new Promise((resolve) => setTimeout(resolve, 1000));
-      }
-      handleVerificationSuccess();
-    } catch (err: unknown) {
-      const error = err as { name?: string; message?: string };
-      if (error.name === "NotAllowedError" || error.name === "AbortError") {
-        setVerifyState("prompt-cancelled");
-      } else {
-        setVerifyState("prompt-failed");
-        setVerifyError(error.message || "Biometric verification failed.");
-      }
-    }
-  };
-
-  const handleVerificationSuccess = () => {
-    setVerifyState("prompt-succeeded");
-    setTimeout(() => {
-      setIsVerifyModalOpen(false);
-      if (verifyActionType === "withdraw") {
-        executeOnChainWithdraw();
-      } else {
-        setIsSecurityGateEnabled(false);
-        addToast("Local security gate disabled.", "success");
-      }
-    }, 1000);
-  };
-
-  useEffect(() => {
-    if (isVerifyModalOpen && verifyState === "prompt-active") {
-      triggerBiometricVerification();
-    }
-  }, [isVerifyModalOpen, verifyState]);
-
-  const handleEnrollPinKeyPress = (key: string) => {
-    setEnrollmentError(null);
-    const activePin = enrollmentStep === "set-pin" ? pinValue : confirmPinValue;
-    const setActivePin =
-      enrollmentStep === "set-pin" ? setPinValue : setConfirmPinValue;
-
-    if (key === "backspace") {
-      setActivePin(activePin.slice(0, -1));
-      return;
-    }
-
-    if (key === "clear") {
-      setActivePin("");
-      return;
-    }
-
-    if (activePin.length < 4) {
-      const nextPin = activePin + key;
-      setActivePin(nextPin);
-
-      if (nextPin.length === 4) {
-        if (enrollmentStep === "set-pin") {
-          setTimeout(() => {
-            setEnrollmentStep("confirm-pin");
-          }, 300);
-        } else {
-          if (nextPin === pinValue) {
-            setBackupPin(pinValue);
-            setIsSecurityGateEnabled(true);
-            setTimeout(() => {
-              setEnrollmentStep("success");
-            }, 300);
-          } else {
-            setEnrollmentError("PINs do not match. Please try again.");
-            setConfirmPinValue("");
-          }
-        }
-      }
-    }
-  };
-
-  const handleVerifyPinKeyPress = (key: string) => {
-    setVerifyError(null);
-    if (key === "backspace") {
-      setVerifyPinValue(verifyPinValue.slice(0, -1));
-      return;
-    }
-
-    if (key === "clear") {
-      setVerifyPinValue("");
-      return;
-    }
-
-    if (verifyPinValue.length < 4) {
-      const nextPin = verifyPinValue + key;
-      setVerifyPinValue(nextPin);
-
-      if (nextPin.length === 4) {
-        if (nextPin === backupPin) {
-          handleVerificationSuccess();
-        } else {
-          setVerifyError("Incorrect PIN. Please try again.");
-          setVerifyPinValue("");
-        }
-      }
-    }
-  };
-
   const handleWithdraw = async () => {
     if (disabled) return;
     setErrorMsg(null);
 
     if (isSecurityGateEnabled) {
-      setVerifyActionType("withdraw");
-      setVerifyState(
-        isBiometricEnrolled && isBiometricSupported
-          ? "prompt-active"
-          : "unsupported-device-fallback",
-      );
-      setVerifyPinValue("");
-      setVerifyError(null);
-      setIsVerifyModalOpen(true);
+      beginVerification("withdraw");
     } else {
-      executeOnChainWithdraw();
+      void executeOnChainWithdraw();
     }
   };
 
-  const executeOnChainWithdraw = async () => {
+  async function executeOnChainWithdraw() {
     if (!isOnline) return;
     setTxState("signing");
     const recipientAddr = wallet.address!;
@@ -655,6 +460,534 @@ export default function Recipient() {
     }
   };
 
+  const renderPinKeypad = (
+    ariaLabel: string,
+    onKey: (key: string) => void | Promise<void>,
+  ) => (
+    <div className="pin-keypad" role="group" aria-label={ariaLabel}>
+      {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => (
+        <button
+          key={n}
+          type="button"
+          className="pin-key"
+          onClick={() => void onKey(String(n))}
+        >
+          {n}
+        </button>
+      ))}
+      <button
+        type="button"
+        className="pin-key pin-key--util"
+        onClick={() => void onKey("clear")}
+        aria-label={t("recipient.security.clearPin")}
+      >
+        {t("recipient.security.clearPin")}
+      </button>
+      <button
+        type="button"
+        className="pin-key"
+        onClick={() => void onKey("0")}
+      >
+        0
+      </button>
+      <button
+        type="button"
+        className="pin-key pin-key--util"
+        onClick={() => void onKey("backspace")}
+        aria-label={t("recipient.security.backspace")}
+      >
+        <svg
+          width="20"
+          height="20"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M21 4H8l-7 8 7 8h13a2 2 0 002-2V6a2 2 0 00-2-2z" />
+          <line x1="18" y1="9" x2="12" y2="15" />
+          <line x1="12" y1="9" x2="18" y2="15" />
+        </svg>
+      </button>
+    </div>
+  );
+
+  const securityGateCard = (
+    <section
+      className="security-gate-section"
+      aria-labelledby="security-gate-title"
+    >
+      <div className="security-gate-card">
+        <div className="security-gate-card__header">
+          <div className="security-gate-icon-container">
+            <Shield className="security-gate-icon" aria-hidden="true" />
+          </div>
+          <div>
+            <h2 id="security-gate-title">{t("recipient.security.title")}</h2>
+            <p className="security-gate-description">
+              {t("recipient.security.description")}
+            </p>
+          </div>
+        </div>
+        <div className="security-gate-card__actions">
+          <div className="security-gate-status">
+            <span className="security-status-label">
+              {t("recipient.security.status")}
+            </span>
+            <span
+              className={`security-status-badge ${isSecurityGateEnabled ? "security-status-badge--active" : "security-status-badge--inactive"}`}
+              aria-live="polite"
+              role="status"
+              aria-label={t("recipient.security.statusAria", {
+                status: isSecurityGateEnabled
+                  ? t("recipient.security.active")
+                  : t("recipient.security.disabled"),
+              })}
+            >
+              {isSecurityGateEnabled
+                ? t("recipient.security.active")
+                : t("recipient.security.disabled")}
+            </span>
+          </div>
+          <button
+            type="button"
+            className={`streams-primary-button security-gate-toggle-btn ${isSecurityGateEnabled ? "danger" : ""}`}
+            onClick={handleToggleSecurityGate}
+          >
+            {isSecurityGateEnabled
+              ? t("recipient.security.disable")
+              : t("recipient.security.enable")}
+          </button>
+          {isSecurityGateEnabled && (
+            <button
+              type="button"
+              className="security-gate-pin-btn"
+              onClick={handleUpdatePIN}
+              aria-label={t("recipient.security.updatePinAria")}
+            >
+              <Key size={14} aria-hidden="true" />{" "}
+              {t("recipient.security.updatePin")}
+            </button>
+          )}
+        </div>
+      </div>
+    </section>
+  );
+
+  const securityGateModals = (
+    <>
+      {/* ── Enrollment Modal ── */}
+      {isEnrollmentModalOpen && (
+        <div
+          className="security-modal-overlay"
+          role="presentation"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) closeEnrollment();
+          }}
+        >
+          <div
+            className="security-modal"
+            ref={enrollmentModalRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="enrollment-modal-title"
+          >
+            <button
+              type="button"
+              className="security-modal__close-btn"
+              onClick={closeEnrollment}
+              aria-label={t("recipient.security.enrollment.closeAria")}
+            >
+              <X size={18} />
+            </button>
+
+            <div className="security-modal__header">
+              <span className="security-modal__badge">
+                {enrollmentStep === "success"
+                  ? t("recipient.security.enrollment.badgeComplete")
+                  : t("recipient.security.enrollment.badgeSetup")}
+              </span>
+              <h2 id="enrollment-modal-title">
+                {enrollmentStep === "check-support" &&
+                  t("recipient.security.enrollment.titleCheckSupport")}
+                {enrollmentStep === "set-pin" &&
+                  t("recipient.security.enrollment.titleSetPin")}
+                {enrollmentStep === "confirm-pin" &&
+                  t("recipient.security.enrollment.titleConfirmPin")}
+                {enrollmentStep === "success" &&
+                  t("recipient.security.enrollment.titleSuccess")}
+              </h2>
+            </div>
+
+            <div className="security-modal__body">
+              {enrollmentStep === "check-support" && (
+                <>
+                  <div className="security-visual-container">
+                    <Fingerprint
+                      className="security-visual-icon security-visual-icon--pulse"
+                      aria-hidden="true"
+                    />
+                  </div>
+                  <p className="security-modal__text">
+                    {t(
+                      "recipient.security.enrollment.descriptionCheckSupport",
+                    )}
+                  </p>
+                  {enrollmentError && (
+                    <div className="security-modal__error" role="alert">
+                      {t(enrollmentError as TranslationKey)}
+                    </div>
+                  )}
+                  <div className="security-modal__actions">
+                    <button
+                      type="button"
+                      className="streams-primary-button"
+                      onClick={() => void triggerBiometricEnrollment()}
+                    >
+                      <Fingerprint size={16} aria-hidden="true" />{" "}
+                      {t(
+                        "recipient.security.enrollment.registerBiometrics",
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      className="streams-secondary-button"
+                      onClick={continueToPinSetup}
+                    >
+                      {t("recipient.security.enrollment.skipPinOnly")}
+                    </button>
+                  </div>
+                </>
+              )}
+
+              {enrollmentStep === "set-pin" && (
+                <>
+                  <div className="security-visual-container">
+                    <Lock
+                      className="security-visual-icon"
+                      aria-hidden="true"
+                    />
+                  </div>
+                  <p className="security-modal__text">
+                    {t("recipient.security.enrollment.descriptionSetPin")}
+                  </p>
+                  {enrollmentError && (
+                    <div className="security-modal__error" role="alert">
+                      {t(enrollmentError as TranslationKey)}
+                    </div>
+                  )}
+                  <div
+                    className="pin-display-dots"
+                    aria-label={t("recipient.security.pinEntryAria", {
+                      count: pinValue.length,
+                    })}
+                  >
+                    {[0, 1, 2, 3].map((i) => (
+                      <span
+                        key={i}
+                        className={`pin-dot ${i < pinValue.length ? "pin-dot--filled" : ""}`}
+                        aria-hidden="true"
+                      />
+                    ))}
+                  </div>
+                  {renderPinKeypad(
+                    t("recipient.security.pinKeypadAria"),
+                    handleEnrollPinKeyPress,
+                  )}
+                </>
+              )}
+
+              {enrollmentStep === "confirm-pin" && (
+                <>
+                  <div className="security-visual-container">
+                    <Key className="security-visual-icon" aria-hidden="true" />
+                  </div>
+                  <p className="security-modal__text">
+                    {t(
+                      "recipient.security.enrollment.descriptionConfirmPin",
+                    )}
+                  </p>
+                  {enrollmentError && (
+                    <div className="security-modal__error" role="alert">
+                      {t(enrollmentError as TranslationKey)}
+                    </div>
+                  )}
+                  <div
+                    className="pin-display-dots"
+                    aria-label={t("recipient.security.pinConfirmAria", {
+                      count: confirmPinValue.length,
+                    })}
+                  >
+                    {[0, 1, 2, 3].map((i) => (
+                      <span
+                        key={i}
+                        className={`pin-dot ${i < confirmPinValue.length ? "pin-dot--filled" : ""}`}
+                        aria-hidden="true"
+                      />
+                    ))}
+                  </div>
+                  {renderPinKeypad(
+                    t("recipient.security.pinConfirmKeypadAria"),
+                    handleEnrollPinKeyPress,
+                  )}
+                </>
+              )}
+
+              {enrollmentStep === "success" && (
+                <>
+                  <div className="security-visual-container">
+                    <CheckCircle2
+                      className="security-visual-icon security-visual-icon--success"
+                      aria-hidden="true"
+                    />
+                  </div>
+                  <p className="security-modal__text">
+                    {t(
+                      "recipient.security.enrollment.descriptionSuccess",
+                    )}
+                  </p>
+                  <div className="security-modal__actions">
+                    <button
+                      type="button"
+                      className="streams-primary-button"
+                      onClick={closeEnrollment}
+                    >
+                      {t("recipient.security.enrollment.done")}
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+
+            <p className="security-modal__disclaimer">
+              {t("recipient.security.disclaimer")}
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* ── Verification Modal ── */}
+      {isVerifyModalOpen && (
+        <div
+          className="security-modal-overlay"
+          role="presentation"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) {
+              closeVerification();
+              if (txState === "signing") setTxState("idle");
+            }
+          }}
+        >
+          <div
+            className="security-modal"
+            ref={verifyModalRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="verify-modal-title"
+          >
+            <button
+              type="button"
+              className="security-modal__close-btn"
+              onClick={() => {
+                closeVerification();
+                if (txState === "signing") setTxState("idle");
+              }}
+              aria-label={t("recipient.security.verify.closeAria")}
+            >
+              <X size={18} />
+            </button>
+
+            <div className="security-modal__header">
+              <span className="security-modal__badge">
+                {t("recipient.security.verify.badge")}
+              </span>
+              <h2 id="verify-modal-title">
+                {verifyState === "prompt-active" &&
+                  (verifyActionType === "disable_gate"
+                    ? t("recipient.security.verify.titleDisable")
+                    : t("recipient.security.verify.titleWithdraw"))}
+                {verifyState === "prompt-succeeded" &&
+                  t("recipient.security.verify.titleSucceeded")}
+                {verifyState === "prompt-failed" &&
+                  t("recipient.security.verify.titleFailed")}
+                {verifyState === "prompt-cancelled" &&
+                  t("recipient.security.verify.titleCancelled")}
+                {verifyState === "unsupported-device-fallback" &&
+                  t("recipient.security.verify.titleFallback")}
+              </h2>
+            </div>
+
+            <div className="security-modal__body">
+              {verifyState === "prompt-active" && (
+                <>
+                  <div className="security-visual-container">
+                    <Fingerprint
+                      className="security-visual-icon security-visual-icon--pulse"
+                      aria-hidden="true"
+                    />
+                  </div>
+                  <p className="security-modal__text">
+                    {t("recipient.security.verify.promptText")}
+                  </p>
+                  <div className="security-modal__actions">
+                    <button
+                      type="button"
+                      className="streams-secondary-button"
+                      onClick={switchToPinFallback}
+                    >
+                      {t("recipient.security.verify.useBackupPin")}
+                    </button>
+                  </div>
+                </>
+              )}
+
+              {verifyState === "prompt-succeeded" && (
+                <>
+                  <div className="security-visual-container">
+                    <CheckCircle2
+                      className="security-visual-icon security-visual-icon--success"
+                      aria-hidden="true"
+                    />
+                  </div>
+                  <p className="security-modal__text">
+                    {verifyActionType === "disable_gate"
+                      ? t(
+                          "recipient.security.verify.succeededDisableText",
+                        )
+                      : t("recipient.security.verify.succeededText")}
+                  </p>
+                </>
+              )}
+
+              {verifyState === "prompt-failed" && (
+                <>
+                  <div className="security-visual-container">
+                    <XCircle
+                      className="security-visual-icon security-visual-icon--error"
+                      aria-hidden="true"
+                    />
+                  </div>
+                  <p className="security-modal__text">
+                    {t("recipient.security.verify.failedText")}
+                  </p>
+                  {verifyError && (
+                    <div className="security-modal__error" role="alert">
+                      {t(verifyError as TranslationKey)}
+                    </div>
+                  )}
+                  <div className="security-modal__actions">
+                    <button
+                      type="button"
+                      className="streams-primary-button"
+                      onClick={triggerBiometricVerification}
+                    >
+                      <Fingerprint size={16} aria-hidden="true" />{" "}
+                      {t("recipient.security.verify.tryAgain")}
+                    </button>
+                    <button
+                      type="button"
+                      className="streams-secondary-button"
+                      onClick={switchToPinFallback}
+                    >
+                      {t("recipient.security.verify.useBackupPin")}
+                    </button>
+                  </div>
+                </>
+              )}
+
+              {verifyState === "prompt-cancelled" && (
+                <>
+                  <div className="security-visual-container">
+                    <AlertCircle
+                      className="security-visual-icon security-visual-icon--warning"
+                      aria-hidden="true"
+                    />
+                  </div>
+                  <p className="security-modal__text">
+                    {t("recipient.security.verify.cancelledText")}
+                  </p>
+                  <div className="security-modal__actions">
+                    <button
+                      type="button"
+                      className="streams-primary-button"
+                      onClick={triggerBiometricVerification}
+                    >
+                      <Fingerprint size={16} aria-hidden="true" />{" "}
+                      {t("recipient.security.verify.tryAgain")}
+                    </button>
+                    <button
+                      type="button"
+                      className="streams-secondary-button"
+                      onClick={switchToPinFallback}
+                    >
+                      {t("recipient.security.verify.useBackupPin")}
+                    </button>
+                  </div>
+                </>
+              )}
+
+              {verifyState === "unsupported-device-fallback" && (
+                <>
+                  <div className="security-visual-container">
+                    <Lock
+                      className="security-visual-icon"
+                      aria-hidden="true"
+                    />
+                  </div>
+                  <p className="security-modal__text">
+                    {t("recipient.security.verify.pinPromptText")}
+                  </p>
+                  {verifyError && (
+                    <div className="security-modal__error" role="alert">
+                      {t(verifyError as TranslationKey)}
+                    </div>
+                  )}
+                  <div
+                    className="pin-display-dots"
+                    aria-label={t("recipient.security.pinEntryAria", {
+                      count: verifyPinValue.length,
+                    })}
+                  >
+                    {[0, 1, 2, 3].map((i) => (
+                      <span
+                        key={i}
+                        className={`pin-dot ${i < verifyPinValue.length ? "pin-dot--filled" : ""}`}
+                        aria-hidden="true"
+                      />
+                    ))}
+                  </div>
+                  {renderPinKeypad(
+                    t("recipient.security.backupPinKeypadAria"),
+                    handleVerifyPinKeyPress,
+                  )}
+                  {isBiometricSupported && isBiometricEnrolled && (
+                    <button
+                      type="button"
+                      className="streams-secondary-button"
+                      onClick={triggerBiometricVerification}
+                    >
+                      <Fingerprint size={16} aria-hidden="true" />{" "}
+                      {t(
+                        "recipient.security.verify.useBiometricsInstead",
+                      )}
+                    </button>
+                  )}
+                </>
+              )}
+            </div>
+
+            <p className="security-modal__disclaimer">
+              {t("recipient.security.disclaimerVerify")}
+            </p>
+          </div>
+        </div>
+      )}
+    </>
+  );
+
   if (pageLoading || isRetryExhausted) {
     return (
       <RecipientLoading retryCount={retryCount} onRetry={handlePageRefetch} />
@@ -691,57 +1024,8 @@ export default function Recipient() {
           retryButtonRef={pageRetryButtonRef}
         />
 
-        {/* ── Local Security Gate (shown even without streams) ── */}
-        {walletConnected && (
-          <section
-            className="security-gate-section"
-            aria-labelledby="security-gate-title"
-          >
-            <div className="security-gate-card">
-              <div className="security-gate-card__header">
-                <div className="security-gate-icon-container">
-                  <Shield className="security-gate-icon" aria-hidden="true" />
-                </div>
-                <div>
-                  <h2 id="security-gate-title">{t("recipient.security.title")}</h2>
-                  <p className="security-gate-description">
-                    {t("recipient.security.description")}
-                  </p>
-                </div>
-              </div>
-              <div className="security-gate-card__actions">
-                <div className="security-gate-status">
-                  <span className="security-status-label">{t("recipient.security.status")}</span>
-                  <span
-                    className={`security-status-badge ${isSecurityGateEnabled ? "security-status-badge--active" : "security-status-badge--inactive"}`}
-                    aria-live="polite"
-                    role="status"
-                    aria-label={t("recipient.security.statusAria", { status: isSecurityGateEnabled ? t("recipient.security.active") : t("recipient.security.disabled") })}
-                  >
-                    {isSecurityGateEnabled ? t("recipient.security.active") : t("recipient.security.disabled")}
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  className={`streams-primary-button security-gate-toggle-btn ${isSecurityGateEnabled ? "danger" : ""}`}
-                  onClick={handleToggleSecurityGate}
-                >
-                  {isSecurityGateEnabled ? t("recipient.security.disable") : t("recipient.security.enable")}
-                </button>
-                {isSecurityGateEnabled && (
-                  <button
-                    type="button"
-                    className="security-gate-pin-btn"
-                    onClick={handleUpdatePIN}
-                    aria-label={t("recipient.security.updatePinAria")}
-                  >
-                    <Key size={14} aria-hidden="true" /> {t("recipient.security.updatePin")}
-                  </button>
-                )}
-              </div>
-            </div>
-          </section>
-        )}
+        {walletConnected && securityGateCard}
+        {securityGateModals}
 
         {/* ── Connect-wallet dialog (#1732): the not-connected empty state's
              "Connect wallet" CTA opens this so the visitor can act on the
@@ -940,598 +1224,9 @@ export default function Recipient() {
         </div>
       )}
 
-      {/* ── Local Security Gate Settings ── */}
-      <section
-        className="security-gate-section"
-        aria-labelledby="security-gate-title"
-      >
-        <div className="security-gate-card">
-          <div className="security-gate-card__header">
-            <div className="security-gate-icon-container">
-              <Shield className="security-gate-icon" aria-hidden="true" />
-            </div>
-            <div>
-              <h2 id="security-gate-title">Local Security Gate</h2>
-              <p className="security-gate-description">
-                Add an optional biometric or PIN confirmation step before each
-                withdrawal. This is a local UX gate only and does not replace
-                your wallet's cryptographic signing prompt.
-              </p>
-            </div>
-          </div>
-          <div className="security-gate-card__actions">
-            <div className="security-gate-status">
-              <span className="security-status-label">Status:</span>
-              <span
-                className={`security-status-badge ${isSecurityGateEnabled ? "security-status-badge--active" : "security-status-badge--inactive"}`}
-                aria-live="polite"
-                role="status"
-                aria-label={`Local Security Gate status: ${isSecurityGateEnabled ? "Active" : "Disabled"}`}
-              >
-                {isSecurityGateEnabled ? "Active" : "Disabled"}
-              </span>
-            </div>
-            <button
-              type="button"
-              className={`streams-primary-button security-gate-toggle-btn ${isSecurityGateEnabled ? "danger" : ""}`}
-              onClick={handleToggleSecurityGate}
-            >
-              {isSecurityGateEnabled ? "Disable" : "Enable"}
-            </button>
-            {isSecurityGateEnabled && (
-              <button
-                type="button"
-                className="security-gate-pin-btn"
-                onClick={handleUpdatePIN}
-                aria-label="Update backup PIN"
-              >
-                <Key size={14} aria-hidden="true" /> Update PIN
-              </button>
-            )}
-          </div>
-        </div>
-      </section>
+      {securityGateCard}
 
-      {/* ── Enrollment Modal ── */}
-      {isEnrollmentModalOpen && (
-        <div
-          className="security-modal-overlay"
-          role="presentation"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget) setIsEnrollmentModalOpen(false);
-          }}
-        >
-          <div
-            className="security-modal"
-            ref={enrollmentModalRef}
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="enrollment-modal-title"
-          >
-            <button
-              type="button"
-              className="security-modal__close-btn"
-              onClick={() => setIsEnrollmentModalOpen(false)}
-              aria-label="Close enrollment dialog"
-            >
-              <X size={18} />
-            </button>
-
-            <div className="security-modal__header">
-              <span className="security-modal__badge">
-                {enrollmentStep === "success" ? "Complete" : "Setup"}
-              </span>
-              <h2 id="enrollment-modal-title">
-                {enrollmentStep === "check-support" && "Setup Security Gate"}
-                {enrollmentStep === "set-pin" && "Set Security PIN"}
-                {enrollmentStep === "confirm-pin" && "Confirm Security PIN"}
-                {enrollmentStep === "success" && "Setup Complete!"}
-              </h2>
-            </div>
-
-            <div className="security-modal__body">
-              {/* Step: check-support — biometric enrollment */}
-              {enrollmentStep === "check-support" && (
-                <>
-                  <div className="security-visual-container">
-                    <Fingerprint
-                      className="security-visual-icon security-visual-icon--pulse"
-                      aria-hidden="true"
-                    />
-                  </div>
-                  <p className="security-modal__text">
-                    Register your device biometrics (Touch ID, Face ID, or
-                    Windows Hello) as an additional confirmation step before
-                    each withdrawal.
-                  </p>
-                  {enrollmentError && (
-                    <div className="security-modal__error" role="alert">
-                      {enrollmentError}
-                    </div>
-                  )}
-                  <div className="security-modal__actions">
-                    <button
-                      type="button"
-                      className="streams-primary-button"
-                      onClick={triggerBiometricEnrollment}
-                    >
-                      <Fingerprint size={16} aria-hidden="true" /> Register
-                      Device Biometrics
-                    </button>
-                    <button
-                      type="button"
-                      className="streams-secondary-button"
-                      onClick={() => setEnrollmentStep("set-pin")}
-                    >
-                      Skip — use PIN only
-                    </button>
-                  </div>
-                </>
-              )}
-
-              {/* Step: set-pin — first PIN entry */}
-              {enrollmentStep === "set-pin" && (
-                <>
-                  <div className="security-visual-container">
-                    <Lock className="security-visual-icon" aria-hidden="true" />
-                  </div>
-                  <p className="security-modal__text">
-                    Set a 4-digit backup PIN. You can use this if biometrics are
-                    unavailable on your device.
-                  </p>
-                  {enrollmentError && (
-                    <div className="security-modal__error" role="alert">
-                      {enrollmentError}
-                    </div>
-                  )}
-                  <div
-                    className="pin-display-dots"
-                    aria-label={`PIN entry: ${pinValue.length} of 4 digits entered`}
-                  >
-                    {[0, 1, 2, 3].map((i) => (
-                      <span
-                        key={i}
-                        className={`pin-dot ${i < pinValue.length ? "pin-dot--filled" : ""}`}
-                        aria-hidden="true"
-                      />
-                    ))}
-                  </div>
-                  <div
-                    className="pin-keypad"
-                    role="group"
-                    aria-label="PIN keypad"
-                  >
-                    {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => (
-                      <button
-                        key={n}
-                        type="button"
-                        className="pin-key"
-                        onClick={() => handleEnrollPinKeyPress(String(n))}
-                      >
-                        {n}
-                      </button>
-                    ))}
-                    <button
-                      type="button"
-                      className="pin-key pin-key--util"
-                      onClick={() => handleEnrollPinKeyPress("clear")}
-                      aria-label="Clear"
-                    >
-                      Clear
-                    </button>
-                    <button
-                      type="button"
-                      className="pin-key"
-                      onClick={() => handleEnrollPinKeyPress("0")}
-                    >
-                      0
-                    </button>
-                    <button
-                      type="button"
-                      className="pin-key pin-key--util"
-                      onClick={() => handleEnrollPinKeyPress("backspace")}
-                      aria-label="Backspace"
-                    >
-                      <svg
-                        width="20"
-                        height="20"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        aria-hidden="true"
-                      >
-                        <path d="M21 4H8l-7 8 7 8h13a2 2 0 002-2V6a2 2 0 00-2-2z" />
-                        <line x1="18" y1="9" x2="12" y2="15" />
-                        <line x1="12" y1="9" x2="18" y2="15" />
-                      </svg>
-                    </button>
-                  </div>
-                </>
-              )}
-
-              {/* Step: confirm-pin — verify PIN match */}
-              {enrollmentStep === "confirm-pin" && (
-                <>
-                  <div className="security-visual-container">
-                    <Key className="security-visual-icon" aria-hidden="true" />
-                  </div>
-                  <p className="security-modal__text">
-                    Re-enter your 4-digit PIN to confirm.
-                  </p>
-                  {enrollmentError && (
-                    <div className="security-modal__error" role="alert">
-                      {enrollmentError}
-                    </div>
-                  )}
-                  <div
-                    className="pin-display-dots"
-                    aria-label={`PIN confirmation: ${confirmPinValue.length} of 4 digits entered`}
-                  >
-                    {[0, 1, 2, 3].map((i) => (
-                      <span
-                        key={i}
-                        className={`pin-dot ${i < confirmPinValue.length ? "pin-dot--filled" : ""}`}
-                        aria-hidden="true"
-                      />
-                    ))}
-                  </div>
-                  <div
-                    className="pin-keypad"
-                    role="group"
-                    aria-label="PIN confirmation keypad"
-                  >
-                    {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => (
-                      <button
-                        key={n}
-                        type="button"
-                        className="pin-key"
-                        onClick={() => handleEnrollPinKeyPress(String(n))}
-                      >
-                        {n}
-                      </button>
-                    ))}
-                    <button
-                      type="button"
-                      className="pin-key pin-key--util"
-                      onClick={() => handleEnrollPinKeyPress("clear")}
-                      aria-label="Clear"
-                    >
-                      Clear
-                    </button>
-                    <button
-                      type="button"
-                      className="pin-key"
-                      onClick={() => handleEnrollPinKeyPress("0")}
-                    >
-                      0
-                    </button>
-                    <button
-                      type="button"
-                      className="pin-key pin-key--util"
-                      onClick={() => handleEnrollPinKeyPress("backspace")}
-                      aria-label="Backspace"
-                    >
-                      <svg
-                        width="20"
-                        height="20"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        aria-hidden="true"
-                      >
-                        <path d="M21 4H8l-7 8 7 8h13a2 2 0 002-2V6a2 2 0 00-2-2z" />
-                        <line x1="18" y1="9" x2="12" y2="15" />
-                        <line x1="12" y1="9" x2="18" y2="15" />
-                      </svg>
-                    </button>
-                  </div>
-                </>
-              )}
-
-              {/* Step: success */}
-              {enrollmentStep === "success" && (
-                <>
-                  <div className="security-visual-container">
-                    <CheckCircle2
-                      className="security-visual-icon security-visual-icon--success"
-                      aria-hidden="true"
-                    />
-                  </div>
-                  <p className="security-modal__text">
-                    Your local security gate is now active. You'll be asked to
-                    confirm with biometrics or your backup PIN before each
-                    withdrawal.
-                  </p>
-                  <div className="security-modal__actions">
-                    <button
-                      type="button"
-                      className="streams-primary-button"
-                      onClick={() => setIsEnrollmentModalOpen(false)}
-                    >
-                      Done
-                    </button>
-                  </div>
-                </>
-              )}
-            </div>
-
-            <p className="security-modal__disclaimer">
-              This is a local UX gate only. Your private keys are never exposed.
-              The wallet's own signing prompt handles cryptographic transaction
-              authorization.
-            </p>
-          </div>
-        </div>
-      )}
-
-      {/* ── Verification Modal ── */}
-      {isVerifyModalOpen && (
-        <div
-          className="security-modal-overlay"
-          role="presentation"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget) {
-              setIsVerifyModalOpen(false);
-              if (txState === "signing") setTxState("idle");
-            }
-          }}
-        >
-          <div
-            className="security-modal"
-            ref={verifyModalRef}
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="verify-modal-title"
-          >
-            <button
-              type="button"
-              className="security-modal__close-btn"
-              onClick={() => {
-                setIsVerifyModalOpen(false);
-                if (txState === "signing") setTxState("idle");
-              }}
-              aria-label="Close verification dialog"
-            >
-              <X size={18} />
-            </button>
-
-            <div className="security-modal__header">
-              <span className="security-modal__badge">Verify Identity</span>
-              <h2 id="verify-modal-title">
-                {verifyState === "prompt-active" && "Authorize Withdrawal"}
-                {verifyState === "prompt-succeeded" && "Verification Passed"}
-                {verifyState === "prompt-failed" && "Verification Failed"}
-                {verifyState === "prompt-cancelled" && "Verification Cancelled"}
-                {verifyState === "unsupported-device-fallback" &&
-                  "Enter Backup PIN"}
-              </h2>
-            </div>
-
-            <div className="security-modal__body">
-              {/* Biometric prompt — waiting for Touch ID / Face ID / Hello */}
-              {verifyState === "prompt-active" && (
-                <>
-                  <div className="security-visual-container">
-                    <Fingerprint
-                      className="security-visual-icon security-visual-icon--pulse"
-                      aria-hidden="true"
-                    />
-                  </div>
-                  <p className="security-modal__text">
-                    Confirm your identity using your device biometrics.
-                  </p>
-                  <div className="security-modal__actions">
-                    <button
-                      type="button"
-                      className="streams-secondary-button"
-                      onClick={() => {
-                        setIsVerifyModalOpen(false);
-                        executeOnChainWithdraw();
-                      }}
-                    >
-                      Skip to Wallet signing
-                    </button>
-                  </div>
-                </>
-              )}
-
-              {/* Biometric succeeded */}
-              {verifyState === "prompt-succeeded" && (
-                <>
-                  <div className="security-visual-container">
-                    <CheckCircle2
-                      className="security-visual-icon security-visual-icon--success"
-                      aria-hidden="true"
-                    />
-                  </div>
-                  <p className="security-modal__text">
-                    Identity verified. Proceeding to withdrawal…
-                  </p>
-                </>
-              )}
-
-              {/* Biometric failed */}
-              {verifyState === "prompt-failed" && (
-                <>
-                  <div className="security-visual-container">
-                    <XCircle
-                      className="security-visual-icon security-visual-icon--error"
-                      aria-hidden="true"
-                    />
-                  </div>
-                  <p className="security-modal__text">
-                    Biometric verification failed. You can try again or use your
-                    backup PIN.
-                  </p>
-                  {verifyError && (
-                    <div className="security-modal__error" role="alert">
-                      {verifyError}
-                    </div>
-                  )}
-                  <div className="security-modal__actions">
-                    <button
-                      type="button"
-                      className="streams-primary-button"
-                      onClick={() => triggerBiometricVerification()}
-                    >
-                      <Fingerprint size={16} aria-hidden="true" /> Try Again
-                    </button>
-                    <button
-                      type="button"
-                      className="streams-secondary-button"
-                      onClick={() =>
-                        setVerifyState("unsupported-device-fallback")
-                      }
-                    >
-                      Use Backup PIN
-                    </button>
-                  </div>
-                </>
-              )}
-
-              {/* Biometric cancelled by user */}
-              {verifyState === "prompt-cancelled" && (
-                <>
-                  <div className="security-visual-container">
-                    <AlertCircle
-                      className="security-visual-icon security-visual-icon--warning"
-                      aria-hidden="true"
-                    />
-                  </div>
-                  <p className="security-modal__text">
-                    Verification was cancelled. You can try again or use your
-                    backup PIN.
-                  </p>
-                  <div className="security-modal__actions">
-                    <button
-                      type="button"
-                      className="streams-primary-button"
-                      onClick={() => triggerBiometricVerification()}
-                    >
-                      <Fingerprint size={16} aria-hidden="true" /> Try Again
-                    </button>
-                    <button
-                      type="button"
-                      className="streams-secondary-button"
-                      onClick={() =>
-                        setVerifyState("unsupported-device-fallback")
-                      }
-                    >
-                      Use Backup PIN
-                    </button>
-                  </div>
-                </>
-              )}
-
-              {/* PIN fallback — unsupported device or user chose to skip */}
-              {verifyState === "unsupported-device-fallback" && (
-                <>
-                  <div className="security-visual-container">
-                    <Lock className="security-visual-icon" aria-hidden="true" />
-                  </div>
-                  <p className="security-modal__text">
-                    Enter your 4-digit backup PIN to confirm this withdrawal.
-                  </p>
-                  {verifyError && (
-                    <div className="security-modal__error" role="alert">
-                      {verifyError}
-                    </div>
-                  )}
-                  <div
-                    className="pin-display-dots"
-                    aria-label={`PIN entry: ${verifyPinValue.length} of 4 digits entered`}
-                  >
-                    {[0, 1, 2, 3].map((i) => (
-                      <span
-                        key={i}
-                        className={`pin-dot ${i < verifyPinValue.length ? "pin-dot--filled" : ""}`}
-                        aria-hidden="true"
-                      />
-                    ))}
-                  </div>
-                  <div
-                    className="pin-keypad"
-                    role="group"
-                    aria-label="Backup PIN keypad"
-                  >
-                    {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => (
-                      <button
-                        key={n}
-                        type="button"
-                        className="pin-key"
-                        onClick={() => handleVerifyPinKeyPress(String(n))}
-                      >
-                        {n}
-                      </button>
-                    ))}
-                    <button
-                      type="button"
-                      className="pin-key pin-key--util"
-                      onClick={() => handleVerifyPinKeyPress("clear")}
-                      aria-label="Clear"
-                    >
-                      Clear
-                    </button>
-                    <button
-                      type="button"
-                      className="pin-key"
-                      onClick={() => handleVerifyPinKeyPress("0")}
-                    >
-                      0
-                    </button>
-                    <button
-                      type="button"
-                      className="pin-key pin-key--util"
-                      onClick={() => handleVerifyPinKeyPress("backspace")}
-                      aria-label="Backspace"
-                    >
-                      <svg
-                        width="20"
-                        height="20"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        aria-hidden="true"
-                      >
-                        <path d="M21 4H8l-7 8 7 8h13a2 2 0 002-2V6a2 2 0 00-2-2z" />
-                        <line x1="18" y1="9" x2="12" y2="15" />
-                        <line x1="12" y1="9" x2="18" y2="15" />
-                      </svg>
-                    </button>
-                  </div>
-                  {isBiometricSupported && isBiometricEnrolled && (
-                    <button
-                      type="button"
-                      className="streams-secondary-button"
-                      onClick={() => {
-                        setVerifyState("prompt-active");
-                        triggerBiometricVerification();
-                      }}
-                    >
-                      <Fingerprint size={16} aria-hidden="true" /> Use
-                      Biometrics Instead
-                    </button>
-                  )}
-                </>
-              )}
-            </div>
-
-            <p className="security-modal__disclaimer">
-              This is a local UX gate only. The wallet's own signing prompt
-              handles cryptographic transaction authorization.
-            </p>
-          </div>
-        </div>
-      )}
+      {securityGateModals}
 
       {/* ── Streams List ── */}
       <section className="streams-list-shell">
@@ -1545,7 +1240,13 @@ export default function Recipient() {
           </div>
         </div>
         <div className="mt-6">
-          <RecipientStreams fetchStreamsFn={fetchIncomingStreams} />
+          <RecipientStreams
+            recipientId={wallet.address ?? undefined}
+            streams={incomingStreams}
+            isLoading={pageLoading}
+            error={streamsError}
+            onRetry={handlePageRefetch}
+          />
         </div>
       </section>
 

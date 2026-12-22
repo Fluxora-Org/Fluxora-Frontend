@@ -187,6 +187,35 @@ export function getNetworkPassphrase(networkName: string): string {
   throw new TransactionError("network_mismatch", `Unsupported network configuration: ${networkName}`);
 }
 
+const ONCHAIN_STREAM_ID_PATTERN = /^(0|[1-9]\d*)$/;
+
+/**
+ * Returns true when the value is a numeric u64 stream ID accepted by the
+ * stream contract (a non-negative decimal integer without leading zeros).
+ */
+export function isValidOnChainStreamId(
+  value: string | null | undefined,
+): value is string {
+  return typeof value === "string" && ONCHAIN_STREAM_ID_PATTERN.test(value);
+}
+
+/**
+ * Validates that a stream ID is the numeric on-chain u64 ID rather than an
+ * API/display identifier such as "STR-001".
+ */
+export function requireOnChainStreamId(
+  streamId: string | null | undefined,
+): string {
+  if (!isValidOnChainStreamId(streamId)) {
+    throw new TransactionError(
+      "simulation",
+      `Invalid on-chain stream ID: ${String(streamId)}. A numeric on-chain stream ID is required.`,
+      { category: "validation" },
+    );
+  }
+  return streamId;
+}
+
 /**
  * Encodes a string or numeric value to an ScVal u64.
  * @see {@link file:///../../../docs/soroban-contract-abi.md} for scaling rules and usage.
@@ -541,9 +570,10 @@ export async function withdraw(
   streamId: string,
   amount: string
 ): Promise<SorobanRpc.Api.GetTransactionResponse> {
+  const validStreamId = requireOnChainStreamId(streamId);
   const args = [
     encodeAddress(recipient),
-    encodeU64(streamId),
+    encodeU64(validStreamId),
     encodeU64(amount),
   ];
   return await executeInvocation("withdraw", args);
@@ -564,8 +594,9 @@ export async function topUpStream(
   if (!sender) {
     throw new TransactionError("rejected", "A connected sender address is required for a top-up.");
   }
+  const validStreamId = requireOnChainStreamId(streamId);
   const args = [
-    encodeU64(streamId),
+    encodeU64(validStreamId),
     encodeI128(amount),
   ];
   return await executeInvocation("top_up", args);
@@ -581,9 +612,10 @@ export async function pauseStream(
   sender: string,
   streamId: string
 ): Promise<SorobanRpc.Api.GetTransactionResponse> {
+  const validStreamId = requireOnChainStreamId(streamId);
   const args = [
     encodeAddress(sender),
-    encodeU64(streamId),
+    encodeU64(validStreamId),
   ];
   return await executeInvocation("pause_stream", args);
 }
@@ -598,9 +630,10 @@ export async function cancelStream(
   sender: string,
   streamId: string
 ): Promise<SorobanRpc.Api.GetTransactionResponse> {
+  const validStreamId = requireOnChainStreamId(streamId);
   const args = [
     encodeAddress(sender),
-    encodeU64(streamId),
+    encodeU64(validStreamId),
   ];
   return await executeInvocation("cancel_stream", args);
 }

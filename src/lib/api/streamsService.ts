@@ -13,6 +13,14 @@ import {
 } from "../../data/streamRecords";
 import { formatAssetAmount } from "../formatters";
 import { logger } from "../logger";
+import {
+  clearSession,
+  createSession,
+  getSessionAbortSignal,
+  getSessionState,
+  getSessionToken,
+  SessionError,
+} from "./session";
 
 const DEFAULT_BASE_URL = "http://localhost:8787";
 
@@ -217,32 +225,99 @@ export function getRetryDelayMs(
 }
 
 /** Options controlling retry and timeout behaviour of {@link fetchJson}. */
-export interface FetchJsonOptions extends StreamsRequestOptions {}
+export type FetchJsonOptions = StreamsRequestOptions;
 
 /**
  * Sleeps for `ms` milliseconds, but resolves immediately if the provided
  * `AbortSignal` fires first — in which case the returned promise rejects with
  * an `AbortError` so callers can stop the retry loop without leaking timers.
  */
-function sleepWithAbort(ms: number, signal?: AbortSignal): Promise<void> {
+function sleepWithAbort(
+  ms: number,
+  signal?: AbortSignal,
+  secondarySignal?: AbortSignal,
+): Promise<void> {
   return new Promise<void>((resolve, reject) => {
-    if (signal?.aborted) {
+    if (signal?.aborted || secondarySignal?.aborted) {
       reject(new DOMException("Aborted", "AbortError"));
       return;
     }
 
     const timer = setTimeout(() => {
       signal?.removeEventListener("abort", onAbort);
+      secondarySignal?.removeEventListener("abort", onAbort);
       resolve();
     }, ms);
 
     function onAbort() {
       clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
+      secondarySignal?.removeEventListener("abort", onAbort);
       reject(new DOMException("Aborted", "AbortError"));
     }
 
     signal?.addEventListener("abort", onAbort, { once: true });
+    secondarySignal?.addEventListener("abort", onAbort, { once: true });
   });
+}
+
+function waitWithAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    let settled = false;
+    const onAbort = () => {
+      if (settled) return;
+      settled = true;
+      reject(new DOMException("Aborted", "AbortError"));
+    };
+    if (signal.aborted) {
+      onAbort();
+    } else {
+      signal.addEventListener("abort", onAbort, { once: true });
+    }
+    promise.then(
+      (value) => {
+        if (settled) return;
+        settled = true;
+        signal.removeEventListener("abort", onAbort);
+        resolve(value);
+      },
+      (error: unknown) => {
+        if (settled) return;
+        settled = true;
+        signal.removeEventListener("abort", onAbort);
+        reject(error);
+      },
+    );
+  });
+}
+
+function mergeRequestHeaders(
+  input: HeadersInit | undefined,
+  token: string | null,
+): Record<string, string> {
+  const headers: Record<string, string> = { Accept: "application/json" };
+  if (input) {
+    if (typeof Headers !== "undefined" && input instanceof Headers) {
+      input.forEach((value, key) => {
+        headers[key] = value;
+      });
+    } else if (Array.isArray(input)) {
+      for (const [key, value] of input) {
+        headers[key] = value;
+      }
+    } else {
+      Object.assign(headers, input as Record<string, string>);
+    }
+  }
+  if (token) {
+    for (const key of Object.keys(headers)) {
+      if (key.toLowerCase() === "authorization") {
+        delete headers[key];
+      }
+    }
+    headers.Authorization = `Bearer ${token}`;
+  }
+  return headers;
 }
 
 /**
@@ -261,11 +336,12 @@ function sleepWithAbort(ms: number, signal?: AbortSignal): Promise<void> {
  *   or HTTP / shape errors.
  * @throws {DOMException} With `name === "AbortError"` if caller aborts.
  */
-async function fetchJson<T>(
+export async function fetchJson<T>(
+async function fetchWithPolicy(
   path: string,
   init?: RequestInit,
   options: FetchJsonOptions = {},
-): Promise<T> {
+): Promise<Response> {
   const {
     baseUrl,
     fetchMaxRetries,
@@ -327,6 +403,7 @@ async function fetchJson<T>(
   const effectiveSignal = timeoutController.signal;
 
   let attempt = 0;
+  let sessionRetryUsed = false;
 
   try {
     while (true) {
@@ -340,17 +417,40 @@ async function fetchJson<T>(
         );
       }
 
+      const sessionToken = getSessionToken();
+      const sessionSignal = getSessionAbortSignal();
+      const attemptController = new AbortController();
+      const onBaseAbort = () => attemptController.abort();
+      const onSessionAbort = () => attemptController.abort();
+
+      if (effectiveSignal.aborted) {
+        attemptController.abort();
+      } else {
+        effectiveSignal.addEventListener("abort", onBaseAbort, { once: true });
+      }
+      if (sessionSignal.aborted) {
+        attemptController.abort();
+      } else {
+        sessionSignal.addEventListener("abort", onSessionAbort, { once: true });
+      }
+
+      const cleanupAttempt = () => {
+        effectiveSignal.removeEventListener("abort", onBaseAbort);
+        sessionSignal.removeEventListener("abort", onSessionAbort);
+      };
+
       let response: Response;
       try {
-        response = await fetch(url, {
-          ...init,
-          signal: effectiveSignal,
-          headers: {
-            Accept: "application/json",
-            ...(init?.headers ?? {}),
-          },
-        });
+        response = await waitWithAbort(
+          fetch(url, {
+            ...init,
+            signal: attemptController.signal,
+            headers: mergeRequestHeaders(init?.headers, sessionToken),
+          }),
+          attemptController.signal,
+        );
       } catch (error) {
+        cleanupAttempt();
         // If timed out, throw timeout error immediately (not retried)
         if (timedOut) {
           throw new StreamsServiceError(
@@ -359,8 +459,13 @@ async function fetchJson<T>(
           );
         }
 
-        // Caller-initiated abort must propagate immediately without retrying.
-        if (callerSignal?.aborted || (error instanceof DOMException && error.name === "AbortError" && !timedOut)) {
+        // Caller or session lifecycle aborts must propagate immediately.
+        if (
+          callerSignal?.aborted ||
+          sessionSignal.aborted ||
+          ((error instanceof DOMException || error instanceof Error) &&
+            error.name === "AbortError")
+        ) {
           throw new DOMException("Aborted", "AbortError");
         }
 
@@ -389,11 +494,55 @@ async function fetchJson<T>(
           );
         }
 
-        await sleepWithAbort(delayMs, effectiveSignal);
+        await sleepWithAbort(delayMs, effectiveSignal, sessionSignal);
         continue;
+      }
+      cleanupAttempt();
+
+      if (sessionSignal.aborted) {
+        throw new DOMException("Aborted", "AbortError");
       }
 
       if (!response.ok) {
+        if (response.status === 401) {
+          const current = getSessionState();
+          const address = current.address;
+          if (!sessionRetryUsed && address) {
+            sessionRetryUsed = true;
+            clearSession();
+            try {
+              await createSession({
+                address,
+                role: current.requestedRole,
+              });
+            } catch (sessionError) {
+              if (
+                (sessionError instanceof DOMException ||
+                  sessionError instanceof Error) &&
+                sessionError.name === "AbortError"
+              ) {
+                throw new DOMException("Aborted", "AbortError");
+              }
+              if (sessionError instanceof SessionError) {
+                throw new StreamsServiceError(
+                  sessionError.message,
+                  "http",
+                  sessionError.status,
+                );
+              }
+              throw new StreamsServiceError(
+                sessionError instanceof Error
+                  ? sessionError.message
+                  : "Failed to re-establish backend session",
+                "http",
+                401,
+              );
+            }
+            continue;
+          }
+          clearSession();
+        }
+
         // HTTP errors (4xx / 5xx) are not transient — propagate immediately.
         throw new StreamsServiceError(
           `Streams service responded with ${response.status} ${response.statusText}`.trim(),
@@ -404,13 +553,24 @@ async function fetchJson<T>(
 
       let payload: unknown;
       try {
-        payload = await response.json();
-      } catch {
+        payload = await waitWithAbort(response.json(), sessionSignal);
+      } catch (error) {
+        if (
+          sessionSignal.aborted ||
+          ((error instanceof DOMException || error instanceof Error) &&
+            error.name === "AbortError")
+        ) {
+          throw new DOMException("Aborted", "AbortError");
+        }
         // Shape errors are not transient — propagate immediately.
         throw new StreamsServiceError(
           "Streams service returned a non-JSON payload",
           "shape",
         );
+      }
+
+      if (sessionSignal.aborted) {
+        throw new DOMException("Aborted", "AbortError");
       }
 
       if (!payload || typeof payload !== "object" || !("data" in payload)) {
@@ -421,6 +581,7 @@ async function fetchJson<T>(
       }
 
       return (payload as { data: T }).data;
+      return response;
     }
   } finally {
     if (timerId !== undefined) {
@@ -430,6 +591,34 @@ async function fetchJson<T>(
       callerSignal.removeEventListener("abort", onCallerAbort);
     }
   }
+}
+
+async function fetchJson<T>(
+  path: string,
+  init?: RequestInit,
+  options: FetchJsonOptions = {},
+): Promise<T> {
+  const response = await fetchWithPolicy(path, init, options);
+
+  let payload: unknown;
+  try {
+    payload = await response.json();
+  } catch {
+    // Shape errors are not transient — propagate immediately.
+    throw new StreamsServiceError(
+      "Streams service returned a non-JSON payload",
+      "shape",
+    );
+  }
+
+  if (!payload || typeof payload !== "object" || !("data" in payload)) {
+    throw new StreamsServiceError(
+      "Streams service returned an unexpected payload shape",
+      "shape",
+    );
+  }
+
+  return (payload as { data: T }).data;
 }
 
 function metricIcon(src: string, alt: string) {
@@ -459,20 +648,26 @@ function deriveMockMetrics(records: StreamRecord[]): Metric[] {
     {
       icon: metricIcon(IconActive, "active streams"),
       label: "Active Streams",
+      labelKey: "treasury.metrics.activeStreams.label",
       value: String(active.length),
       desc: "streams currently accruing",
+      descKey: "treasury.metrics.activeStreams.desc",
     },
     {
       icon: metricIcon(IconTotal, "total streaming"),
       label: "Total Streaming",
+      labelKey: "treasury.metrics.totalStreaming.label",
       value: formatUsdc(totalStreaming),
       desc: "combined deposit in active streams",
+      descKey: "treasury.metrics.totalStreaming.desc",
     },
     {
       icon: metricIcon(IconWithdrawable, "withdrawable"),
       label: "Withdrawable",
+      labelKey: "treasury.metrics.withdrawable.label",
       value: formatUsdc(withdrawable),
       desc: "available for recipients to withdraw",
+      descKey: "treasury.metrics.withdrawable.desc",
     },
   ];
 }
@@ -698,6 +893,104 @@ export async function getStreamById(
   try {
     const raw = await fetchJson<unknown>(path, undefined, options);
     return validateStreamEntry(raw, path);
+  } catch (error) {
+    if (error instanceof StreamsServiceError && error.status === 404) {
+      return null;
+    }
+    throw error;
+  }
+}
+
+export interface StreamJsonLd {
+  "@context": "https://fluxora.dev/ns/v1";
+  "@type": "PaymentStream";
+  "@id": string;
+  identifier: string;
+  sender: string;
+  recipient: string;
+  depositAmount: string;
+  streamedAmount: string;
+  remainingAmount: string;
+  ratePerSecond: string;
+  startTime: number;
+  endTime: number;
+  status: string;
+  contractId: string;
+  transactionHash: string;
+}
+
+function toMockStreamJsonLd(record: StreamRecord): StreamJsonLd {
+  const toUnixSeconds = (date: string) => {
+    const parsed = Date.parse(`${date}T00:00:00Z`);
+    return Number.isFinite(parsed) ? Math.floor(parsed / 1000) : 0;
+  };
+
+  return {
+    "@context": "https://fluxora.dev/ns/v1",
+    "@type": "PaymentStream",
+    "@id": `https://fluxora.dev/streams/${record.id}`,
+    identifier: record.id,
+    sender: record.treasuryAddress,
+    recipient: record.recipientAddress,
+    depositAmount: String(record.depositAmount),
+    streamedAmount: String(record.streamedAmount),
+    remainingAmount: String(record.remainingAmount),
+    ratePerSecond: String(record.monthlyRate / (30 * 24 * 60 * 60)),
+    startTime: toUnixSeconds(record.startDate),
+    endTime: toUnixSeconds(record.endDate),
+    status: record.status,
+    contractId: record.onChainStreamId ?? "",
+    transactionHash: "",
+  };
+}
+
+/**
+ * Download a stream's JSON-LD document. The endpoint returns raw JSON-LD (no
+ * data envelope), so this bypasses {@link fetchJson} while reusing the same
+ * timeout, abort and retry policy. Returns `null` on HTTP 404.
+ */
+export async function getStreamJsonLd(
+  id: string,
+  options: StreamsRequestOptions = {},
+): Promise<StreamJsonLd | null> {
+  if (typeof id !== "string" || id.length === 0) return null;
+  if (isMockMode()) {
+    const record = seededStreamRecords.find((entry) => entry.id === id);
+    return record ? toMockStreamJsonLd(record) : null;
+  }
+
+  const path = `/streams/${encodeURIComponent(id)}/export.jsonld`;
+  try {
+    const response = await fetchWithPolicy(
+      path,
+      { headers: { Accept: "application/ld+json" } },
+      options,
+    );
+    const contentType = response.headers.get("content-type") ?? "";
+    if (!contentType.toLowerCase().includes("ld+json")) {
+      throw shapeError(path, "expected an application/ld+json payload", [
+        `unexpected content-type: ${contentType || "(missing)"}`,
+      ]);
+    }
+
+    let payload: unknown;
+    try {
+      payload = await response.json();
+    } catch {
+      throw new StreamsServiceError(
+        "Streams service returned a non-JSON payload",
+        "shape",
+      );
+    }
+
+    if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+      throw new StreamsServiceError(
+        "Streams service returned an unexpected payload shape",
+        "shape",
+      );
+    }
+
+    return payload as StreamJsonLd;
   } catch (error) {
     if (error instanceof StreamsServiceError && error.status === 404) {
       return null;

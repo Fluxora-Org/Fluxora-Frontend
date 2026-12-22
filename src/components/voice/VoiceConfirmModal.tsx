@@ -116,12 +116,13 @@ export const VoiceConfirmModal: React.FC = () => {
       onKeyDownCapture={handleDialogKeyDown}
       aria-labelledby="voice-confirm-heading"
       aria-describedby="voice-confirm-desc"
-      className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fade-in"
+      className="fixed inset-0 z-[100] flex items-center justify-center p-4 backdrop-blur-sm animate-fade-in"
+      style={{ backgroundColor: "color-mix(in srgb, var(--surface-base) 75%, transparent)" }}
     >
-      <div className="w-full max-w-md bg-[var(--surface-base)] border border-red-500/40 rounded-2xl shadow-2xl p-6 space-y-5 text-left relative animate-scale-up">
+      <div className="w-full max-w-md bg-[var(--surface-base)] border border-[var(--status-error)] rounded-2xl shadow-2xl p-6 space-y-5 text-left relative animate-scale-up">
         {/* Header Icon */}
         <div className="flex items-start justify-between">
-          <div className="w-12 h-12 rounded-xl bg-red-500/10 text-red-500 border border-red-500/30 flex items-center justify-center">
+          <div className="w-12 h-12 rounded-xl bg-[var(--status-error-bg)] text-[var(--status-error)] border border-[var(--status-error)] flex items-center justify-center">
             <ShieldAlert size={26} aria-hidden="true" />
           </div>
 
@@ -148,7 +149,7 @@ export const VoiceConfirmModal: React.FC = () => {
             className="text-sm text-[var(--text-secondary)] leading-relaxed"
           >
             A voice command requested to execute a destructive action:{" "}
-            <span className="font-bold text-red-400">
+            <span className="font-bold text-[var(--status-error)]">
               "{pendingDestructiveCommand.phrase}"
             </span>
             . Destructive commands are never executed blind.
@@ -166,7 +167,7 @@ export const VoiceConfirmModal: React.FC = () => {
         </div>
 
         {/* Spoken instructions */}
-        <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs flex gap-2.5 items-center">
+        <div className="p-3 rounded-xl bg-[var(--status-warning-bg)] border border-[var(--status-warning)] text-[var(--status-warning)] text-xs flex gap-2.5 items-center">
           <AlertTriangle size={16} className="flex-shrink-0" aria-hidden="true" />
           <span>
             Say <strong>"Confirm"</strong> or click button below to proceed. Say{" "}
@@ -180,7 +181,7 @@ export const VoiceConfirmModal: React.FC = () => {
             ref={confirmBtnRef}
             type="button"
             onClick={confirmDestructiveAction}
-            className="flex-1 py-3 px-4 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-sm shadow-lg shadow-red-600/30 transition-all outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-red-500"
+            className="flex-1 py-3 px-4 rounded-xl bg-[var(--status-error)] hover:bg-[var(--color-danger-hover)] text-[var(--color-text-inverse)] font-bold text-sm shadow-lg transition-all outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[var(--status-error)]"
           >
             Confirm Action
           </button>
