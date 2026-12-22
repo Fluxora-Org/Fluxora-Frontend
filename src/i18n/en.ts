@@ -2,6 +2,17 @@ export const en = {
   // Common
   "common.usdcPerDay": "USDC per day",
 
+  // Backend health / availability
+  "backendStatus.title": "Service status:",
+  "backendStatus.degraded": "Some data may be stale while the backend catches up.",
+  "backendStatus.starting": "The backend is starting. Write actions are temporarily unavailable.",
+  "backendStatus.shuttingDown": "The backend is shutting down. Write actions are temporarily unavailable.",
+  "backendStatus.unavailable": "The backend is unavailable. Write actions are temporarily unavailable.",
+  "backendStatus.actionDisabled": "Unavailable while the backend is starting or unavailable.",
+  "footer.backendVersion": "Backend {version}",
+  "footer.backendEnv": "Env {environment}",
+  "footer.backendCommit": "Commit {commit}",
+
   // CreateStreamModal General
   "createStream.title": "Create stream",
   "createStream.description": "Set the recipient, funding, and schedule details for a new Stellar stream.",

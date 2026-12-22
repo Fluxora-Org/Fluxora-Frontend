@@ -30,6 +30,7 @@ import { AdminSessionProvider } from "./context/AdminSessionContext";
 import { BackendSessionProvider } from "./components/wallet-connect/BackendSessionProvider";
 import WalletConnectionNotice from "./components/wallet-connect/WalletConnectionNotice";
 import OfflineStatusNotice from "./components/OfflineStatusNotice";
+import { BackendHealthProvider } from "./hooks/useBackendHealth";
 import { I18nProvider } from "./i18n";
 import { useServiceWorkerUpdate } from "./hooks/useServiceWorkerUpdate";
 import { configError } from "./lib/config";
@@ -144,6 +145,7 @@ export default function App() {
               <BackendSessionProvider>
                 <ToastProvider>
                 <AdminKeyProvider>
+                <BackendHealthProvider>
                 <a href="#main-content" className="skip-link">
                   Skip to content
                 </a>
@@ -301,6 +303,7 @@ export default function App() {
                 <VoiceCommandPanel />
                 <VoiceConfirmModal />
                 </AdminKeyProvider>
+                </BackendHealthProvider>
               </ToastProvider>
               </AdminSessionProvider>
               </BackendSessionProvider>

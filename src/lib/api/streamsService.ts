@@ -167,8 +167,10 @@ const MAX_RETRY_DELAY_MS = 8_000;
  * the hook layer to surface specific copy without inspecting message strings.
  */
 export class StreamsServiceError extends Error {
-  readonly kind: "network" | "http" | "shape" | "timeout";
+  readonly kind: "network" | "http" | "shape" | "timeout" | "unavailable";
   readonly status?: number;
+  /** Backend readiness phase when `kind` is `"unavailable"`. */
+  readonly phase?: string;
   /**
    * For `kind: "shape"` failures, the individual schema violations that were
    * found, one entry per offending field. Retained on the error so a failure
@@ -179,15 +181,17 @@ export class StreamsServiceError extends Error {
 
   constructor(
     message: string,
-    kind: "network" | "http" | "shape" | "timeout",
+    kind: "network" | "http" | "shape" | "timeout" | "unavailable",
     status?: number,
     issues?: readonly string[],
+    phase?: string,
   ) {
     super(message);
     this.name = "StreamsServiceError";
     this.kind = kind;
     this.status = status;
     this.issues = issues;
+    this.phase = phase;
   }
 }
 
@@ -652,6 +656,39 @@ async function fetchRawJson(
         }
 
       if (!response.ok && !(allowNotModified && response.status === 304)) {
+        const rawBody = await response.text().catch(() => "");
+        let parsedBody: unknown = null;
+        if (rawBody) {
+          try {
+            parsedBody = JSON.parse(rawBody);
+          } catch {
+            parsedBody = null;
+          }
+        }
+        const body =
+          parsedBody && typeof parsedBody === "object" && !Array.isArray(parsedBody)
+            ? (parsedBody as Record<string, unknown>)
+            : null;
+        const unavailableStatus = body?.status;
+        const unavailablePhase = body?.phase;
+        if (
+          response.status === 503 &&
+          unavailableStatus === "unavailable" &&
+          typeof unavailablePhase === "string" &&
+          unavailablePhase.trim().length > 0
+        ) {
+          const message =
+            typeof body?.message === "string" && body.message.trim().length > 0
+              ? body.message
+              : "Service unavailable";
+          throw new StreamsServiceError(
+            message,
+            "unavailable",
+            503,
+            undefined,
+            unavailablePhase.trim(),
+          );
+        }
         // HTTP errors (4xx / 5xx) are not transient — propagate immediately.
         throw new StreamsServiceError(
           `Streams service responded with ${response.status} ${response.statusText}`.trim(),

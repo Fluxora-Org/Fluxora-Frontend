@@ -68,6 +68,7 @@ import {
   toggleStreamSelection,
 } from "../lib/streamSelection";
 import { useLiveAnnouncer } from "../hooks/useLiveAnnouncer";
+import { useBackendHealth } from "../hooks/useBackendHealth";
 
 const DISCLOSURE_DURATION_MS = 200;
 
@@ -801,6 +802,7 @@ export default function Streams() {
   const { streamId } = useParams();
   const { addToast } = useToast();
   const { t } = useI18n();
+  const { isUnavailable: isBackendUnavailable } = useBackendHealth();
 
   // ── All data + filter logic lives in the hook ──────────────────────────────
   const data = useStreamsData();
@@ -981,6 +983,10 @@ export default function Streams() {
 
   const handleBulkActionRequest = useCallback(
     (action: BulkStreamAction) => {
+      if (isBackendUnavailable) {
+        announceAlert(t("backendStatus.actionDisabled"));
+        return;
+      }
       if (!walletAddress) {
         announceAlert("Connect a treasury wallet before managing streams.");
         return;
@@ -1001,10 +1007,14 @@ export default function Streams() {
       setBulkActionIntent({ action, targets, retry: false });
       setBulkTransactionStatus("idle");
     },
-    [announceAlert, selectedBulkStreams, walletAddress],
+    [announceAlert, isBackendUnavailable, selectedBulkStreams, t, walletAddress],
   );
 
   const handleRetryBulkFailures = useCallback(() => {
+    if (isBackendUnavailable) {
+      announceAlert(t("backendStatus.actionDisabled"));
+      return;
+    }
     if (!walletAddress) {
       announceAlert("Connect a treasury wallet before retrying stream actions.");
       return;
@@ -1023,7 +1033,7 @@ export default function Streams() {
       })),
     });
     setBulkTransactionStatus("idle");
-  }, [announceAlert, bulkResults, walletAddress]);
+  }, [announceAlert, bulkResults, isBackendUnavailable, t, walletAddress]);
 
   const handleConfirmBulkAction = useCallback(async () => {
     if (!bulkActionIntent || !walletAddress) return;
@@ -1325,6 +1335,8 @@ export default function Streams() {
                 type="button"
                 className="streams-primary-button"
                 onClick={handleCreateStream}
+                disabled={isBackendUnavailable}
+                title={isBackendUnavailable ? t("backendStatus.actionDisabled") : undefined}
               >
                 {t("streams.hero.createBtn")}
               </button>
@@ -1521,6 +1533,8 @@ export default function Streams() {
             }}
             onBulkAction={handleBulkActionRequest}
             onRetryBulkFailures={handleRetryBulkFailures}
+            bulkActionsDisabled={isBackendUnavailable}
+            bulkActionsDisabledReason={t("backendStatus.actionDisabled")}
           />
         </>
       )}
@@ -1538,6 +1552,7 @@ export default function Streams() {
       <CreateStreamFab
         onCreateStream={handleCreateStream}
         hidden={isCreateModalOpen || isSuccessModalOpen}
+        disabled={isBackendUnavailable}
       />
       <StreamCreatedModal
         isOpen={isSuccessModalOpen}

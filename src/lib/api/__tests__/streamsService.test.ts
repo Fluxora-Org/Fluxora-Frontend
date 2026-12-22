@@ -309,6 +309,42 @@ describe("streamsService live mode", () => {
     });
   });
 
+  it("classifies readiness 503 unavailable body", async () => {
+    fetchMock.mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          status: "unavailable",
+          phase: "starting",
+          timestamp: "2026-01-01T00:00:00Z",
+          message: "Starting up",
+        }),
+        { status: 503, statusText: "Service Unavailable", headers: { "Content-Type": "application/json" } },
+      ),
+    );
+
+    await expect(getStreams()).rejects.toMatchObject({
+      name: "StreamsServiceError",
+      kind: "unavailable",
+      status: 503,
+      phase: "starting",
+    });
+  });
+
+  it("classifies shutting_down readiness 503 as unavailable", async () => {
+    fetchMock.mockResolvedValue(
+      new Response(
+        JSON.stringify({ status: "unavailable", phase: "shutting_down", timestamp: "t", message: "bye" }),
+        { status: 503, statusText: "Service Unavailable" },
+      ),
+    );
+
+    await expect(getTreasuryMetrics()).rejects.toMatchObject({
+      kind: "unavailable",
+      phase: "shutting_down",
+      status: 503,
+    });
+  });
+
   it("propagates network errors as StreamsServiceError", async () => {
     vi.stubEnv("VITE_FETCH_MAX_RETRIES", "0");
     fetchMock.mockRejectedValue(new Error("connection refused"));

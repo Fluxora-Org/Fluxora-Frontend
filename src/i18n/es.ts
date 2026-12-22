@@ -21,6 +21,17 @@ export const es: Partial<TranslationCatalog> = {
   "common.usdcPerDay": "USDC por día",
   "streamDetail.actions.unavailableNoChainId": "Pausar, cancelar y recargar no está disponible porque este registro de flujo no incluye su ID numérico en la cadena.",
 
+  // Backend health / availability
+  "backendStatus.title": "Estado del servicio:",
+  "backendStatus.degraded": "Algunos datos pueden estar desactualizados mientras el backend se recupera.",
+  "backendStatus.starting": "El backend se está iniciando. Las acciones de escritura no están disponibles temporalmente.",
+  "backendStatus.shuttingDown": "El backend se está apagando. Las acciones de escritura no están disponibles temporalmente.",
+  "backendStatus.unavailable": "El backend no está disponible. Las acciones de escritura no están disponibles temporalmente.",
+  "backendStatus.actionDisabled": "No disponible mientras el backend se inicia o no está disponible.",
+  "footer.backendVersion": "Backend {version}",
+  "footer.backendEnv": "Entorno {environment}",
+  "footer.backendCommit": "Commit {commit}",
+
   // CreateStreamModal General
   "createStream.title": "Crear flujo",
   "createStream.description":

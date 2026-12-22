@@ -80,6 +80,8 @@ export interface StreamsListPanelProps {
   selectableFilteredCount: number;
   bulkResults: BulkStreamActionResult[];
   bulkProgress: BulkStreamActionProgress | null;
+  bulkActionsDisabled?: boolean;
+  bulkActionsDisabledReason?: string;
 
   // ── Session persistence ──────────────────────────────────────────────────────
   recentlySaved: boolean;
@@ -146,6 +148,8 @@ export function StreamsListPanel({
   selectableFilteredCount,
   bulkResults,
   bulkProgress,
+  bulkActionsDisabled = false,
+  bulkActionsDisabledReason,
   recentlySaved,
   renderStream,
   emptyState,
@@ -290,7 +294,8 @@ export function StreamsListPanel({
             <button
               type="button"
               className="streams-secondary-button"
-              disabled={selectedActiveCount === 0 || Boolean(bulkProgress)}
+              disabled={selectedActiveCount === 0 || Boolean(bulkProgress) || bulkActionsDisabled}
+              title={bulkActionsDisabled ? bulkActionsDisabledReason : undefined}
               onClick={() => onBulkAction("pause")}
             >
               {t("streams.bulk.pauseActive", { count: selectedActiveCount })}
@@ -298,7 +303,8 @@ export function StreamsListPanel({
             <button
               type="button"
               className="streams-secondary-button"
-              disabled={selectedActionableCount === 0 || Boolean(bulkProgress)}
+              disabled={selectedActionableCount === 0 || Boolean(bulkProgress) || bulkActionsDisabled}
+              title={bulkActionsDisabled ? bulkActionsDisabledReason : undefined}
               onClick={() => onBulkAction("cancel")}
             >
               {t("streams.bulk.cancelSelected", {

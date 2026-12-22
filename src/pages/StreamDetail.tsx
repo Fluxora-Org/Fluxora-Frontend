@@ -21,6 +21,7 @@ import { downloadStreamIcs } from "../lib/icsExport";
 import { Calendar, Pause, Share2, XCircle } from "lucide-react";
 import { ConfirmModal } from "../components/common/ConfirmModal";
 import RequireWalletAction from "../components/RequireWalletAction";
+import { useBackendHealth } from "../hooks/useBackendHealth";
 import { useTransactionSubmission } from "../hooks/useTransactionSubmission";
 import { useOptimisticStreams } from "../hooks/useOptimisticStreams";
 import { useLiveAnnouncer } from "../hooks/useLiveAnnouncer";
@@ -259,6 +260,7 @@ export default function StreamDetail() {
   const { streamId } = useParams<{ streamId: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
   const { address: accountId, connected } = useWallet();
+  const { isUnavailable: isBackendUnavailable } = useBackendHealth();
   const { viewers, isPresenceEnabled, updateCursor, isLoading } =
     usePresenceViewers(streamId, undefined, accountId ?? undefined);
 
@@ -1301,6 +1303,7 @@ export default function StreamDetail() {
               }}
               placeholder={t("streamDetail.topUp.amountPlaceholder")}
               disabled={topUpIsBusy || !hasOnChainStreamId}
+              disabled={topUpIsBusy || isBackendUnavailable}
               hasError={Boolean(topUpAmountError)}
               aria-label={t("streamDetail.topUp.amountAriaLabel")}
             />
@@ -1308,6 +1311,8 @@ export default function StreamDetail() {
           <button
             type="submit"
             disabled={topUpIsBusy || !topUpAmount || !hasOnChainStreamId}
+            disabled={topUpIsBusy || !topUpAmount || isBackendUnavailable}
+            title={isBackendUnavailable ? t("backendStatus.actionDisabled") : undefined}
             style={{
               marginTop: "0.5rem",
               padding: "0.5rem 1rem",
@@ -1316,12 +1321,18 @@ export default function StreamDetail() {
               color: "var(--color-surface-1, #fff)",
               cursor:
                 topUpIsBusy || !hasOnChainStreamId ? "not-allowed" : "pointer",
+              cursor: topUpIsBusy || isBackendUnavailable ? "not-allowed" : "pointer",
               fontWeight: 500,
             }}
           >
             {topUpIsBusy ? t("streamDetail.topUp.submitting") : t("streamDetail.topUp.submit")}
           </button>
         </form>
+        {isBackendUnavailable && (
+          <p style={{ marginTop: "0.5rem", fontSize: "0.8125rem", color: "var(--color-warning, #d97706)" }}>
+            {t("backendStatus.actionDisabled")}
+          </p>
+        )}
         {topUpError && (
           <ValidationMessage
             id="stream-detail-top-up-tx-error"
