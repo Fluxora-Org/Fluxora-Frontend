@@ -1,5 +1,10 @@
 import { test, expect } from "@playwright/test";
 
+test.skip(
+  process.platform !== "win32",
+  "Committed visual-regression snapshots currently exist only for win32.",
+);
+
 // The primary flows to cover
 const FLOWS = [
   { name: "landing", path: "/" },

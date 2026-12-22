@@ -20,6 +20,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { getStreamById } from "../lib/api/streamsService";
+import { subscribeToStreamCacheContext } from "../lib/api/streamCache";
 import type { StreamRecord } from "../data/streamRecords";
 import { formatAssetAmount } from "../lib/formatters";
 import { Skeleton } from "./Skeleton";
@@ -117,6 +118,20 @@ export function countDiffs(a: StreamRecord, b: StreamRecord): number {
 // ── Hook: fetch a single pane ─────────────────────────────────────────────────
 
 export function usePaneStream(streamId: string): PaneResult {
+  const [cacheContextVersion, setCacheContextVersion] = useState(0);
+  useEffect(
+    () =>
+      subscribeToStreamCacheContext(() => {
+        selectionRef.current += 1;
+        setState((current) => ({
+          ...current,
+          stream: undefined,
+          error: null,
+        }));
+        setCacheContextVersion((version) => version + 1);
+      }),
+    [],
+  );
   const [state, setState] = useState<PaneState>({
     streamId,
     stream: undefined,
@@ -164,7 +179,7 @@ export function usePaneStream(streamId: string): PaneResult {
       }
       controller.abort();
     };
-  }, [streamId, retryVersion, selectionRef]);
+  }, [streamId, retryVersion, selectionRef, cacheContextVersion]);
 
   const retry = useCallback(() => {
     setRetryVersion((version) => version + 1);
