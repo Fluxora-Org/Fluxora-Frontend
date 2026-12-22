@@ -1,9 +1,10 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { axe } from "vitest-axe";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
+import { removeBrowserStorage } from "../lib/browserStorage";
 import {
   InstallPWABanner,
   PWA_BANNER_REMIND_LATER_MS,
@@ -70,6 +71,11 @@ beforeEach(() => {
   vi.clearAllMocks();
   localStorage.clear();
   mockDisplayMode(false);
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  removeBrowserStorage(PWA_BANNER_STORAGE_KEY, window.localStorage);
 });
 
 describe("InstallPWABanner visibility", () => {
@@ -367,6 +373,53 @@ describe("InstallPWABanner state announcements", () => {
 
     expect(banner()).not.toBeInTheDocument();
     expect(announcement()).toHaveTextContent(/7 days/i);
+  });
+});
+
+describe("InstallPWABanner unavailable storage", () => {
+  it("still shows the banner when reading storage throws", () => {
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new Error("SecurityError");
+    });
+    render(<InstallPWABanner />);
+
+    showInstallPrompt();
+
+    expect(banner()).toBeInTheDocument();
+  });
+
+  it("dismisses without throwing and remembers the dismissal for the page lifetime when writes throw", async () => {
+    const user = userEvent.setup();
+    const setItemSpy = vi
+      .spyOn(Storage.prototype, "setItem")
+      .mockImplementation(() => {
+        throw new Error("SecurityError");
+      });
+    const { unmount } = render(<InstallPWABanner />);
+    showInstallPrompt();
+
+    await user.click(screen.getByRole("button", { name: "Dismiss permanently" }));
+
+    expect(banner()).not.toBeInTheDocument();
+    expect(setItemSpy).toHaveBeenCalled();
+
+    unmount();
+    setItemSpy.mockRestore();
+
+    render(<InstallPWABanner />);
+    showInstallPrompt();
+
+    expect(banner()).not.toBeInTheDocument();
+  });
+
+  it("treats a corrupt remind-later value as absent and clears it", () => {
+    localStorage.setItem(PWA_BANNER_STORAGE_KEY, "abc");
+    render(<InstallPWABanner />);
+
+    showInstallPrompt();
+
+    expect(banner()).toBeInTheDocument();
+    expect(localStorage.getItem(PWA_BANNER_STORAGE_KEY)).toBeNull();
   });
 });
 
