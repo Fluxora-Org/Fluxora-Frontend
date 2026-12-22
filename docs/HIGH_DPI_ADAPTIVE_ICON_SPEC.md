@@ -49,10 +49,8 @@ Instead of hardcoding fixed pixels, all icon sizes are bound to `rem` units (rel
 ## 4. Accessibility Target Size (WCAG 2.5.5 Compliance)
 All interactive buttons containing only icons must have a hit target of at least `44x44px` (CSS pixels) independent of the visual icon glyph size. This remains true at all browser zoom levels.
 
-We have audited and updated interactive controls in `Sidebar.tsx` and `AppNavbar.tsx`:
+We have audited and updated interactive controls in `AppNavbar.tsx`:
 
-*   **Sidebar Mobile Close Button**: Changed from padding-based sizing (which generated a $36\text{px}$ height) to explicit `min-w-[44px]` and `min-h-[44px]` layout styling with flex center alignment.
-*   **Sidebar Collapse Toggle (when collapsed)**: The button inherits a `min-h-[44px] min-w-[44px]` layout to remain accessible even when compressed.
 *   **AppNavbar Mobile Menu Toggle**: Upgraded from `w-10 h-10` ($40\text{px}$) to `w-11 h-11` ($44\text{px}$) and centered the `icon-md` icon inside.
 *   **Theme Toggle Buttons (Desktop / Mobile)**: Enforce a container layout of `min-w-[44px] min-h-[44px]`.
 
