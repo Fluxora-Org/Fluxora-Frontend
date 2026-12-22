@@ -341,6 +341,25 @@ export function prepareCsvParse(
     };
   }
 
+  const detectedHeaders = splitCsvLine(lines[0]).map((h) => h.trim());
+
+  const seenHeaders = new Set<string>();
+  for (const header of detectedHeaders) {
+    const normalised = header.toLowerCase();
+    if (seenHeaders.has(normalised)) {
+      return {
+        detectedHeaders,
+        dataLines: [],
+        autoMapping: {},
+        effectiveMapping: {},
+        headersMatch: false,
+        parseError: `Column "${header}" appears more than once in the header row.`,
+      };
+    }
+    seenHeaders.add(normalised);
+  }
+
+  const dataLines = lines.slice(1);
   let detectedHeaders: string[];
   try {
     detectedHeaders = splitCsvLine(records[0]);
