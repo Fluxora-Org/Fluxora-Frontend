@@ -110,6 +110,35 @@ describe("ThemeSegmentedControl", () => {
     expect(document.activeElement).toBe(radios[1]);
   });
 
+  it("selects and focuses the first option with Home", async () => {
+    const user = userEvent.setup();
+    renderControl();
+
+    const radios = screen.getAllByRole("radio");
+    // Start on Auto (index 3), the initially selected option
+    radios[3].focus();
+    expect(document.activeElement).toBe(radios[3]);
+
+    await user.keyboard("{Home}");
+    expect(radios[0]).toHaveAttribute("aria-checked", "true");
+    expect(radios[3]).toHaveAttribute("aria-checked", "false");
+    expect(document.activeElement).toBe(radios[0]);
+  });
+
+  it("selects and focuses the last option with End", async () => {
+    const user = userEvent.setup();
+    renderControl();
+
+    const radios = screen.getAllByRole("radio");
+    radios[1].focus();
+    expect(document.activeElement).toBe(radios[1]);
+
+    await user.keyboard("{End}");
+    expect(radios[3]).toHaveAttribute("aria-checked", "true");
+    expect(radios[1]).toHaveAttribute("aria-checked", "false");
+    expect(document.activeElement).toBe(radios[3]);
+  });
+
   it("updates theme preference when clicked", async () => {
     const user = userEvent.setup();
     renderControl();
