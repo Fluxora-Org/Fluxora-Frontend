@@ -200,6 +200,8 @@ export function buildTrailingDays(totalDays: number, endDate: Date): Date[] {
 interface HeatmapCellProps {
   level: number;
   label: string;
+  index?: number;
+  isFocusable?: boolean;
   onMouseEnter: (e: React.MouseEvent<HTMLButtonElement>) => void;
   onMouseLeave: () => void;
   onFocus: (e: React.FocusEvent<HTMLButtonElement>) => void;
@@ -238,6 +240,8 @@ export const __heatmapCellRenderStats = { count: 0 };
 export const HeatmapCell = React.memo(function HeatmapCell({
   level,
   label,
+  index,
+  isFocusable = false,
   onMouseEnter,
   onMouseLeave,
   onFocus,
@@ -245,18 +249,22 @@ export const HeatmapCell = React.memo(function HeatmapCell({
 }: HeatmapCellProps) {
   __heatmapCellRenderStats.count++;
   return (
-    <button
-      type="button"
-      className={`heatmap-cell heatmap-cell--level-${level}`}
-      data-intensity-level={level}
-      aria-label={label}
-      onMouseEnter={onMouseEnter}
-      onMouseLeave={onMouseLeave}
-      onFocus={onFocus}
-      onBlur={onBlur}
-    >
-      <IntensityPips level={level} />
-    </button>
+    <div role="gridcell" className="heatmap-gridcell">
+      <button
+        type="button"
+        className={`heatmap-cell heatmap-cell--level-${level}`}
+        data-intensity-level={level}
+        data-cell-index={index}
+        tabIndex={isFocusable ? 0 : -1}
+        aria-label={label}
+        onMouseEnter={onMouseEnter}
+        onMouseLeave={onMouseLeave}
+        onFocus={onFocus}
+        onBlur={onBlur}
+      >
+        <IntensityPips level={level} />
+      </button>
+    </div>
   );
 });
 
@@ -322,10 +330,13 @@ const Legend: React.FC<LegendProps> = ({ skeleton = false }) => (
 );
 
 export default function ActivityHeatmap({ streams, loading, error, onRetry }: ActivityHeatmapProps) {
+  const [viewMode, setViewMode] = useState<"heatmap" | "table">("heatmap");
+  const [focusedIndex, setFocusedIndex] = useState<number>(0);
   const [hoveredCell, setHoveredCell] = useState<{
     element: HTMLButtonElement;
     label: string;
   } | null>(null);
+  const gridRef = useRef<HTMLDivElement>(null);
 
   // Stable across renders (empty dep arrays) so `HeatmapCell`'s
   // `React.memo` comparison isn't defeated by new function identities on
@@ -340,6 +351,82 @@ export default function ActivityHeatmap({ streams, loading, error, onRetry }: Ac
     setHoveredCell({ element: e.currentTarget, label: e.currentTarget.getAttribute("aria-label") || "" });
   }, []);
   const handleCellBlur = useCallback(() => setHoveredCell(null), []);
+
+  const handleGridKeyDown = useCallback(
+    (e: React.KeyboardEvent<HTMLDivElement>) => {
+      const totalDays = 84;
+      const target = e.target as HTMLElement | null;
+      const rawIndex = target?.getAttribute("data-cell-index");
+      const currentIndex =
+        rawIndex !== null && rawIndex !== undefined && !Number.isNaN(Number(rawIndex))
+          ? Number(rawIndex)
+          : focusedIndex;
+
+      let nextIndex: number;
+      switch (e.key) {
+        case "ArrowDown":
+          nextIndex = currentIndex + 1;
+          break;
+        case "ArrowUp":
+          nextIndex = currentIndex - 1;
+          break;
+        case "ArrowRight":
+          nextIndex = currentIndex + 7;
+          break;
+        case "ArrowLeft":
+          nextIndex = currentIndex - 7;
+          break;
+        case "Home":
+          nextIndex = Math.floor(currentIndex / 7) * 7;
+          break;
+        case "End":
+          nextIndex = Math.floor(currentIndex / 7) * 7 + 6;
+          break;
+        case "PageUp":
+          nextIndex = currentIndex - 28;
+          break;
+        case "PageDown":
+          nextIndex = currentIndex + 28;
+          break;
+        default:
+          return;
+      }
+
+      e.preventDefault();
+      const clamped = Math.max(0, Math.min(totalDays - 1, nextIndex));
+      if (clamped !== focusedIndex) {
+        setFocusedIndex(clamped);
+      }
+      const nextButton = gridRef.current?.querySelector<HTMLButtonElement>(
+        `button[data-cell-index="${clamped}"]`,
+      );
+      nextButton?.focus();
+    },
+    [focusedIndex],
+  );
+
+  if (error) {
+    return (
+      <div className="activity-heatmap-container" data-activity-tone="error">
+        <div className="activity-heatmap-header">
+          <h3 className="activity-heatmap-title">Treasury Activity</h3>
+          <button disabled className="ui-secondary-control text-xs" style={{ opacity: 0.5 }}>
+            View as table
+          </button>
+        </div>
+        <div className="heatmap-error-content" style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: "2rem 0" }}>
+          <p role="alert" className="text-sm text-red-600" style={{ color: "var(--color-danger)", marginBottom: onRetry ? "1rem" : 0 }}>
+            {error}
+          </p>
+          {onRetry && (
+            <button onClick={onRetry} type="button" className="ui-secondary-control text-xs">
+              Retry
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   // Generate date range for the trailing 12 weeks (84 days) ending today
   const today = new Date();
@@ -370,7 +457,7 @@ export default function ActivityHeatmap({ streams, loading, error, onRetry }: Ac
 
   const totalEvents = activeDays.reduce((sum, day) => sum + day.count, 0);
   const endDateStr = formatDate(endDate);
-  const heatmapAriaLabel = `Treasury Activity Heatmap: trailing 12 weeks of stream-creation and withdrawal events ending ${endDateStr}. ${totalEvents} ${totalEvents === 1 ? "event" : "events"} across ${activeDays.length} ${activeDays.length === 1 ? "active day" : "active days"}. Use Tab to focus each day cell, or use the View as table toggle for a sortable list.`;
+  const heatmapAriaLabel = `Treasury Activity Heatmap: trailing 12 weeks of stream-creation and withdrawal events ending ${endDateStr}. ${totalEvents} ${totalEvents === 1 ? "event" : "events"} across ${activeDays.length} ${activeDays.length === 1 ? "active day" : "active days"}. Use arrow keys, Home, End, PageUp, and PageDown to navigate day cells, or use the View as table toggle for a sortable list.`;
 
   return (
     <TreasuryChartShell
@@ -517,6 +604,53 @@ export default function ActivityHeatmap({ streams, loading, error, onRetry }: Ac
               activeCell={hoveredCell ? hoveredCell.element : null}
               content={hoveredCell ? hoveredCell.label : ""}
             />
+              )}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <div
+          className="heatmap-visual-wrapper"
+          role="img"
+          aria-label={heatmapAriaLabel}
+          aria-describedby={DATA_TABLE_ID}
+        >
+          <div className="heatmap-grid-scroll-wrapper">
+            <div className="heatmap-grid-scroll-content">
+              <div
+                ref={gridRef}
+                className="heatmap-grid"
+                role="grid"
+                aria-label="Treasury activity heatmap grid"
+                onKeyDown={handleGridKeyDown}
+              >
+                {Array.from({ length: Math.ceil(dates.length / 7) }).map((_, weekIdx) => (
+                  <div key={weekIdx} role="row" className="heatmap-grid-row">
+                    {dates.slice(weekIdx * 7, weekIdx * 7 + 7).map((date, dayIdx) => {
+                      const cellIndex = weekIdx * 7 + dayIdx;
+                      const formatted = formatDate(date);
+                      const count = counts[formatted] || 0;
+                      const level = getIntensityLevel(count);
+                      const label = getCellLabel(formatted, count);
+
+                      return (
+                        <HeatmapCell
+                          key={formatted}
+                          index={cellIndex}
+                          isFocusable={cellIndex === focusedIndex}
+                          level={level}
+                          label={label}
+                          onMouseEnter={handleCellMouseEnter}
+                          onMouseLeave={handleCellMouseLeave}
+                          onFocus={handleCellFocus}
+                          onBlur={handleCellBlur}
+                        />
+                      );
+                    })}
+                  </div>
+                ))}
+              </div>
+            </div>
           </div>
         ),
       }}
