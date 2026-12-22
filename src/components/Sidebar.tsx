@@ -12,6 +12,7 @@ import {
   Scale,
   ChevronLeft,
   X,
+  KeyRound,
 } from "lucide-react";
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
@@ -177,6 +178,7 @@ export default function Sidebar({
     { to: "/app", label: "Dashboard", icon: LayoutDashboard, end: true },
     { to: "/app/streams", label: "Streams", icon: List },
     { to: "/app/recipient", label: "Recipient", icon: User },
+    { to: "/app/admin/keys", label: "API Keys", icon: KeyRound },
   ];
 
   const utilityItems = [

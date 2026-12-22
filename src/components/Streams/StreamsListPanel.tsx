@@ -59,6 +59,18 @@ export interface StreamsListPanelProps {
   itemsPerPage: number;
   totalItems: number;
 
+  // ── Server paging (live mode) ────────────────────────────────────────────────
+  /** When true the list is paged server-side and a Load-more control is shown. */
+  pagedMode: boolean;
+  /** True when the backend reported another page is available. */
+  hasMore: boolean;
+  /** True while a Load-more page is in flight. */
+  loadingMore: boolean;
+  /** Backend `include_total` count for the count label, when known. */
+  totalCount: number | null;
+  /** Read the next backend page and append it to the list. */
+  onLoadMore: () => void;
+
   // ── Stream data ──────────────────────────────────────────────────────────────
   paginatedStreams: StreamRecord[];
   effectiveExpandedId: string | undefined;
@@ -123,6 +135,11 @@ export function StreamsListPanel({
   currentPage,
   itemsPerPage,
   totalItems,
+  pagedMode,
+  hasMore,
+  loadingMore,
+  totalCount,
+  onLoadMore,
   paginatedStreams,
   effectiveExpandedId: _effectiveExpandedId,
   selectedStreamId: _selectedStreamId,
@@ -358,18 +375,40 @@ export function StreamsListPanel({
         threshold={STREAMS_VIRTUALIZATION_THRESHOLD}
       />
 
-      <Pagination
-        currentPage={currentPage}
-        totalItems={totalItems}
-        itemsPerPage={itemsPerPage}
-        onPageChange={(page) => {
-          onPageChange(page);
-          window.scrollTo({ top: 0, behavior: "smooth" });
-        }}
-        onItemsPerPageChange={(limit: number) => {
-          onItemsPerPageChange(limit);
-        }}
-      />
+      {pagedMode ? (
+        <div className="streams-load-more">
+          <p className="streams-load-more-count">
+            {totalCount !== null
+              ? `Showing ${paginatedStreams.length} of ${totalCount} streams`
+              : `Showing ${paginatedStreams.length} streams`}
+          </p>
+          <button
+            type="button"
+            className="streams-secondary-button"
+            onClick={onLoadMore}
+            disabled={loadingMore || !hasMore}
+          >
+            {loadingMore
+              ? "Loading…"
+              : hasMore
+                ? "Load more"
+                : "No more streams"}
+          </button>
+        </div>
+      ) : (
+        <Pagination
+          currentPage={currentPage}
+          totalItems={totalItems}
+          itemsPerPage={itemsPerPage}
+          onPageChange={(page) => {
+            onPageChange(page);
+            window.scrollTo({ top: 0, behavior: "smooth" });
+          }}
+          onItemsPerPageChange={(limit: number) => {
+            onItemsPerPageChange(limit);
+          }}
+        />
+      )}
     </section>
   );
 }

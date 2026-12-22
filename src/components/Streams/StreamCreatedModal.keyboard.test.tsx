@@ -9,7 +9,6 @@ import {
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import StreamCreatedModal from "./StreamCreatedModal";
-import { clearRecentCreatedStreams } from "../../lib/recentCreatedStreams";
 import {
   connectWorkspace,
   writeConnectedWorkspaces,
@@ -26,7 +25,6 @@ const defaultProps = {
 describe("StreamCreatedModal keyboard and screen-reader accessibility (#1961)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    clearRecentCreatedStreams();
     writeConnectedWorkspaces([]);
   });
 

@@ -213,6 +213,9 @@ describe("PreviewValidateStep — duplicate handling, validation, and actions", 
         id: "r1",
         rowNumber: 1,
         recipient: VALID_ADDR_1,
+        depositAmount: "300",
+        accrualRatePerDay: "10",
+        durationDays: "30",
         status: "duplicate-recipient",
         duplicateRows: [2],
       }),
@@ -220,6 +223,9 @@ describe("PreviewValidateStep — duplicate handling, validation, and actions", 
         id: "r2",
         rowNumber: 2,
         recipient: VALID_ADDR_1,
+        depositAmount: "300",
+        accrualRatePerDay: "10",
+        durationDays: "30",
         status: "duplicate-recipient",
         duplicateRows: [1],
       }),
@@ -508,5 +514,46 @@ describe("PreviewValidateStep — duplicate handling, validation, and actions", 
         (_, element) => element?.textContent === "Reviewing 2 streams",
       ),
     ).toBeInTheDocument();
+  });
+
+  it("shows the cross-field deposit error in the preview table and counts it as needs-fix", () => {
+    // row has valid individual fields but deposit 10 < rate 100 × duration 30 = 3000
+    const rows: CsvRow[] = [
+      createRow({
+        id: "r1",
+        rowNumber: 1,
+        depositAmount: "10",
+        accrualRatePerDay: "100",
+        durationDays: "30",
+        status: "needs-fix",
+        fieldErrors: {
+          deposit_amount:
+            "Deposit must be at least 3,000.00 USDC (rate × duration)",
+        },
+      }),
+      createRow({ id: "r2", rowNumber: 2, status: "valid" }),
+    ];
+
+    render(
+      <PreviewValidateStep
+        rows={rows}
+        onRowsChange={vi.fn()}
+        onReview={vi.fn()}
+        onReplaceFile={vi.fn()}
+      />,
+    );
+
+    // Summary badge should say 1 needs attention
+    expect(screen.getByText("1 needs attention")).toBeInTheDocument();
+
+    // The field error message should appear in the deposit cell
+    expect(
+      screen.getByText(
+        "Deposit must be at least 3,000.00 USDC (rate × duration)",
+      ),
+    ).toBeInTheDocument();
+
+    // The row's status badge should read "Needs fix"
+    expect(screen.getByRole("cell", { name: /Row 1: has errors/i })).toBeInTheDocument();
   });
 });

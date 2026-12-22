@@ -360,4 +360,109 @@ describe("streamFilterParams", () => {
       });
     });
   });
+
+  describe("input normalization and serialization edges", () => {
+    const VALID_RECIPIENT = "GBZXN7PIRZGNMHGA7MUUUF4GWPY5AYPV6LY4UV2GL6VJGIQRXFDNMADI";
+    const VALID_TREASURY = "GDQP2KPQGKIHYJGXNUIYOMHARUARCA7DJT5FO2FFOOKY3B2WSQHG4W37";
+
+    it("strips control characters but keeps tab, newline, and carriage return", () => {
+      expect(parseSearchFilter("a\tb\nc\rd\x7Fe\x01f")).toBe("a\tb\nc\rdef");
+    });
+
+    it("accepts raw query strings without a leading '?'", () => {
+      const result = parseStreamRouteFilters("status=Active&q=payroll&p=3");
+      expect(result.status).toBe("Active");
+      expect(result.search).toBe("payroll");
+      expect(result.page).toBe(3);
+    });
+
+    it("reads Location-like objects with a search string", () => {
+      const result = parseStreamRouteFilters({
+        search: "?status=Paused&limit=20",
+      } as unknown as Location);
+      expect(result.status).toBe("Paused");
+      expect(result.pageSize).toBe(20);
+    });
+
+    it("normalizes plain objects with arrays, nulls, and undefined values", () => {
+      const result = parseStreamRouteFilters({
+        search: 42,
+        status: ["Active", null, undefined, "Paused"],
+        page: null,
+        sort: undefined,
+        recipient: [VALID_RECIPIENT, ""],
+        treasury: null,
+      });
+      expect(result.search).toBe("42");
+      expect(result.status).toBe("Active");
+      expect(result.page).toBe(1);
+      expect(result.sort).toBe("recent");
+      expect(result.recipient).toBe(VALID_RECIPIENT);
+      expect(result.treasury).toBeUndefined();
+    });
+
+    it("falls back to defaults for non-object primitive inputs", () => {
+      expect(parseStreamRouteFilters(123 as unknown as string)).toEqual(
+        DEFAULT_STREAM_ROUTE_FILTERS,
+      );
+      expect(parseStreamRouteFilters(true as unknown as string)).toEqual(
+        DEFAULT_STREAM_ROUTE_FILTERS,
+      );
+    });
+
+    it("parses recipient and treasury aliases and serializes them last", () => {
+      const fromAddressAliases = parseStreamRouteFilters(
+        `?recipientAddress=${VALID_RECIPIENT}&treasuryAddress=${VALID_TREASURY}`,
+      );
+      expect(fromAddressAliases.recipient).toBe(VALID_RECIPIENT);
+      expect(fromAddressAliases.treasury).toBe(VALID_TREASURY);
+
+      const fromShortAliases = parseStreamRouteFilters(
+        `?recipient=${VALID_RECIPIENT}&treasury=${VALID_TREASURY}&itemsPerPage=20`,
+      );
+      expect(fromShortAliases.recipient).toBe(VALID_RECIPIENT);
+      expect(fromShortAliases.treasury).toBe(VALID_TREASURY);
+      expect(fromShortAliases.pageSize).toBe(20);
+
+      const serialized = serializeStreamRouteFilters({
+        status: "Active",
+        search: "payroll",
+        sort: "rate",
+        page: 2,
+        pageSize: 20,
+        recipient: VALID_RECIPIENT,
+        treasury: VALID_TREASURY,
+      });
+      expect(serialized).toBe(
+        `status=Active&q=payroll&sort=rate&page=2&pageSize=20&recipient=${VALID_RECIPIENT}&treasury=${VALID_TREASURY}`,
+      );
+      expect(parseStreamRouteFilters(serialized)).toMatchObject({
+        recipient: VALID_RECIPIENT,
+        treasury: VALID_TREASURY,
+      });
+    });
+
+    it("ignores invalid recipient and treasury values when serializing", () => {
+      expect(
+        serializeStreamRouteFilters({ recipient: "bad", treasury: "" }),
+      ).toBe("");
+    });
+
+    it("handles null, undefined, and empty partial filters", () => {
+      expect(serializeStreamRouteFilters(null)).toBe("");
+      expect(serializeStreamRouteFilters(undefined)).toBe("");
+      expect(
+        serializeStreamRouteFilters({
+          status: "" as StreamStatusFilter,
+          search: "",
+          sort: "" as "recent",
+          page: undefined,
+          pageSize: undefined,
+        }),
+      ).toBe("");
+      expect(
+        serializeStreamRouteFilters({}, { omitDefaults: false }),
+      ).toBe("status=All&sort=recent&page=1&pageSize=10");
+    });
+  });
 });

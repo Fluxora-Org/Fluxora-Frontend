@@ -374,9 +374,12 @@ describe("Soroban transaction layer (tx.ts)", () => {
 
     await expect(
       createStream(mockAddress, mockAddress, "1000", 100, 1000)
-    ).rejects.toThrowError(
-      new TransactionError("simulation", "Transaction simulation failed: Simulation failed: insufficient auth")
-    );
+    ).rejects.toMatchObject({
+      type: "simulation",
+      code: "simulation.failed",
+      message: "Transaction simulation failed.",
+      detail: "Simulation failed: insufficient auth",
+    });
   });
 
   describe("contract error decoding", () => {
@@ -799,7 +802,9 @@ describe("Soroban transaction layer (tx.ts)", () => {
         createStream(mockAddress, mockAddress, "1000", 100, 1000),
       ).rejects.toMatchObject({
         type: "rpc",
-        message: "Soroban RPC simulation failed to execute: rpc string failure",
+        code: "rpc.simulation_failed",
+        message: "Soroban RPC simulation failed to execute.",
+        detail: "rpc string failure",
         details: { retryable: true },
       });
     });
@@ -823,7 +828,9 @@ describe("Soroban transaction layer (tx.ts)", () => {
         createStream(mockAddress, mockAddress, "1000", 100, 1000),
       ).rejects.toMatchObject({
         type: "unknown",
-        message: "Freighter signing failed: undefined",
+        code: "unknown.wallet_signing_failed",
+        message: "Freighter signing failed.",
+        detail: "undefined",
       });
 
       serverInstance.sendTransaction.mockRejectedValue(undefined);
@@ -836,7 +843,9 @@ describe("Soroban transaction layer (tx.ts)", () => {
         createStream(mockAddress, mockAddress, "1000", 100, 1000),
       ).rejects.toMatchObject({
         type: "rpc",
-        message: "Failed to submit signed transaction to RPC: undefined",
+        code: "rpc.submit_failed",
+        message: "Failed to submit signed transaction to RPC.",
+        detail: "undefined",
       });
     });
   });
