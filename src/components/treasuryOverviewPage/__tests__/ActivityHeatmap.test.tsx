@@ -745,15 +745,19 @@ describe("ActivityHeatmap", () => {
       });
     });
 
-    it("successful render resets aria-hidden/tabindex on cells (skeleton-only attributes)", () => {
-      render(<ActivityHeatmap streams={mockStreams} />);
+    it("successful render resets aria-hidden and exposes roving tabindex on cells", () => {
+      const { container } = render(<ActivityHeatmap streams={mockStreams} />);
       const grid = document.querySelector(".heatmap-grid");
-      // No aria-hidden on the populated grid — each cell is independently a real
-      // button focusable for keyboard users.
+      // No aria-hidden on the populated grid.
       expect(grid?.hasAttribute("aria-hidden")).toBe(false);
-      const firstCell = screen.getByLabelText("2026-07-24: 1 stream event");
-      expect(firstCell.hasAttribute("tabindex")).toBe(false);
-      expect(firstCell.hasAttribute("disabled")).toBe(false);
+      const cells = Array.from(container.querySelectorAll(".heatmap-grid .heatmap-cell"));
+      const tabbable = cells.filter((c) => c.getAttribute("tabindex") === "0");
+      const nonTabbable = cells.filter((c) => c.getAttribute("tabindex") === "-1");
+      expect(tabbable.length).toBe(1);
+      expect(nonTabbable.length).toBe(83);
+      cells.forEach((cell) => {
+        expect(cell.hasAttribute("disabled")).toBe(false);
+      });
     });
 
     it("table mode does NOT render the role=img wrapper or the sr-only mirror", () => {
@@ -839,16 +843,17 @@ describe("ActivityHeatmap", () => {
       expect(new Set(labels).size).toBe(labels.length);
     });
 
-    it("keyboard tab order and per-cell tooltip content are unaffected by memoization", () => {
+    it("roving tabIndex and per-cell tooltip content are unaffected by memoization", () => {
       render(<ActivityHeatmap streams={mockStreams} />);
       const cells = screen.getAllByRole("button", { name: /./ }).filter((el) =>
         el.className.includes("heatmap-cell"),
       );
-      // Every cell is a real, individually focusable button (no tabindex
-      // override, not disabled) — same contract as before extracting
-      // HeatmapCell.
+      // Exactly one cell is tabbable at a time (roving tabIndex), none disabled.
+      const tabbable = cells.filter((c) => c.getAttribute("tabindex") === "0");
+      const nonTabbable = cells.filter((c) => c.getAttribute("tabindex") === "-1");
+      expect(tabbable.length).toBe(1);
+      expect(nonTabbable.length).toBe(83);
       cells.forEach((cell) => {
-        expect(cell.hasAttribute("tabindex")).toBe(false);
         expect(cell.hasAttribute("disabled")).toBe(false);
       });
 
@@ -1079,6 +1084,148 @@ describe("ActivityHeatmap", () => {
 
         unmount();
       }
+    });
+  });
+
+  describe("WAI-ARIA grid semantics and roving tabIndex keyboard navigation", () => {
+    beforeEach(() => {
+      __heatmapCellRenderStats.count = 0;
+    });
+
+    it("exposes role='grid', 12 role='row' groups, and 84 role='gridcell' elements", () => {
+      render(<ActivityHeatmap streams={mockStreams} />);
+      const grid = screen.getByRole("grid", { name: /Treasury activity heatmap grid/i });
+      expect(grid).toBeInTheDocument();
+
+      const rows = within(grid).getAllByRole("row");
+      expect(rows.length).toBe(12);
+
+      const gridcells = within(grid).getAllByRole("gridcell");
+      expect(gridcells.length).toBe(84);
+    });
+
+    it("is a single tab stop (only one cell has tabIndex=0) and aria-label no longer instructs to use Tab", () => {
+      const { container } = render(<ActivityHeatmap streams={mockStreams} />);
+      const cells = Array.from(container.querySelectorAll(".heatmap-grid .heatmap-cell"));
+      expect(cells.length).toBe(84);
+      expect(cells[0]).toHaveAttribute("tabindex", "0");
+      for (let i = 1; i < cells.length; i++) {
+        expect(cells[i]).toHaveAttribute("tabindex", "-1");
+      }
+
+      const wrapper = screen.getByRole("img");
+      const label = wrapper.getAttribute("aria-label") ?? "";
+      expect(label).not.toMatch(/Use Tab/i);
+      expect(label).toMatch(/arrow keys/i);
+    });
+
+    it("navigates with ArrowDown, ArrowUp, ArrowRight, ArrowLeft, Home, End, PageDown, PageUp and clamps at boundaries", () => {
+      const { container } = render(<ActivityHeatmap streams={mockStreams} />);
+      const grid = screen.getByRole("grid");
+      const cells = Array.from(
+        container.querySelectorAll<HTMLButtonElement>(".heatmap-grid .heatmap-cell"),
+      );
+
+      // Start at index 0
+      cells[0].focus();
+      expect(document.activeElement).toBe(cells[0]);
+
+      // Boundary: ArrowUp at 0 stays at 0
+      fireEvent.keyDown(cells[0], { key: "ArrowUp" });
+      expect(document.activeElement).toBe(cells[0]);
+      expect(cells[0]).toHaveAttribute("tabindex", "0");
+
+      // Boundary: ArrowLeft at 0 stays at 0
+      fireEvent.keyDown(cells[0], { key: "ArrowLeft" });
+      expect(document.activeElement).toBe(cells[0]);
+
+      // ArrowDown: 0 -> 1
+      fireEvent.keyDown(cells[0], { key: "ArrowDown" });
+      expect(document.activeElement).toBe(cells[1]);
+      expect(cells[0]).toHaveAttribute("tabindex", "-1");
+      expect(cells[1]).toHaveAttribute("tabindex", "0");
+
+      // ArrowRight: 1 -> 8 (+7 days)
+      fireEvent.keyDown(cells[1], { key: "ArrowRight" });
+      expect(document.activeElement).toBe(cells[8]);
+      expect(cells[8]).toHaveAttribute("tabindex", "0");
+
+      // ArrowUp: 8 -> 7 (-1 day)
+      fireEvent.keyDown(cells[8], { key: "ArrowUp" });
+      expect(document.activeElement).toBe(cells[7]);
+
+      // End: 7 -> 13 (end of week 1)
+      fireEvent.keyDown(cells[7], { key: "End" });
+      expect(document.activeElement).toBe(cells[13]);
+
+      // Home: 13 -> 7 (start of week 1)
+      fireEvent.keyDown(cells[13], { key: "Home" });
+      expect(document.activeElement).toBe(cells[7]);
+
+      // PageDown: 7 -> 35 (+28 days)
+      fireEvent.keyDown(cells[7], { key: "PageDown" });
+      expect(document.activeElement).toBe(cells[35]);
+
+      // PageUp: 35 -> 7 (-28 days)
+      fireEvent.keyDown(cells[35], { key: "PageUp" });
+      expect(document.activeElement).toBe(cells[7]);
+
+      // ArrowLeft: 7 -> 0 (-7 days)
+      fireEvent.keyDown(cells[7], { key: "ArrowLeft" });
+      expect(document.activeElement).toBe(cells[0]);
+
+      // Boundary: PageUp at 0 clamps to 0
+      fireEvent.keyDown(cells[0], { key: "PageUp" });
+      expect(document.activeElement).toBe(cells[0]);
+
+      // Jump to end: 3x PageDown from 0 -> 28 -> 56 -> 83 (clamped)
+      fireEvent.keyDown(cells[0], { key: "PageDown" });
+      expect(document.activeElement).toBe(cells[28]);
+      fireEvent.keyDown(cells[28], { key: "PageDown" });
+      expect(document.activeElement).toBe(cells[56]);
+      fireEvent.keyDown(cells[56], { key: "PageDown" });
+      expect(document.activeElement).toBe(cells[83]);
+
+      // Boundary: ArrowDown and ArrowRight at 83 stay at 83
+      fireEvent.keyDown(cells[83], { key: "ArrowDown" });
+      expect(document.activeElement).toBe(cells[83]);
+      fireEvent.keyDown(cells[83], { key: "ArrowRight" });
+      expect(document.activeElement).toBe(cells[83]);
+
+      // Tooltip-on-focus works on the newly focused cell
+      expect(screen.getByRole("tooltip")).toHaveTextContent("2026-07-25: no activity");
+
+      // Only one cell is tabbable at any time
+      const tabbableAfter = within(grid)
+        .getAllByRole("button")
+        .filter((b) => b.getAttribute("tabindex") === "0");
+      expect(tabbableAfter.length).toBe(1);
+    });
+
+    it("re-renders at most 2 cells per keyboard navigation move (memoisation stays bounded)", () => {
+      const { container } = render(<ActivityHeatmap streams={mockStreams} />);
+      expect(__heatmapCellRenderStats.count).toBe(84);
+
+      const cells = Array.from(
+        container.querySelectorAll<HTMLButtonElement>(".heatmap-grid .heatmap-cell"),
+      );
+      cells[0].focus();
+
+      // Move 0 -> 1: only cell 0 and cell 1 should re-render (+2)
+      fireEvent.keyDown(cells[0], { key: "ArrowDown" });
+      expect(__heatmapCellRenderStats.count).toBe(86);
+
+      // Move 1 -> 8: only cell 1 and cell 8 should re-render (+2)
+      fireEvent.keyDown(cells[1], { key: "ArrowRight" });
+      expect(__heatmapCellRenderStats.count).toBe(88);
+
+      // Move 8 -> 13: only cell 8 and cell 13 should re-render (+2)
+      fireEvent.keyDown(cells[8], { key: "End" });
+      expect(__heatmapCellRenderStats.count).toBe(90);
+
+      // Clamped move at boundary (no index change) triggers 0 re-renders
+      fireEvent.keyDown(cells[13], { key: "End" });
+      expect(__heatmapCellRenderStats.count).toBe(90);
     });
   });
 });

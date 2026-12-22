@@ -59,6 +59,29 @@ describe('parseCsvChunked', () => {
     expect(normalizeRows(chunked!.rows)).toEqual(normalizeRows(direct.rows));
   });
 
+  it.each(['\n', '\r\n'])('matches sync rows and counts logical records in progress with %j input', async (newline) => {
+    const csv = [HEADER.trimEnd(), '"not ""an""', '', 'address",100,10,30', `${VALID_ADDR},200,20,60`].join(newline);
+    const onProgress = vi.fn();
+    const chunked = await parseCsvChunked(csv, undefined, () => false, onProgress);
+    const direct = parseAndValidateCsv(csv);
+
+    expect(chunked?.parseError).toBeUndefined();
+    expect(chunked?.rows).toMatchObject([
+      { rowNumber: 1, recipient: 'not "an"\n\naddress' },
+      { rowNumber: 2, recipient: VALID_ADDR },
+    ]);
+    expect(normalizeRows(chunked!.rows)).toEqual(normalizeRows(direct.rows));
+    expect(onProgress).toHaveBeenLastCalledWith({ processedRows: 2, totalRows: 2, percent: 100 });
+  });
+
+  it('matches the sync error location for an unclosed quote after a multiline record', async () => {
+    const csv = makeCsv(['"not\nan address",100,10,30', `${VALID_ADDR},"200\n20,60`]);
+    const chunked = await parseCsvChunked(csv, undefined, () => false);
+
+    expect(chunked?.parseError).toBe('Row 2: column 2: unclosed quote');
+    expect(chunked).toEqual(parseAndValidateCsv(csv));
+  });
+
   it('preserves error rows and their order identically to the synchronous parser', async () => {
     const csv = makeCsv([
       `${INVALID_ADDR},100,10,30`, // invalid recipient
@@ -142,7 +165,7 @@ describe('createCsvParseWorkerHandler (worker boundary)', () => {
   it('posts a result message for a parse request', async () => {
     const posts: CsvWorkerResponse[] = [];
     const handler = createCsvParseWorkerHandler((r) => posts.push(r));
-    const csv = makeCsv([`${VALID_ADDR},100,10,30`]);
+    const csv = makeCsv([`${VALID_ADDR},300,10,30`]);
 
     await handler(makeParseEvent('req-1', csv));
 
@@ -213,6 +236,29 @@ describe('createCsvParseWorkerHandler (worker boundary)', () => {
   });
 });
 
+describe('cross-field deposit check in worker path', () => {
+  it('flags an underfunded row (deposit < rate × duration) as needs-fix via the worker', async () => {
+    // deposit 10, rate 100, duration 30 → required 3000 → underfunded
+    const csv = makeCsv([`${VALID_ADDR},10,100,30`]);
+    const result = await parseCsvChunked(csv, undefined, () => false);
+    expect(result).not.toBeNull();
+    expect(result!.rows).toHaveLength(1);
+    expect(result!.rows[0].status).toBe('needs-fix');
+    expect(result!.rows[0].fieldErrors.deposit_amount).toMatch(/3,000\.00 USDC/);
+  });
+
+  it('worker and sync parser agree on underfunded row status', async () => {
+    const csv = makeCsv([
+      `${VALID_ADDR},10,100,30`,   // underfunded
+      `${VALID_ADDR_2},3000,100,30`, // exact match, valid
+    ]);
+    const chunked = await parseCsvChunked(csv, undefined, () => false);
+    const direct = parseAndValidateCsv(csv);
+    expect(chunked).not.toBeNull();
+    expect(normalizeRows(chunked!.rows)).toEqual(normalizeRows(direct.rows));
+  });
+});
+
 describe('error-row determinism across parses', () => {
   it('produces the same error rows/order for the same input on repeated parses', async () => {
     const csv = makeCsv([
@@ -267,5 +313,18 @@ describe('error-row determinism across parses', () => {
     expect(resultPost?.type).toBe('result');
     if (!resultPost || resultPost.type !== 'result') return;
     expect(normalizeRows(resultPost.result.rows)).toEqual(normalizeRows(direct.rows));
+  });
+
+  it('matches the direct parser when rejecting duplicate headers', async () => {
+    const csv = `recipient,Amount,amount,duration_days\n${VALID_ADDR},100,200,30\n`;
+
+    const chunked = await parseCsvChunked(csv, undefined, () => false);
+    const direct = parseAndValidateCsv(csv);
+
+    expect(chunked).not.toBeNull();
+    expect(chunked!.parseError).toBe(direct.parseError);
+    expect(chunked!.parseError).toBe('Column "amount" appears more than once in the header row.');
+    expect(chunked!.headersMatch).toBe(false);
+    expect(chunked!.rows).toHaveLength(0);
   });
 });

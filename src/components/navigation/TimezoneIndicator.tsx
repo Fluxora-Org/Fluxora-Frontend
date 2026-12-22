@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useTickingNow } from "../../hooks/useTickingNow";
+import { useI18n } from "../../i18n";
 import {
   formatNavbarTime,
   formatLocalISOWithOffset,
@@ -33,6 +34,7 @@ export function TimezoneIndicator() {
   const [manualTime, setManualTime] = useState<Date | null>(null);
   const [isTooltipOpen, setIsTooltipOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const { t } = useI18n();
   const tickingNow = useTickingNow({ precision: "minute" });
   const { timezone, isFallback } = resolveTimezone();
   const displayTime = manualTime ?? new Date(tickingNow);
@@ -41,8 +43,8 @@ export function TimezoneIndicator() {
     timezone,
   });
   const desktopText = isFallback
-    ? `UTC: ${compactTime}`
-    : `Local: ${formatNavbarTime(displayTime, { timezone })}`;
+    ? `${t("timezone.utc")}: ${compactTime}`
+    : `${t("timezone.local")}: ${formatNavbarTime(displayTime, { timezone })}`;
 
   useEffect(() => {
     setManualTime(null);
@@ -108,17 +110,17 @@ export function TimezoneIndicator() {
         }`}
       >
         <div className="font-semibold text-[var(--tooltip-title-color,var(--text-vivid))] border-b border-[var(--navbar-border)] pb-1.5 flex items-center justify-between">
-          <span>Time Details</span>
+          <span>{t("timezone.details")}</span>
           {isFallback && (
             <span className="text-[10px] text-amber-400 font-sans px-1.5 py-0.5 rounded bg-amber-400/10 border border-amber-400/20">
-              Fallback
+              {t("timezone.fallback")}
             </span>
           )}
         </div>
         <div className="flex flex-col gap-1.5">
           <div className="flex flex-col">
             <span className="text-[10px] text-[var(--text-muted)] uppercase tracking-wider font-sans font-medium">
-              ISO Timestamp
+              {t("timezone.iso_timestamp")}
             </span>
             <span className="text-[var(--text-vivid)] select-all break-all">
               {formatLocalISOWithOffset(displayTime, timezone)}
@@ -126,13 +128,13 @@ export function TimezoneIndicator() {
           </div>
           <div className="flex flex-col">
             <span className="text-[10px] text-[var(--text-muted)] uppercase tracking-wider font-sans font-medium">
-              Resolved Timezone
+              {t("timezone.resolved_timezone")}
             </span>
             <span className="text-[var(--text-vivid)]">{timezone}</span>
           </div>
           <div className="flex flex-col">
             <span className="text-[10px] text-[var(--text-muted)] uppercase tracking-wider font-sans font-medium">
-              UTC Offset
+              {t("timezone.utc_offset")}
             </span>
             <span className="text-[var(--text-vivid)]">
               {getFormattedUTCOffset(displayTime, timezone)}
@@ -140,7 +142,7 @@ export function TimezoneIndicator() {
           </div>
           {isFallback && (
             <div className="mt-1 pt-1.5 border-t border-[var(--navbar-border)] text-[10px] text-amber-400 font-sans italic">
-              Timezone detection unavailable. Using UTC fallback.
+              {t("timezone.detection_unavailable")}
             </div>
           )}
         </div>
