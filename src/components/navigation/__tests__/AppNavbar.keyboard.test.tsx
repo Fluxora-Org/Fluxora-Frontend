@@ -11,12 +11,17 @@
  *   G. Easy-read font button exists exactly once per view; aria-pressed reflects state
  *   H. Connecting skeleton is announced as status role and suppresses action buttons
  *   I. CTA link "Connect Wallet" renders text (not hamburger icons) in anon view
+ *   L. NotificationCenter closes when keyboard focus leaves the panel (issue #2286)
  */
 
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import AppNavbar from "../AppNavbar";
 import { ThemeProvider } from "../../../theme/ThemeProvider";
+import {
+  recordNotification,
+  resetNotificationHistoryForTests,
+} from "../../../lib/notificationHistory";
 
 // ─── Shared mocks ─────────────────────────────────────────────────────────────
 
@@ -75,6 +80,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   walletOverrides = {};
   mockPathname = "/";
+  resetNotificationHistoryForTests();
 });
 
 afterEach(() => {
@@ -570,5 +576,56 @@ describe("K: Route change closes an open mobile menu", () => {
     expect(
       screen.getByRole("button", { name: /open navigation menu/i }),
     ).toHaveAttribute("aria-expanded", "false");
+  });
+});
+
+// ─── L: NotificationCenter closes when keyboard focus leaves (issue #2286) ────
+// The disclosure panel must close when a keyboard user Tabs past the last
+// focusable element inside it, and focus must never fall to <body> after
+// "Clear history" or "Mark as read" removes the focused button.
+
+describe("L: NotificationCenter keyboard focus management (issue #2286)", () => {
+  const connectedState = {
+    connected: true,
+    address: "GABCDEF1234567890ABCDEF1234567890ABCDEF1234567890ABCDEF12",
+    network: "TESTNET",
+  };
+
+  it("closes the panel when focus moves outside the notification-center root", () => {
+    walletOverrides = connectedState;
+    mockPathname = "/app";
+    act(() => {
+      recordNotification({ message: "Nav event", variant: "success" });
+    });
+    renderNavbar();
+
+    const trigger = screen.getByRole("button", { name: /notifications/i });
+    fireEvent.click(trigger);
+    expect(screen.getByRole("region", { name: /notification history/i })).toBeInTheDocument();
+
+    // Simulate Tab-out: focus moves to something outside the root.
+    // AppNavbar renders other elements; use the logo link as the relatedTarget.
+    const logoLink = screen.getByRole("link", { name: /fluxora home/i });
+    fireEvent.blur(trigger, { relatedTarget: logoLink });
+
+    expect(screen.queryByRole("region", { name: /notification history/i })).toBeNull();
+  });
+
+  it("keeps the panel open when focus moves between elements inside the panel", () => {
+    walletOverrides = connectedState;
+    mockPathname = "/app";
+    act(() => {
+      recordNotification({ message: "Nav event", variant: "success" });
+    });
+    renderNavbar();
+
+    const trigger = screen.getByRole("button", { name: /notifications/i });
+    fireEvent.click(trigger);
+
+    const markAllBtn = screen.getByRole("button", { name: /mark all as read/i });
+    // Focus moves from markAllBtn to trigger — both inside the root.
+    fireEvent.blur(markAllBtn, { relatedTarget: trigger });
+
+    expect(screen.getByRole("region", { name: /notification history/i })).toBeInTheDocument();
   });
 });

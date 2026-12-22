@@ -161,7 +161,7 @@ describe("TreasuryFlowSankey", () => {
     const svg = screen.getByRole("img");
     expect(svg.getAttribute("aria-label")).toContain("1 recipient,");
     expect(
-      screen.getByRole("button", { name: /Flow to GABC: 500 USDC across 1 stream$/ }),
+      screen.getByRole("listitem", { name: /Flow to GABC: 500 USDC across 1 stream$/ }),
     ).toBeInTheDocument();
   });
 
@@ -196,8 +196,8 @@ describe("TreasuryFlowSankey", () => {
     ];
     render(<TreasuryFlowSankey streams={streams} />);
 
-    const groupA = screen.getByRole("button", { name: /Flow to GDEF/ });
-    const groupB = screen.getByRole("button", { name: /Flow to GABC/ });
+    const groupA = screen.getByRole("listitem", { name: /Flow to GDEF/ });
+    const groupB = screen.getByRole("listitem", { name: /Flow to GABC/ });
 
     fireEvent.mouseEnter(groupA);
     expect(groupA.getAttribute("class")).toContain("is-active");
@@ -217,7 +217,7 @@ describe("TreasuryFlowSankey", () => {
       makeStream({ id: "2", recipient: "GDEF", accruedAmount: 1500 }),
     ];
     render(<TreasuryFlowSankey streams={streams} />);
-    const group = screen.getByRole("button", { name: /Flow to GABC/ });
+    const group = screen.getByRole("listitem", { name: /Flow to GABC/ });
 
     fireEvent.focus(group);
     expect(group.getAttribute("class")).toContain("is-active");
@@ -232,8 +232,8 @@ describe("TreasuryFlowSankey", () => {
       makeStream({ id: "2", recipient: "GDEF", accruedAmount: 1500 }),
     ];
     render(<TreasuryFlowSankey streams={streams} />);
-    const group = screen.getByRole("button", { name: /Flow to GABC/ });
-    const source = screen.getByRole("button", { name: /Treasury \(source\)/ });
+    const group = screen.getByRole("listitem", { name: /Flow to GABC/ });
+    const source = screen.getByRole("listitem", { name: /Treasury \(source\)/ });
 
     fireEvent.mouseEnter(group);
     expect(group.getAttribute("class")).toContain("is-active");
@@ -250,10 +250,10 @@ describe("TreasuryFlowSankey", () => {
     ];
     render(<TreasuryFlowSankey streams={streams} />);
     expect(
-      screen.getByRole("button", { name: /Treasury \(source\): 2,100 USDC total across 2 recipients/ }),
+      screen.getByRole("listitem", { name: /Treasury \(source\): 2,100 USDC total across 2 recipients/ }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: /Flow to GABC: 600 USDC across 2 streams/ }),
+      screen.getByRole("listitem", { name: /Flow to GABC: 600 USDC across 2 streams/ }),
     ).toBeInTheDocument();
   });
 
@@ -353,5 +353,108 @@ describe("TreasuryFlowSankey", () => {
     // The Others row is still present in the always-available table data.
     fireEvent.click(screen.getByRole("button", { name: "View as table" }));
     expect(screen.getByRole("cell", { name: "Others" })).toBeInTheDocument();
+  });
+
+  it("exposes only a single tab stop across source and flows and uses list semantics", () => {
+    const streams = [
+      makeStream({ id: "1", recipient: "GABC", accruedAmount: 500 }),
+      makeStream({ id: "2", recipient: "GDEF", accruedAmount: 1500 }),
+      makeStream({ id: "3", recipient: "GHJK", accruedAmount: 300 }),
+    ];
+    render(<TreasuryFlowSankey streams={streams} />);
+
+    const svg = screen.getByRole("img");
+    expect(within(svg).queryAllByRole("button")).toHaveLength(0);
+
+    const list = within(svg).getByRole("list");
+    const items = within(list).getAllByRole("listitem");
+    expect(items).toHaveLength(4); // source + 3 flows
+
+    const tabbable = items.filter((el) => el.getAttribute("tabindex") === "0");
+    const nonTabbable = items.filter((el) => el.getAttribute("tabindex") === "-1");
+    expect(tabbable).toHaveLength(1);
+    expect(tabbable[0]).toBe(items[0]);
+    expect(nonTabbable).toHaveLength(3);
+  });
+
+  it("navigates between source and flows with ArrowDown, ArrowUp, Home, and End", () => {
+    const streams = [
+      makeStream({ id: "1", recipient: "GABC", accruedAmount: 500 }),
+      makeStream({ id: "2", recipient: "GDEF", accruedAmount: 1500 }),
+      makeStream({ id: "3", recipient: "GHJK", accruedAmount: 300 }),
+    ];
+    render(<TreasuryFlowSankey streams={streams} />);
+
+    const source = screen.getByRole("listitem", { name: /Treasury \(source\)/ });
+    const flow1 = screen.getByRole("listitem", { name: /Flow to GDEF/ });
+    const flow2 = screen.getByRole("listitem", { name: /Flow to GABC/ });
+    const flow3 = screen.getByRole("listitem", { name: /Flow to GHJK/ });
+    const liveRegion = screen.getByRole("status", { hidden: true });
+
+    source.focus();
+    expect(document.activeElement).toBe(source);
+
+    fireEvent.keyDown(source, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(flow1);
+    expect(flow1.getAttribute("tabindex")).toBe("0");
+    expect(source.getAttribute("tabindex")).toBe("-1");
+    expect(liveRegion).toHaveTextContent("Treasury → GDEF: 1,500 USDC across 1 stream");
+
+    fireEvent.keyDown(flow1, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(flow2);
+    expect(liveRegion).toHaveTextContent("Treasury → GABC: 500 USDC across 1 stream");
+
+    fireEvent.keyDown(flow2, { key: "End" });
+    expect(document.activeElement).toBe(flow3);
+    expect(liveRegion).toHaveTextContent("Treasury → GHJK: 300 USDC across 1 stream");
+
+    fireEvent.keyDown(flow3, { key: "ArrowUp" });
+    expect(document.activeElement).toBe(flow2);
+
+    fireEvent.keyDown(flow2, { key: "Home" });
+    expect(document.activeElement).toBe(source);
+    expect(source.getAttribute("tabindex")).toBe("0");
+    expect(liveRegion).toHaveTextContent("");
+  });
+
+  it("pins and unpins a flow with Enter and Space so highlight survives blur, and clears on Escape", () => {
+    const streams = [
+      makeStream({ id: "1", recipient: "GABC", accruedAmount: 500 }),
+      makeStream({ id: "2", recipient: "GDEF", accruedAmount: 1500 }),
+    ];
+    render(<TreasuryFlowSankey streams={streams} />);
+
+    const flow1 = screen.getByRole("listitem", { name: /Flow to GDEF/ });
+    const flow2 = screen.getByRole("listitem", { name: /Flow to GABC/ });
+    const liveRegion = screen.getByRole("status", { hidden: true });
+
+    // Pin with Enter
+    fireEvent.focus(flow1);
+    fireEvent.keyDown(flow1, { key: "Enter" });
+    fireEvent.blur(flow1);
+
+    expect(flow1.getAttribute("class")).toContain("is-active");
+    expect(flow2.getAttribute("class")).toContain("is-dimmed");
+    expect(liveRegion).toHaveTextContent("Treasury → GDEF: 1,500 USDC across 1 stream");
+
+    // Unpin with Space
+    fireEvent.focus(flow1);
+    fireEvent.keyDown(flow1, { key: " " });
+    fireEvent.blur(flow1);
+
+    expect(flow1.getAttribute("class")).not.toContain("is-active");
+    expect(flow2.getAttribute("class")).not.toContain("is-dimmed");
+    expect(liveRegion).toHaveTextContent("");
+
+    // Pin with Space, then clear with Escape
+    fireEvent.focus(flow2);
+    fireEvent.keyDown(flow2, { key: " " });
+    fireEvent.blur(flow2);
+    expect(flow2.getAttribute("class")).toContain("is-active");
+
+    fireEvent.keyDown(flow2, { key: "Escape" });
+    expect(flow2.getAttribute("class")).not.toContain("is-active");
+    expect(flow1.getAttribute("class")).not.toContain("is-dimmed");
+    expect(liveRegion).toHaveTextContent("");
   });
 });

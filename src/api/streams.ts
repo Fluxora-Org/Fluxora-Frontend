@@ -1,4 +1,5 @@
 import type { StreamRecord } from "../data/streamRecords";
+import { getActiveWriteFencePin, WRITE_FENCE_HEADER } from "../lib/api/streamsService";
 
 export interface StreamFilters {
   statusFilter: string;
@@ -33,7 +34,11 @@ export async function fetchStreams(
   if (cursor) {
     params.set("cursor", cursor);
   }
-  const response = await fetch(`/api/streams?${params.toString()}`, { signal });
+  const writeFence = getActiveWriteFencePin();
+  const response = await fetch(`/api/streams?${params.toString()}`, {
+    signal,
+    headers: writeFence ? { [WRITE_FENCE_HEADER]: writeFence } : undefined,
+  });
   if (!response.ok) {
     throw new Error("Failed to load streams");
   }
