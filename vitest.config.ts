@@ -30,6 +30,8 @@ export default defineConfig({
       "src/components/__tests__/CreateStreamModal.edgeCases.test.tsx",
       "src/components/__tests__/CreateStreamModal.failure.test.tsx",
       "src/components/__tests__/CreateStreamModal.review.test.tsx",
+      // CommandPaletteModal tests moved to src/components/command-palette/__tests__/
+      "src/components/__tests__/CommandPaletteModal.test.tsx",
       "src/components/__tests__/ErrorBoundary.telemetry.test.tsx",
       "src/components/__tests__/GetStartedCTA.test.tsx",
       "src/components/__tests__/RequireWalletAction.test.tsx",

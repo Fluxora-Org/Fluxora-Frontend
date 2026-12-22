@@ -425,6 +425,211 @@ export default function Recipient() {
     isPending ||
     !selectedWithdrawStream;
 
+  const handleToggleSecurityGate = () => {
+    if (isSecurityGateEnabled) {
+      setVerifyActionType("disable_gate");
+      setVerifyState(
+        isBiometricEnrolled && isBiometricSupported
+          ? "prompt-active"
+          : "unsupported-device-fallback",
+      );
+      setVerifyPinValue("");
+      setVerifyError(null);
+      setIsVerifyModalOpen(true);
+    } else {
+      setIsEnrollmentModalOpen(true);
+      setEnrollmentStep(isBiometricSupported ? "check-support" : "set-pin");
+      setPinValue("");
+      setConfirmPinValue("");
+      setEnrollmentError(null);
+    }
+  };
+
+  const handleUpdatePIN = () => {
+    setIsEnrollmentModalOpen(true);
+    setEnrollmentStep("set-pin");
+    setPinValue("");
+    setConfirmPinValue("");
+    setEnrollmentError(null);
+  };
+
+  const triggerBiometricEnrollment = async () => {
+    setEnrollmentError(null);
+    try {
+      if (
+        typeof window !== "undefined" &&
+        window.PublicKeyCredential &&
+        navigator.credentials?.create
+      ) {
+        const challenge = new Uint8Array(32);
+        window.crypto.getRandomValues(challenge);
+        const options = {
+          publicKey: {
+            challenge,
+            rp: { name: "Fluxora" },
+            user: {
+              id: new Uint8Array([1, 2, 3, 4]),
+              name: "recipient@fluxora.xyz",
+              displayName: "Recipient",
+            },
+            pubKeyCredParams: [{ type: "public-key", alg: -7 }],
+            authenticatorSelection: {
+              authenticatorAttachment: "platform",
+              userVerification: "required",
+            },
+            timeout: 60000,
+          },
+        } as CredentialCreationOptions;
+        await navigator.credentials.create(options);
+      } else {
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+      }
+      setIsBiometricEnrolled(true);
+      setEnrollmentStep("set-pin");
+    } catch (err: unknown) {
+      const message =
+        err instanceof Error ? err.message : "Failed to register biometrics.";
+      setEnrollmentError(message);
+    }
+  };
+
+  const triggerBiometricVerification = async () => {
+    setVerifyState("prompt-active");
+    setVerifyError(null);
+    try {
+      if (
+        typeof window !== "undefined" &&
+        window.PublicKeyCredential &&
+        navigator.credentials?.get
+      ) {
+        const challenge = new Uint8Array(32);
+        window.crypto.getRandomValues(challenge);
+        const options = {
+          publicKey: {
+            challenge,
+            timeout: 60000,
+            userVerification: "required" as const,
+          },
+        } as CredentialRequestOptions;
+        await navigator.credentials.get(options);
+      } else {
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+      }
+      handleVerificationSuccess();
+    } catch (err: unknown) {
+      const error = err as { name?: string; message?: string };
+      if (error.name === "NotAllowedError" || error.name === "AbortError") {
+        setVerifyState("prompt-cancelled");
+      } else {
+        setVerifyState("prompt-failed");
+        setVerifyError(error.message || "Biometric verification failed.");
+      }
+    }
+  };
+
+  const handleVerificationSuccess = () => {
+    setVerifyState("prompt-succeeded");
+    setTimeout(() => {
+      setIsVerifyModalOpen(false);
+      if (verifyActionType === "withdraw") {
+        executeOnChainWithdraw();
+      } else {
+        setIsSecurityGateEnabled(false);
+        addToast("Local security gate disabled.", "success");
+      }
+    }, 1000);
+  };
+
+  useEffect(() => {
+    if (isVerifyModalOpen && verifyState === "prompt-active") {
+      triggerBiometricVerification();
+    }
+  }, [isVerifyModalOpen, verifyState]);
+
+  const handleEnrollPinKeyPress = (key: string) => {
+    setEnrollmentError(null);
+    const activePin = enrollmentStep === "set-pin" ? pinValue : confirmPinValue;
+    const setActivePin =
+      enrollmentStep === "set-pin" ? setPinValue : setConfirmPinValue;
+
+    if (key === "backspace") {
+      setActivePin(activePin.slice(0, -1));
+      return;
+    }
+
+    if (key === "clear") {
+      setActivePin("");
+      return;
+    }
+
+    if (activePin.length < 4) {
+      const nextPin = activePin + key;
+      setActivePin(nextPin);
+
+      if (nextPin.length === 4) {
+        if (enrollmentStep === "set-pin") {
+          setTimeout(() => {
+            setEnrollmentStep("confirm-pin");
+          }, 300);
+        } else {
+          if (nextPin === pinValue) {
+            setBackupPin(pinValue);
+            setIsSecurityGateEnabled(true);
+            setTimeout(() => {
+              setEnrollmentStep("success");
+            }, 300);
+          } else {
+            setEnrollmentError("PINs do not match. Please try again.");
+            setConfirmPinValue("");
+          }
+        }
+      }
+    }
+  };
+
+  const handleVerifyPinKeyPress = (key: string) => {
+    setVerifyError(null);
+    if (key === "backspace") {
+      setVerifyPinValue(verifyPinValue.slice(0, -1));
+      return;
+    }
+
+    if (key === "clear") {
+      setVerifyPinValue("");
+      return;
+    }
+
+    if (verifyPinValue.length < 4) {
+      const nextPin = verifyPinValue + key;
+      setVerifyPinValue(nextPin);
+
+      if (nextPin.length === 4) {
+        if (nextPin === backupPin) {
+          handleVerificationSuccess();
+        } else {
+          setVerifyError("Incorrect PIN. Please try again.");
+          setVerifyPinValue("");
+        }
+      }
+    }
+  };
+
+  // ── Command-palette integration ───────────────────────────────────────────
+  // When the palette fires `fluxora:open-withdraw`, scroll to and focus the
+  // withdraw button so the user can confirm and sign without extra clicks.
+  useEffect(() => {
+    function handlePaletteWithdraw() {
+      withdrawButtonRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+      withdrawButtonRef.current?.focus();
+    }
+    window.addEventListener("fluxora:open-withdraw", handlePaletteWithdraw);
+    return () => {
+      window.removeEventListener("fluxora:open-withdraw", handlePaletteWithdraw);
+    };
+  }, []);
+
+  const withdrawButtonRef = useRef<HTMLButtonElement>(null);
+
   const handleWithdraw = async () => {
     if (disabled) return;
     setErrorMsg(null);
@@ -700,6 +905,10 @@ export default function Recipient() {
             type="button"
             className={`streams-primary-button security-gate-toggle-btn ${isSecurityGateEnabled ? "danger" : ""}`}
             onClick={handleToggleSecurityGate}
+            ref={withdrawButtonRef}
+            disabled={disabled}
+            className={`streams-primary-button ${disabled ? "opacity-50 cursor-not-allowed" : ""}`}
+            onClick={handleWithdraw}
           >
             {isSecurityGateEnabled
               ? t("recipient.security.disable")
