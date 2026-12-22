@@ -18,6 +18,7 @@ import {
   resolveLocale,
   setFormattingLocale,
   getFormattingLocale,
+  createDateTimeFormat,
   formatUsdc,
   formatUsdcPerMonth,
   formatNumber,
@@ -374,6 +375,9 @@ describe("formatLocalDate", () => {
 
 
 describe("app-selected formatting locale", () => {
+// ─── Active Formatting Locale ────────────────────────────────────────────────
+
+describe("active formatting locale", () => {
   afterEach(() => {
     setFormattingLocale(null);
     Object.defineProperty(navigator, "language", {
@@ -426,6 +430,81 @@ describe("app-selected formatting locale", () => {
     expect(result).toContain("USDC");
   });
 });
+      writable: true,
+    });
+  });
+
+  it("stores and clears the active locale", () => {
+    setFormattingLocale("es");
+    expect(getFormattingLocale()).toBe("es");
+    setFormattingLocale(null);
+    expect(getFormattingLocale()).toBeNull();
+  });
+
+  it("formats numbers with Spanish grouping and decimal separators", () => {
+    setFormattingLocale("es");
+    expect(formatNumber(22600)).toBe("22.600");
+    expect(formatNumber(1234.5, 2)).toBe("1.234,5");
+    expect(formatUsdc(22600)).toBe("22.600,00 USDC");
+    expect(formatAssetAmount(1234.567, "XLM", "", 2)).toBe("1.234,57 XLM");
+  });
+
+  it("formats dates using the selected Spanish locale", () => {
+    setFormattingLocale("es");
+    const formatted = createDateTimeFormat({ month: "long" }).format(
+      new Date("2025-06-15T12:00:00Z"),
+    );
+    expect(formatted).toBe("junio");
+  });
+
+  it("keeps every digit exact for token amounts under es", () => {
+    setFormattingLocale("es");
+    expect(formatTokenAmount("9007199254740993", 0, "USDC")).toBe(
+      "9.007.199.254.740.993 USDC",
+    );
+    expect(formatTokenAmount(123456789n, 7, "XLM")).toBe("12,3456789 XLM");
+    expect(formatTokenAmount(-500_000n, 7, "XLM")).toBe("-0,0500000 XLM");
+  });
+
+  it("preserves the navigator region when the language matches", () => {
+    Object.defineProperty(navigator, "language", {
+      value: "es-MX",
+      configurable: true,
+      writable: true,
+    });
+    setFormattingLocale("es");
+    expect(resolveLocale()).toBe("es-MX");
+  });
+
+  it("maps zx to en-US", () => {
+    setFormattingLocale("zx");
+    expect(resolveLocale()).toBe("en-US");
+  });
+
+  it("falls back to navigator.language when locale is cleared", () => {
+    Object.defineProperty(navigator, "language", {
+      value: "de-DE",
+      configurable: true,
+      writable: true,
+    });
+    setFormattingLocale("es");
+    expect(resolveLocale()).toBe("es-ES");
+    setFormattingLocale(null);
+    expect(resolveLocale()).toBe("de-DE");
+    expect(formatNumber(1234.5, 2)).toBe("1.234,5");
+  });
+
+  it("falls back to navigator.language when the set locale is unsupported", () => {
+    Object.defineProperty(navigator, "language", {
+      value: "fr-FR",
+      configurable: true,
+      writable: true,
+    });
+    setFormattingLocale("not-a-valid-locale!");
+    expect(resolveLocale()).toBe("fr-FR");
+  });
+});
+
 // ─── Locale Resilience ────────────────────────────────────────────────────────
 // Regression tests for issue #388: ensure the formatters don't throw or produce
 // NaN/garbled output when Intl APIs are given unusual / malformed locale values.

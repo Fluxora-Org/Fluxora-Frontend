@@ -228,6 +228,7 @@ export function I18nProvider({ children, defaultLocale = "en" }: I18nProviderPro
   // Keep `<html lang>` in sync and persist the choice. Running this in an
   // effect avoids touching `document` during SSR / test initialisation.
   useEffect(() => {
+    setFormattingLocale(locale);
     if (typeof document !== "undefined") {
       document.documentElement.lang = locale;
     }
