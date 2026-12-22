@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  addLogSink,
   logger,
   resetLogSink,
   setLogSink,
@@ -89,5 +90,31 @@ describe("logger", () => {
     expect(entries[0].metric).toEqual({ name: "INP", value: 80 });
     expect(entries[0].context).toEqual({ route: "/app" });
     resetProdSink();
+  it("forwards entries to additional sinks and isolates failing sinks", () => {
+    const primary: LogEntry[] = [];
+    setLogSink((entry) => primary.push(entry));
+
+    const extra = vi.fn();
+    const broken = vi.fn(() => {
+      throw new Error("sink down");
+    });
+    const removeExtra = addLogSink(extra);
+    addLogSink(broken);
+
+    logger.error("composed message", { component: "test" });
+
+    expect(primary).toHaveLength(1);
+    expect(extra).toHaveBeenCalledWith(
+      expect.objectContaining({
+        level: "error",
+        message: "composed message",
+      }),
+    );
+    expect(broken).toHaveBeenCalledTimes(1);
+
+    removeExtra();
+    logger.error("after removal");
+    expect(extra).toHaveBeenCalledTimes(1);
+    expect(primary).toHaveLength(2);
   });
 });
