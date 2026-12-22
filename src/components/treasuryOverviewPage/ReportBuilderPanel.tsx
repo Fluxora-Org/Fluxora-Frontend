@@ -1,6 +1,8 @@
 import { useState, useMemo, useEffect, useCallback, useRef } from "react";
-import { Stream } from "./Stream";
+import { Stream, StreamStatus } from "./Stream";
 import { useToast } from "../toast/ToastProvider";
+import { useI18n, type TranslationKey } from "../../i18n";
+import { formatNumber } from "../../lib/formatters";
 import {
   filterStreamsByDateRange,
   groupStreams,
@@ -8,6 +10,18 @@ import {
   printReportAsPDF,
   validateReportDateRange,
 } from "../../utils/reportExporter";
+import {
+  MAX_REPORT_PRESETS,
+  RELATIVE_DATE_RANGE_OPTIONS,
+  applyReportPreset,
+  deleteReportPreset,
+  loadReportPresets,
+  renameReportPreset,
+  resolvePresetDateRange,
+  saveReportPreset,
+  type RelativeDateRange,
+  type ReportPreset,
+} from "../../lib/reportPresets";
 
 export interface ReportBuilderPanelProps {
   streams: Stream[];
@@ -19,29 +33,56 @@ export type Grouping = "None" | "Recipient" | "Status";
 export type ExportFormat = "CSV" | "PDF";
 
 const FIELD_ORDER: Field[] = ["name", "recipient", "rate", "accruedAmount", "status"];
+const STATUS_OPTIONS: StreamStatus[] = ["Active", "Paused", "Completed"];
 
-const allFields: { key: Field; label: string }[] = [
-  { key: "name", label: "Name" },
-  { key: "recipient", label: "Recipient" },
-  { key: "rate", label: "Rate" },
-  { key: "accruedAmount", label: "Accrued Amount" },
-  { key: "status", label: "Status" },
+const allFields: { key: Field; labelKey: TranslationKey }[] = [
+  { key: "name", labelKey: "treasury.reportBuilder.field.name" },
+  { key: "recipient", labelKey: "treasury.reportBuilder.field.recipient" },
+  { key: "rate", labelKey: "treasury.reportBuilder.field.rate" },
+  { key: "accruedAmount", labelKey: "treasury.reportBuilder.field.accruedAmount" },
+  { key: "status", labelKey: "treasury.reportBuilder.field.status" },
 ];
 
+const RELATIVE_DATE_RANGE_KEYS: Record<RelativeDateRange, TranslationKey> = {
+  last7d: "treasury.reportBuilder.dateRange.last7d",
+  last30d: "treasury.reportBuilder.dateRange.last30d",
+  last90d: "treasury.reportBuilder.dateRange.last90d",
+  ytd: "treasury.reportBuilder.dateRange.ytd",
+};
+
+const STATUS_LABEL_KEYS: Record<StreamStatus, TranslationKey> = {
+  Active: "treasury.reportBuilder.status.Active",
+  Paused: "treasury.reportBuilder.status.Paused",
+  Completed: "treasury.reportBuilder.status.Completed",
+};
+
 export default function ReportBuilderPanel({ streams, onClose }: ReportBuilderPanelProps) {
+  const { t } = useI18n();
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
+  const [relativeDateRange, setRelativeDateRange] = useState<RelativeDateRange | "">("");
   const [selectedFields, setSelectedFields] = useState<Set<Field>>(
     new Set(["name", "recipient", "rate", "status"])
   );
+  const [statusFilters, setStatusFilters] = useState<Set<StreamStatus>>(new Set());
   const [grouping, setGrouping] = useState<Grouping>("None");
   const [exportFormat, setExportFormat] = useState<ExportFormat>("CSV");
   const [isExporting, setIsExporting] = useState(false);
   const [isPreviewLoading, setIsPreviewLoading] = useState(false);
   const [dateError, setDateError] = useState("");
   const [exportError, setExportError] = useState(false);
+
+  // Saved presets state
+  const [presets, setPresets] = useState<ReportPreset[]>(() => loadReportPresets());
+  const [activePresetId, setActivePresetId] = useState<string>("");
+  const [presetMode, setPresetMode] = useState<"idle" | "saving" | "renaming">("idle");
+  const [presetNameInput, setPresetNameInput] = useState("");
+  const [presetError, setPresetError] = useState("");
+  const [presetAnnouncement, setPresetAnnouncement] = useState("");
+
   const { addToast } = useToast();
   const panelRef = useRef<HTMLDivElement>(null);
+  const presetInputRef = useRef<HTMLInputElement>(null);
   const mountedRef = useRef(true);
 
   // Track mounted state for safe async state updates
@@ -52,6 +93,13 @@ export default function ReportBuilderPanel({ streams, onClose }: ReportBuilderPa
     };
   }, []);
 
+  // Focus preset name input when entering save or rename mode
+  useEffect(() => {
+    if (presetMode !== "idle") {
+      presetInputRef.current?.focus();
+    }
+  }, [presetMode]);
+
   const handleFieldToggle = useCallback((field: Field) => {
     setSelectedFields((prev) => {
       const next = new Set(prev);
@@ -59,6 +107,34 @@ export default function ReportBuilderPanel({ streams, onClose }: ReportBuilderPa
       else next.add(field);
       return next;
     });
+  }, []);
+
+  const handleStatusToggle = useCallback((status: StreamStatus) => {
+    setStatusFilters((prev) => {
+      const next = new Set(prev);
+      if (next.has(status)) next.delete(status);
+      else next.add(status);
+      return next;
+    });
+  }, []);
+
+  const handleRelativeDateRangeChange = useCallback((value: RelativeDateRange | "") => {
+    setRelativeDateRange(value);
+    if (value) {
+      const resolved = resolvePresetDateRange({ type: "relative", range: value });
+      setStartDate(resolved.startDate);
+      setEndDate(resolved.endDate);
+    }
+  }, []);
+
+  const handleStartDateChange = useCallback((value: string) => {
+    setRelativeDateRange("");
+    setStartDate(value);
+  }, []);
+
+  const handleEndDateChange = useCallback((value: string) => {
+    setRelativeDateRange("");
+    setEndDate(value);
   }, []);
 
   // Validate date range
@@ -76,18 +152,26 @@ export default function ReportBuilderPanel({ streams, onClose }: ReportBuilderPa
       }
     });
     return () => cancelAnimationFrame(rafId);
-  }, [startDate, endDate, selectedFields, grouping]);
+  }, [startDate, endDate, selectedFields, statusFilters, grouping]);
 
-  // Keyboard handler: Escape to close
+  // Keyboard handler: Escape cancels inline preset form first, otherwise closes panel
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !isExporting) {
-        onClose();
+      if (e.key === "Escape") {
+        if (presetMode !== "idle") {
+          setPresetMode("idle");
+          setPresetNameInput("");
+          setPresetError("");
+          return;
+        }
+        if (!isExporting) {
+          onClose();
+        }
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [onClose, isExporting]);
+  }, [onClose, isExporting, presetMode]);
 
   // Focus trap: focus the panel when mounted
   useEffect(() => {
@@ -96,11 +180,12 @@ export default function ReportBuilderPanel({ streams, onClose }: ReportBuilderPa
 
   const canExport = selectedFields.size > 0 && !dateError;
 
-  // Streams matching the selected date range; this is what actually gets exported.
-  const reportStreams = useMemo(
-    () => filterStreamsByDateRange(streams, startDate, endDate),
-    [streams, startDate, endDate]
-  );
+  // Streams matching the selected date range and status filters; this is what actually gets exported.
+  const reportStreams = useMemo(() => {
+    const dateFiltered = filterStreamsByDateRange(streams, startDate, endDate);
+    if (statusFilters.size === 0) return dateFiltered;
+    return dateFiltered.filter((s) => statusFilters.has(s.status));
+  }, [streams, startDate, endDate, statusFilters]);
 
   // Preview mirrors export: date-filtered streams in grouping order (no placeholder slice).
   const previewGroups = useMemo(
@@ -113,6 +198,140 @@ export default function ReportBuilderPanel({ streams, onClose }: ReportBuilderPa
     [selectedFields]
   );
 
+  const activePreset = useMemo(
+    () => presets.find((p) => p.id === activePresetId) ?? null,
+    [presets, activePresetId]
+  );
+
+  const handleSelectPreset = useCallback(
+    (presetId: string) => {
+      setActivePresetId(presetId);
+      setPresetError("");
+      setPresetMode("idle");
+      if (!presetId) return;
+
+      const target = presets.find((p) => p.id === presetId);
+      if (!target) return;
+
+      const result = applyReportPreset(target);
+      if (result.error || !result.config) {
+        const msg = result.error ?? t("treasury.reportBuilder.presetApplyError");
+        setPresetError(msg);
+        setPresetAnnouncement(msg);
+        return;
+      }
+
+      setStartDate(result.config.startDate);
+      setEndDate(result.config.endDate);
+      setRelativeDateRange(result.config.relativeRange);
+      setGrouping(result.config.grouping);
+      setSelectedFields(new Set(result.config.fields));
+      setStatusFilters(new Set(result.config.statusFilters));
+      setExportFormat(result.config.exportFormat);
+      setPresetAnnouncement(t("treasury.reportBuilder.presetAppliedAnnouncement", { name: target.name }));
+    },
+    [presets, t]
+  );
+
+  const handleStartSavePreset = useCallback(() => {
+    setPresetError("");
+    setPresetNameInput("");
+    setPresetMode("saving");
+  }, []);
+
+  const handleStartRenamePreset = useCallback(() => {
+    if (!activePreset) return;
+    setPresetError("");
+    setPresetNameInput(activePreset.name);
+    setPresetMode("renaming");
+  }, [activePreset]);
+
+  const handleCancelPresetForm = useCallback(() => {
+    setPresetMode("idle");
+    setPresetNameInput("");
+    setPresetError("");
+  }, []);
+
+  const handleConfirmPresetForm = useCallback(
+    (e: React.FormEvent) => {
+      e.preventDefault();
+      setPresetError("");
+
+      if (presetMode === "saving") {
+        if (!canExport) {
+          const msg = t("treasury.reportBuilder.presetFixErrors");
+          setPresetError(msg);
+          setPresetAnnouncement(msg);
+          return;
+        }
+        const dateRange = relativeDateRange
+          ? { type: "relative" as const, range: relativeDateRange }
+          : { type: "custom" as const, startDate, endDate };
+
+        const result = saveReportPreset(presetNameInput, {
+          dateRange,
+          grouping,
+          fields: orderedSelectedFields,
+          statusFilters: STATUS_OPTIONS.filter((s) => statusFilters.has(s)),
+          exportFormat,
+        });
+
+        if (result.error || !result.preset) {
+          const msg = result.error ?? t("treasury.reportBuilder.presetSaveError");
+          setPresetError(msg);
+          setPresetAnnouncement(msg);
+          return;
+        }
+
+        setPresets(result.presets);
+        setActivePresetId(result.preset.id);
+        setPresetMode("idle");
+        setPresetNameInput("");
+        setPresetAnnouncement(t("treasury.reportBuilder.presetSavedAnnouncement", { name: result.preset.name }));
+      } else if (presetMode === "renaming" && activePreset) {
+        const result = renameReportPreset(activePreset.id, presetNameInput);
+        if (result.error || !result.preset) {
+          const msg = result.error ?? t("treasury.reportBuilder.presetRenameError");
+          setPresetError(msg);
+          setPresetAnnouncement(msg);
+          return;
+        }
+
+        setPresets(result.presets);
+        setPresetMode("idle");
+        setPresetNameInput("");
+        setPresetAnnouncement(t("treasury.reportBuilder.presetRenamedAnnouncement", { name: result.preset.name }));
+      }
+    },
+    [
+      presetMode,
+      canExport,
+      relativeDateRange,
+      startDate,
+      endDate,
+      grouping,
+      orderedSelectedFields,
+      statusFilters,
+      exportFormat,
+      presetNameInput,
+      activePreset,
+      t,
+    ]
+  );
+
+  const handleDeletePreset = useCallback(() => {
+    if (!activePreset) return;
+    const deletedName = activePreset.name;
+    const result = deleteReportPreset(activePreset.id);
+    if (result.deleted) {
+      setPresets(result.presets);
+      setActivePresetId("");
+      setPresetMode("idle");
+      setPresetError("");
+      setPresetAnnouncement(t("treasury.reportBuilder.presetDeletedAnnouncement", { name: deletedName }));
+    }
+  }, [activePreset, t]);
+
   const handleExport = useCallback(() => {
     if (!canExport) return;
     setIsExporting(true);
@@ -123,17 +342,17 @@ export default function ReportBuilderPanel({ streams, onClose }: ReportBuilderPa
       } else {
         printReportAsPDF(reportStreams, orderedSelectedFields, grouping);
       }
-      addToast(`Successfully exported report as ${exportFormat}`, "success");
+      addToast(t("treasury.reportBuilder.exportSuccessToast", { format: exportFormat }), "success");
       onClose();
     } catch {
       setExportError(true);
-      addToast("Failed to export report. Please try again.", "error");
+      addToast(t("treasury.reportBuilder.exportErrorToast"), "error");
     } finally {
       if (mountedRef.current) {
         setIsExporting(false);
       }
     }
-  }, [canExport, exportFormat, reportStreams, orderedSelectedFields, grouping, addToast, onClose]);
+  }, [canExport, exportFormat, reportStreams, orderedSelectedFields, grouping, addToast, onClose, t]);
 
   const hasPreviewRows = previewGroups.some(([, groupList]) => groupList.length > 0);
 
@@ -142,7 +361,7 @@ export default function ReportBuilderPanel({ streams, onClose }: ReportBuilderPa
       ref={panelRef}
       role="dialog"
       aria-modal="true"
-      aria-label="Export Treasury Report"
+      aria-label={t("treasury.reportBuilder.title")}
       tabIndex={-1}
       className="p-6 rounded-lg mb-8 focus:outline-none"
       style={{
@@ -153,28 +372,204 @@ export default function ReportBuilderPanel({ streams, onClose }: ReportBuilderPa
     >
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 mb-6">
         <h2 className="text-2xl font-bold text-[var(--color-text-primary)]">
-          Export Treasury Report
+          {t("treasury.reportBuilder.title")}
         </h2>
         <button
           onClick={onClose}
           className="text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] self-end sm:self-auto"
-          aria-label="Close report builder"
+          aria-label={t("treasury.reportBuilder.closeAria")}
         >
           ✕
         </button>
       </div>
 
+      <section
+        aria-label={t("treasury.reportBuilder.presetsSectionAria")}
+        className="mb-6 p-4 rounded-md"
+        style={{
+          backgroundColor: "var(--color-surface-raised)",
+          border: "1px solid var(--color-border-default)",
+        }}
+      >
+        <div className="flex flex-col sm:flex-row sm:items-end gap-3">
+          <div className="flex-1 min-w-0">
+            <label
+              className="block text-sm font-medium text-[var(--color-text-primary)] mb-1"
+              htmlFor="report-preset-select"
+            >
+              {t("treasury.reportBuilder.savedPresetsLabel", {
+                count: presets.length,
+                max: MAX_REPORT_PRESETS,
+              })}
+            </label>
+            <select
+              id="report-preset-select"
+              value={activePresetId}
+              onChange={(e) => handleSelectPreset(e.target.value)}
+              className="w-full px-3 py-2 border rounded-md focus:outline-none focus:ring-2 focus:ring-[var(--color-accent-primary)]"
+              style={{
+                borderColor: "var(--color-border-default)",
+                backgroundColor: "var(--color-bg-primary)",
+                color: "var(--color-text-primary)",
+              }}
+            >
+              <option value="">
+                {presets.length === 0
+                  ? t("treasury.reportBuilder.noSavedPresets")
+                  : t("treasury.reportBuilder.selectPreset")}
+              </option>
+              {presets.map((preset) => (
+                <option key={preset.id} value={preset.id}>
+                  {preset.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleStartSavePreset}
+              disabled={!canExport || presets.length >= MAX_REPORT_PRESETS}
+              className="px-3 py-2 text-sm font-medium rounded-md border disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-[var(--color-accent-primary)]"
+              style={{
+                borderColor: "var(--color-border-default)",
+                backgroundColor: "var(--color-bg-primary)",
+                color: "var(--color-text-primary)",
+              }}
+            >
+              {t("treasury.reportBuilder.savePresetBtn")}
+            </button>
+            {activePreset && (
+              <>
+                <button
+                  type="button"
+                  onClick={handleStartRenamePreset}
+                  className="px-3 py-2 text-sm font-medium rounded-md border focus:outline-none focus:ring-2 focus:ring-[var(--color-accent-primary)]"
+                  style={{
+                    borderColor: "var(--color-border-default)",
+                    backgroundColor: "var(--color-bg-primary)",
+                    color: "var(--color-text-primary)",
+                  }}
+                >
+                  {t("treasury.reportBuilder.renameBtn")}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDeletePreset}
+                  className="px-3 py-2 text-sm font-medium rounded-md border focus:outline-none focus:ring-2 focus:ring-[var(--color-accent-primary)]"
+                  style={{
+                    borderColor: "var(--color-error-border)",
+                    backgroundColor: "var(--color-bg-primary)",
+                    color: "var(--color-error-text)",
+                  }}
+                >
+                  {t("treasury.reportBuilder.deleteBtn")}
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+
+        {presetMode !== "idle" && (
+          <form onSubmit={handleConfirmPresetForm} className="mt-3 flex flex-col sm:flex-row items-stretch sm:items-end gap-2">
+            <div className="flex-1">
+              <label
+                htmlFor="preset-name-input"
+                className="block text-xs font-medium text-[var(--color-text-secondary)] mb-1"
+              >
+                {presetMode === "saving"
+                  ? t("treasury.reportBuilder.newPresetNameLabel")
+                  : t("treasury.reportBuilder.renamePresetLabel")}
+              </label>
+              <input
+                ref={presetInputRef}
+                id="preset-name-input"
+                type="text"
+                value={presetNameInput}
+                onChange={(e) => setPresetNameInput(e.target.value)}
+                placeholder={t("treasury.reportBuilder.presetNamePlaceholder")}
+                aria-invalid={!!presetError}
+                aria-describedby={presetError ? "preset-error" : undefined}
+                className="w-full px-3 py-2 text-sm border rounded-md focus:outline-none focus:ring-2 focus:ring-[var(--color-accent-primary)]"
+                style={{
+                  borderColor: presetError ? "var(--color-error-border)" : "var(--color-border-default)",
+                  backgroundColor: "var(--color-bg-primary)",
+                  color: "var(--color-text-primary)",
+                }}
+              />
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="submit"
+                className="px-3 py-2 text-sm font-medium text-white rounded-md focus:outline-none focus:ring-2 focus:ring-[var(--color-accent-primary)]"
+                style={{ backgroundColor: "var(--color-accent-primary)" }}
+              >
+                {presetMode === "saving"
+                  ? t("treasury.reportBuilder.confirmSaveBtn")
+                  : t("treasury.reportBuilder.confirmRenameBtn")}
+              </button>
+              <button
+                type="button"
+                onClick={handleCancelPresetForm}
+                className="px-3 py-2 text-sm font-medium rounded-md border focus:outline-none focus:ring-2 focus:ring-[var(--color-accent-primary)]"
+                style={{
+                  borderColor: "var(--color-border-default)",
+                  backgroundColor: "var(--color-bg-primary)",
+                  color: "var(--color-text-secondary)",
+                }}
+              >
+                {t("treasury.reportBuilder.cancelBtn")}
+              </button>
+            </div>
+          </form>
+        )}
+
+        {presetError && (
+          <p id="preset-error" role="alert" className="mt-2 text-sm" style={{ color: "var(--color-error-text)" }}>
+            {presetError}
+          </p>
+        )}
+
+        <div role="status" aria-live="polite" className="sr-only">
+          {presetAnnouncement}
+        </div>
+      </section>
+
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 mb-8">
         <div className="space-y-4">
           <div>
+            <label className="block text-sm font-medium text-[var(--color-text-primary)] mb-1" htmlFor="relativeDateRange">
+              {t("treasury.reportBuilder.dateRangePresetLabel")}
+            </label>
+            <select
+              id="relativeDateRange"
+              value={relativeDateRange}
+              onChange={(e) => handleRelativeDateRangeChange(e.target.value as RelativeDateRange | "")}
+              className="w-full px-3 py-2 border rounded-md focus:outline-none focus:ring-2 focus:ring-[var(--color-accent-primary)]"
+              style={{
+                borderColor: "var(--color-border-default)",
+                backgroundColor: "var(--color-bg-primary)",
+                color: "var(--color-text-primary)",
+              }}
+            >
+              <option value="">{t("treasury.reportBuilder.dateRangeCustom")}</option>
+              {RELATIVE_DATE_RANGE_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {t(RELATIVE_DATE_RANGE_KEYS[opt.value])}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
             <label className="block text-sm font-medium text-[var(--color-text-primary)] mb-1" htmlFor="startDate">
-              Start Date
+              {t("treasury.reportBuilder.startDateLabel")}
             </label>
             <input
               type="date"
               id="startDate"
               value={startDate}
-              onChange={(e) => setStartDate(e.target.value)}
+              onChange={(e) => handleStartDateChange(e.target.value)}
               aria-invalid={!!dateError}
               aria-describedby={dateError ? "date-error" : undefined}
               className="w-full px-3 py-2 border rounded-md focus:outline-none focus:ring-2 focus:ring-[var(--color-accent-primary)]"
@@ -183,13 +578,13 @@ export default function ReportBuilderPanel({ streams, onClose }: ReportBuilderPa
           </div>
           <div>
             <label className="block text-sm font-medium text-[var(--color-text-primary)] mb-1" htmlFor="endDate">
-              End Date
+              {t("treasury.reportBuilder.endDateLabel")}
             </label>
             <input
               type="date"
               id="endDate"
               value={endDate}
-              onChange={(e) => setEndDate(e.target.value)}
+              onChange={(e) => handleEndDateChange(e.target.value)}
               aria-invalid={!!dateError}
               aria-describedby={dateError ? "date-error" : undefined}
               className="w-full px-3 py-2 border rounded-md focus:outline-none focus:ring-2 focus:ring-[var(--color-accent-primary)]"
@@ -204,7 +599,9 @@ export default function ReportBuilderPanel({ streams, onClose }: ReportBuilderPa
         </div>
 
         <fieldset className="border p-4 rounded-md" style={{ borderColor: "var(--color-border-default)" }}>
-          <legend className="text-sm font-medium text-[var(--color-text-primary)] px-2">Fields</legend>
+          <legend className="text-sm font-medium text-[var(--color-text-primary)] px-2">
+            {t("treasury.reportBuilder.fieldsLegend")}
+          </legend>
           <div className="space-y-2 mt-2">
             {allFields.map((f) => (
               <label key={f.key} className="flex items-center gap-2 text-sm text-[var(--color-text-secondary)] cursor-pointer">
@@ -214,7 +611,7 @@ export default function ReportBuilderPanel({ streams, onClose }: ReportBuilderPa
                   onChange={() => handleFieldToggle(f.key)}
                   className="rounded border-gray-300 text-[var(--color-accent-primary)] focus:ring-[var(--color-accent-primary)]"
                 />
-                {f.label}
+                {t(f.labelKey)}
               </label>
             ))}
           </div>
@@ -223,7 +620,7 @@ export default function ReportBuilderPanel({ streams, onClose }: ReportBuilderPa
         <div className="space-y-4">
           <div>
             <label className="block text-sm font-medium text-[var(--color-text-primary)] mb-1" htmlFor="grouping">
-              Grouping
+              {t("treasury.reportBuilder.groupingLabel")}
             </label>
             <select
               id="grouping"
@@ -232,14 +629,43 @@ export default function ReportBuilderPanel({ streams, onClose }: ReportBuilderPa
               className="w-full px-3 py-2 border rounded-md focus:outline-none focus:ring-2 focus:ring-[var(--color-accent-primary)]"
               style={{ borderColor: "var(--color-border-default)", backgroundColor: "var(--color-bg-primary)", color: "var(--color-text-primary)" }}
             >
-              <option value="None">None</option>
-              <option value="Recipient">By Recipient</option>
-              <option value="Status">By Status</option>
+              <option value="None">{t("treasury.reportBuilder.grouping.None")}</option>
+              <option value="Recipient">{t("treasury.reportBuilder.grouping.Recipient")}</option>
+              <option value="Status">{t("treasury.reportBuilder.grouping.Status")}</option>
             </select>
           </div>
 
           <div>
-            <span className="block text-sm font-medium text-[var(--color-text-primary)] mb-1">Export Format</span>
+            <span className="block text-sm font-medium text-[var(--color-text-primary)] mb-1">
+              {t("treasury.reportBuilder.statusFiltersLabel")}
+            </span>
+            <div className="flex flex-wrap gap-2" role="group" aria-label={t("treasury.reportBuilder.statusFiltersAria")}>
+              {STATUS_OPTIONS.map((status) => {
+                const active = statusFilters.has(status);
+                return (
+                  <button
+                    key={status}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => handleStatusToggle(status)}
+                    className="px-3 py-1 text-xs font-medium rounded-full border focus:outline-none focus:ring-2 focus:ring-[var(--color-accent-primary)]"
+                    style={{
+                      borderColor: active ? "var(--color-accent-primary)" : "var(--color-border-default)",
+                      backgroundColor: active ? "var(--color-accent-primary)" : "var(--color-bg-primary)",
+                      color: active ? "#ffffff" : "var(--color-text-secondary)",
+                    }}
+                  >
+                    {t(STATUS_LABEL_KEYS[status])}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div>
+            <span className="block text-sm font-medium text-[var(--color-text-primary)] mb-1">
+              {t("treasury.reportBuilder.exportFormatLabel")}
+            </span>
             <div className="flex gap-4">
               <label className="flex items-center gap-2 text-sm text-[var(--color-text-secondary)]">
                 <input
@@ -270,7 +696,7 @@ export default function ReportBuilderPanel({ streams, onClose }: ReportBuilderPa
 
       <div className="mb-6">
         <h3 className="text-lg font-semibold text-[var(--color-text-primary)] mb-4" id="preview-heading">
-          Live Preview
+          {t("treasury.reportBuilder.livePreviewTitle")}
         </h3>
         <div
           className="overflow-x-auto rounded-lg relative"
@@ -281,7 +707,9 @@ export default function ReportBuilderPanel({ streams, onClose }: ReportBuilderPa
         >
           {isPreviewLoading && (
             <div className="absolute inset-0 flex items-center justify-center z-10" style={{ backgroundColor: "var(--color-bg-primary)", opacity: 0.9 }}>
-              <span className="text-sm font-medium text-[var(--color-text-primary)]">Updating preview...</span>
+              <span className="text-sm font-medium text-[var(--color-text-primary)]">
+                {t("treasury.reportBuilder.updatingPreview")}
+              </span>
             </div>
           )}
           <table className="w-full text-left border-collapse">
@@ -299,7 +727,7 @@ export default function ReportBuilderPanel({ streams, onClose }: ReportBuilderPa
                   (f) =>
                     selectedFields.has(f.key) && (
                       <th key={f.key} scope="col" className="py-4 px-3 uppercase">
-                        {f.label}
+                        {t(f.labelKey)}
                       </th>
                     )
                 )}
@@ -320,7 +748,7 @@ export default function ReportBuilderPanel({ streams, onClose }: ReportBuilderPa
                           className="py-2 px-3 text-xs font-semibold uppercase tracking-wide"
                           style={{ color: "var(--color-text-muted)" }}
                         >
-                          {groupName || "Ungrouped"}
+                          {groupName || t("treasury.reportBuilder.ungrouped")}
                         </td>
                       </tr>
                     ) : null;
@@ -333,9 +761,11 @@ export default function ReportBuilderPanel({ streams, onClose }: ReportBuilderPa
                       )}
                       {selectedFields.has("rate") && <td className="py-3 px-3 text-sm">{s.rate}</td>}
                       {selectedFields.has("accruedAmount") && (
-                        <td className="py-3 px-3 text-sm">{s.accruedAmount || "-"}</td>
+                        <td className="py-3 px-3 text-sm">
+                          {typeof s.accruedAmount === "number" ? formatNumber(s.accruedAmount, 2) : "-"}
+                        </td>
                       )}
-                      {selectedFields.has("status") && <td className="py-3 px-3 text-sm">{s.status}</td>}
+                      {selectedFields.has("status") && <td className="py-3 px-3 text-sm">{t(STATUS_LABEL_KEYS[s.status])}</td>}
                     </tr>
                   ));
 
@@ -344,7 +774,7 @@ export default function ReportBuilderPanel({ streams, onClose }: ReportBuilderPa
               ) : (
                 <tr>
                   <td colSpan={selectedFields.size || 1} className="py-4 px-3 text-center" style={{ color: "var(--color-text-muted)" }}>
-                    No data to preview.
+                    {t("treasury.reportBuilder.noPreviewData")}
                   </td>
                 </tr>
               )}
@@ -355,8 +785,8 @@ export default function ReportBuilderPanel({ streams, onClose }: ReportBuilderPa
 
       <div className="flex flex-wrap items-center justify-end gap-3">
         <div aria-live="polite" className="sr-only">
-          {isExporting && "Exporting report"}
-          {exportError && "Export failed"}
+          {isExporting && t("treasury.reportBuilder.exportingSr")}
+          {exportError && t("treasury.reportBuilder.exportFailedSr")}
         </div>
         {exportError && !isExporting && (
           <button
@@ -367,7 +797,7 @@ export default function ReportBuilderPanel({ streams, onClose }: ReportBuilderPa
               border: "1px solid var(--color-border-default)",
             }}
           >
-            Retry Export
+            {t("treasury.reportBuilder.retryExportBtn")}
           </button>
         )}
         <button
@@ -379,7 +809,9 @@ export default function ReportBuilderPanel({ streams, onClose }: ReportBuilderPa
             boxShadow: "var(--shadow-accent-primary)",
           }}
         >
-          {isExporting ? "Exporting..." : `Export ${exportFormat}`}
+          {isExporting
+            ? t("treasury.reportBuilder.exportingBtn")
+            : t("treasury.reportBuilder.exportBtn", { format: exportFormat })}
         </button>
       </div>
     </div>

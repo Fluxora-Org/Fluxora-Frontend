@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ToastProvider } from "../../components/toast/ToastProvider";
 
@@ -173,5 +173,36 @@ describe("Recipient page — zero incoming streams for a connected wallet", () =
 
     expect(consoleErrorSpy).not.toHaveBeenCalled();
     expect(consoleWarnSpy).not.toHaveBeenCalled();
+  });
+
+  it("renders real incoming streams from useRecipientPageData instead of hardcoded fixtures", async () => {
+    mockRecipientStreams.streams = [
+      {
+        ...pausedStream,
+        id: "STR-REAL-1",
+        treasuryName: "Acme Protocol Treasury",
+        status: "Active",
+        depositAmount: 15000,
+        depositAmountRaw: "15000.50",
+        withdrawableAmount: 2500,
+        streamedAmount: 5000,
+      },
+    ];
+
+    render(
+      <ToastProvider>
+        <Recipient />
+      </ToastProvider>,
+    );
+
+    await act(async () => {
+      vi.advanceTimersByTime(2000);
+    });
+
+    const incomingList = screen.getByRole("list", { name: "Incoming streams" });
+    expect(
+      within(incomingList).getAllByText("Acme Protocol Treasury").length,
+    ).toBeGreaterThan(0);
+    expect(within(incomingList).queryByText("Payroll")).not.toBeInTheDocument();
   });
 });

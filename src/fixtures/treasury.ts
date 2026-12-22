@@ -1,5 +1,5 @@
 import { createElement } from "react";
-import type { Metric } from "../components/treasuryOverviewPage/Metric";
+import type { Metric, MetricToken } from "../components/treasuryOverviewPage/Metric";
 import type { Stream } from "../components/treasuryOverviewPage/Stream";
 import Icon from "../assets/Icon.png";
 import Icon1 from "../assets/Icon(1).png";
@@ -17,20 +17,26 @@ export const treasuryDemoMetrics: Metric[] = [
   {
     icon: metricIcon(Icon, "active streams"),
     label: "Active Streams",
+    labelKey: "treasury.metrics.activeStreams.label",
     value: "12",
     desc: "streams currently accruing",
+    descKey: "treasury.metrics.activeStreams.desc",
   },
   {
     icon: metricIcon(Icon1, "total streaming"),
     label: "Total Streaming",
+    labelKey: "treasury.metrics.totalStreaming.label",
     value: "48,500 USDC",
     desc: "combined deposit in active streams",
+    descKey: "treasury.metrics.totalStreaming.desc",
   },
   {
     icon: metricIcon(Icon2, "withdrawable"),
     label: "Withdrawable",
+    labelKey: "treasury.metrics.withdrawable.label",
     value: "12,200 USDC",
     desc: "available for recipients to withdraw",
+    descKey: "treasury.metrics.withdrawable.desc",
   },
 ];
 
@@ -80,4 +86,17 @@ export const treasuryDemoStreams: Stream[] = [
     status: "Completed",
     startDate: "2026-05-10",
   },
+];
+
+/**
+ * Demo per-asset breakdown of "Total Streaming" (sums to 48,500) for the
+ * asset-allocation treemap. Kept separate from `treasuryDemoMetrics` so the
+ * metric cards keep rendering their single headline value.
+ */
+export const treasuryDemoAssetAllocation: MetricToken[] = [
+  { asset: "USDC", amount: 31200 },
+  { asset: "XLM", amount: 9800 },
+  { asset: "EURC", amount: 6100 },
+  { asset: "AQUA", amount: 750 },
+  { asset: "yXLM", amount: 650 },
 ];

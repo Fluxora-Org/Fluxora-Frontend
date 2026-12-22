@@ -1,13 +1,15 @@
 import {
   Address,
   Contract,
+  ScInt,
   TransactionBuilder,
   Networks,
   rpc as SorobanRpc,
   xdr,
 } from "@stellar/stellar-sdk";
-import { signTransaction, getNetwork } from "@stellar/freighter-api";
 import { createConfig } from "../config";
+import { WalletProviderError } from "../../components/wallet-connect/walletProvider";
+import { getActiveWalletProvider } from "../../components/wallet-connect/walletProviders";
 import { transactionConfig } from "../transactionConfig";
 
 /**
@@ -84,24 +86,81 @@ export function decodeContractError(value: unknown): TransactionError | null {
 }
 
 /**
- * Maps Freighter signing errors to a TransactionError.
- * Checks for a structured error code (`user_rejected`) first, then falls back to
- * word-boundary-anchored keyword matching against actual Freighter rejection
- * phrasing.  Errors whose messages do not closely match a known rejection pattern
- * are classified as `"unknown"` so that non-rejection errors (e.g. network
- * timeouts surfaced through the extension bridge) are never misreported as
- * user-declined.
+ * Extracts a human-readable message from an unknown thrown value.
  */
-function mapFreighterSigningError(err: any): TransactionError {
-  const maybeErr = err as { code?: string };
-  if (maybeErr.code && maybeErr.code === "user_rejected") {
+export function toErrorMessage(err: unknown): string {
+  if (err instanceof Error) {
+    return err.message;
+  }
+  if (typeof err === "string") {
+    return err;
+  }
+  if (err !== null && typeof err === "object") {
+    if ("message" in err && typeof (err as { message?: unknown }).message === "string") {
+      return (err as { message: string }).message;
+    }
+    if ("error" in err && typeof (err as { error?: unknown }).error === "string") {
+      return (err as { error: string }).error;
+    }
+    try {
+      return JSON.stringify(err);
+    } catch {
+      return String(err);
+    }
+  }
+  return String(err);
+}
+
+/**
+ * Maps wallet signing errors to a TransactionError.
+ * Checks the shared wallet error categories first (`user_rejected`, popup
+ * blocked, timeout), then falls back to word-boundary-anchored keyword matching
+ * against known rejection phrasing. Errors whose messages do not closely match
+ * a known pattern are classified as `"unknown"` so non-rejection errors (e.g.
+ * network timeouts surfaced through an extension bridge) are never misreported
+ * as user-declined.
+ */
+function mapWalletSigningError(err: unknown, walletName: string): TransactionError {
+  if (
+    err !== null &&
+    typeof err === "object" &&
+    "code" in err &&
+    (err as { code?: unknown }).code === "user_rejected"
+  ) {
     return new TransactionError(
       "rejected",
       "Transaction signature request was declined by the user.",
       { retryable: true },
     );
   }
-  const errMsg = String(err);
+
+  // Providers classify their own failures; plain vendor errors are matched by
+  // message below so unrelated wording (e.g. "network timeout") is untouched.
+  if (err instanceof WalletProviderError) {
+    if (err.type === "rejected") {
+      return new TransactionError(
+        "rejected",
+        "Transaction signature request was declined by the user.",
+        { retryable: true },
+      );
+    }
+    if (err.type === "popup_blocked") {
+      return new TransactionError(
+        "rejected",
+        `The ${walletName} popup was blocked by the browser. Allow popups and try again.`,
+        { retryable: true },
+      );
+    }
+    if (err.type === "timeout") {
+      return new TransactionError(
+        "timeout",
+        `${walletName} did not respond to the signature request in time.`,
+        { retryable: true },
+      );
+    }
+  }
+
+  const errMsg = toErrorMessage(err);
   const rejectionKeywords = [/\breject(?:ed)?\b/i, /\bdecline\b/i, /\bcancel\b/i, /\bdismiss\b/i];
   if (rejectionKeywords.some((pattern) => pattern.test(errMsg))) {
     return new TransactionError(
@@ -110,7 +169,7 @@ function mapFreighterSigningError(err: any): TransactionError {
       { retryable: true },
     );
   }
-  return new TransactionError("unknown", `Freighter signing failed: ${errMsg}`);
+  return new TransactionError("unknown", `${walletName} signing failed: ${errMsg}`);
 }
 
 /**
@@ -128,6 +187,35 @@ export function getNetworkPassphrase(networkName: string): string {
   throw new TransactionError("network_mismatch", `Unsupported network configuration: ${networkName}`);
 }
 
+const ONCHAIN_STREAM_ID_PATTERN = /^(0|[1-9]\d*)$/;
+
+/**
+ * Returns true when the value is a numeric u64 stream ID accepted by the
+ * stream contract (a non-negative decimal integer without leading zeros).
+ */
+export function isValidOnChainStreamId(
+  value: string | null | undefined,
+): value is string {
+  return typeof value === "string" && ONCHAIN_STREAM_ID_PATTERN.test(value);
+}
+
+/**
+ * Validates that a stream ID is the numeric on-chain u64 ID rather than an
+ * API/display identifier such as "STR-001".
+ */
+export function requireOnChainStreamId(
+  streamId: string | null | undefined,
+): string {
+  if (!isValidOnChainStreamId(streamId)) {
+    throw new TransactionError(
+      "simulation",
+      `Invalid on-chain stream ID: ${String(streamId)}. A numeric on-chain stream ID is required.`,
+      { category: "validation" },
+    );
+  }
+  return streamId;
+}
+
 /**
  * Encodes a string or numeric value to an ScVal u64.
  * @see {@link file:///../../../docs/soroban-contract-abi.md} for scaling rules and usage.
@@ -135,8 +223,20 @@ export function getNetworkPassphrase(networkName: string): string {
 function encodeU64(val: string | number): xdr.ScVal {
   try {
     return xdr.ScVal.scvU64(xdr.Uint64.fromString(String(val)));
+  } catch (err: unknown) {
+    throw new TransactionError("simulation", `Failed to encode value as u64 ScVal: ${val}. Error: ${toErrorMessage(err)}`);
+  }
+}
+
+/**
+ * Encodes an integer string as an i128 ScVal for contract token amounts.
+ * @see {@link file:///../../../docs/soroban-contract-abi.md} for scaling rules.
+ */
+function encodeI128(val: string): xdr.ScVal {
+  try {
+    return new ScInt(BigInt(val), { type: "i128" }).toI128();
   } catch (err: any) {
-    throw new TransactionError("simulation", `Failed to encode value as u64 ScVal: ${val}. Error: ${err.message}`);
+    throw new TransactionError("simulation", `Failed to encode value as i128 ScVal: ${val}. Error: ${err.message}`);
   }
 }
 
@@ -147,8 +247,8 @@ function encodeU64(val: string | number): xdr.ScVal {
 function encodeAddress(addr: string): xdr.ScVal {
   try {
     return Address.fromString(addr).toScVal();
-  } catch (err: any) {
-    throw new TransactionError("simulation", `Invalid Stellar address format: ${addr}. Error: ${err.message}`);
+  } catch (err: unknown) {
+    throw new TransactionError("simulation", `Invalid Stellar address format: ${addr}. Error: ${toErrorMessage(err)}`);
   }
 }
 
@@ -202,23 +302,27 @@ export async function withTimeout<T>(
 async function validateNetwork(): Promise<void> {
   const appConfig = createConfig(import.meta.env);
   const expectedNet = appConfig.network;
-  let connectedNetRes;
+  const wallet = getActiveWalletProvider();
+
+  let connectedNet: string;
   try {
-    connectedNetRes = await withTimeout(getNetwork(), FREIGHTER_NETWORK_TIMEOUT_MS, "Freighter network check");
-  } catch (err: any) {
+    connectedNet = await withTimeout(
+      wallet.getNetwork(),
+      FREIGHTER_NETWORK_TIMEOUT_MS,
+      `${wallet.name} network check`,
+    );
+  } catch (err: unknown) {
     if (err instanceof TransactionError) {
       throw err;
     }
-    throw new TransactionError("rpc", `Freighter not connected or unavailable. Error: ${err.message || err}`);
+    throw new TransactionError(
+      "rpc",
+      `${wallet.name} not connected or unavailable. Error: ${toErrorMessage(err)}`,
+    );
   }
 
-  if (connectedNetRes.error) {
-    throw new TransactionError("rpc", `Freighter wallet returned error: ${connectedNetRes.error}`);
-  }
-
-  const connectedNet = connectedNetRes.network || "";
-  // Freighter typically returns "TESTNET" or "PUBLIC"
-  if (connectedNet.toUpperCase() !== expectedNet.toUpperCase()) {
+  // Wallets typically return "TESTNET" or "PUBLIC"
+  if ((connectedNet || "").toUpperCase() !== expectedNet.toUpperCase()) {
     throw new TransactionError(
       "network_mismatch",
       `Wrong Stellar network. Expected ${expectedNet.toUpperCase()}, but wallet is connected to ${connectedNet.toUpperCase()}.`
@@ -259,7 +363,7 @@ async function waitForTransaction(
           { retryable: true },
         );
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       if (err instanceof TransactionError) throw err;
       // Network or RPC server errors can be retried during polling
     }
@@ -319,28 +423,34 @@ async function executeInvocation(
   // Instantiate RPC server
   const server = new SorobanRpc.Server(rpcUrl);
 
-  // Retrieve sender address from Freighter (the transaction source account)
-  let addrRes;
+  // Retrieve the sender address from the active wallet (the transaction
+  // source account).
+  const wallet = getActiveWalletProvider();
+  let senderAddress: string;
   try {
-    const { getAddress } = await import("@stellar/freighter-api");
-    addrRes = await getAddress();
-  } catch (err: any) {
-    throw new TransactionError("rpc", `Failed to get active address from Freighter: ${err.message || err}`);
+    senderAddress = await wallet.getAddress();
+  } catch (err: unknown) {
+    throw new TransactionError(
+      "rpc",
+      `Failed to get active address from ${wallet.name}: ${toErrorMessage(err)}`,
+    );
   }
 
-  if (addrRes.error || !addrRes.address) {
-    throw new TransactionError("rpc", `Freighter returned address error: ${addrRes.error || "No active account"}`);
+  if (!senderAddress) {
+    throw new TransactionError(
+      "rpc",
+      `${wallet.name} returned address error: No active account`,
+    );
   }
-  const senderAddress = addrRes.address;
 
   // Retrieve account details
   let account;
   try {
     account = await server.getAccount(senderAddress);
-  } catch (err: any) {
+  } catch (err: unknown) {
     throw new TransactionError(
       "rpc",
-      `Failed to load account sequence from RPC. Account may not be funded. Error: ${err.message || err}`
+      `Failed to load account sequence from RPC. Account may not be funded. Error: ${toErrorMessage(err)}`
     );
   }
 
@@ -357,21 +467,22 @@ async function executeInvocation(
     .build();
 
   // 3. Simulate transaction to estimate resource fees and footprint
-  let sim;
+  let sim: SorobanRpc.Api.SimulateTransactionResponse;
   try {
     sim = await server.simulateTransaction(tx);
-  } catch (err: any) {
+  } catch (err: unknown) {
     throw new TransactionError(
       "rpc",
-      `Soroban RPC simulation failed to execute: ${err.message || err}`,
+      `Soroban RPC simulation failed to execute: ${toErrorMessage(err)}`,
       { retryable: true },
     );
   }
 
   if (!SorobanRpc.Api.isSimulationSuccess(sim)) {
-    const contractError = decodeContractError(sim.error);
+    const simError = SorobanRpc.Api.isSimulationError(sim) ? sim.error : undefined;
+    const contractError = decodeContractError(simError);
     if (contractError) throw contractError;
-    throw new TransactionError("simulation", `Transaction simulation failed: ${sim.error || "Simulation unsuccessful"}`);
+    throw new TransactionError("simulation", `Transaction simulation failed: ${simError || "Simulation unsuccessful"}`);
   }
 
   // 4. Assemble transaction with simulation resource fees
@@ -379,16 +490,15 @@ async function executeInvocation(
   // get the fee-and-footprint-updated Transaction for signing.
   const assembledTx = SorobanRpc.assembleTransaction(tx, sim).build();
 
-  // 5. Sign transaction via Freighter
+  // 5. Sign transaction with the active wallet provider (Freighter or Albedo)
   let signedXdr: string;
   try {
-    const signResult = await signTransaction(assembledTx.toXDR(), {
+    signedXdr = await wallet.signTransaction(assembledTx.toXDR(), {
       networkPassphrase: passphrase,
       address: senderAddress,
     });
-    signedXdr = signResult.signedTxXdr;
-  } catch (err: any) {
-    throw mapFreighterSigningError(err);
+  } catch (err: unknown) {
+    throw mapWalletSigningError(err, wallet.name);
   }
 
   // 6. Submit transaction to RPC
@@ -397,8 +507,8 @@ async function executeInvocation(
     submitResponse = await server.sendTransaction(
       TransactionBuilder.fromXDR(signedXdr, passphrase)
     );
-  } catch (err: any) {
-    throw new TransactionError("rpc", `Failed to submit signed transaction to RPC: ${err.message || err}`);
+  } catch (err: unknown) {
+    throw new TransactionError("rpc", `Failed to submit signed transaction to RPC: ${toErrorMessage(err)}`);
   }
 
   if (submitResponse.status === "ERROR") {
@@ -460,12 +570,36 @@ export async function withdraw(
   streamId: string,
   amount: string
 ): Promise<SorobanRpc.Api.GetTransactionResponse> {
+  const validStreamId = requireOnChainStreamId(streamId);
   const args = [
     encodeAddress(recipient),
-    encodeU64(streamId),
+    encodeU64(validStreamId),
     encodeU64(amount),
   ];
   return await executeInvocation("withdraw", args);
+}
+
+/**
+ * Adds funds to an existing stream on the Soroban smart contract.
+ * @see {@link file:///../../../docs/soroban-contract-abi.md} for ABI specifications.
+ * @param sender - The Stellar address authorizing the top-up.
+ * @param streamId - The ID of the stream to top up.
+ * @param amount - The amount in the token's smallest units, as an integer string.
+ */
+export async function topUpStream(
+  sender: string,
+  streamId: string,
+  amount: string
+): Promise<SorobanRpc.Api.GetTransactionResponse> {
+  if (!sender) {
+    throw new TransactionError("rejected", "A connected sender address is required for a top-up.");
+  }
+  const validStreamId = requireOnChainStreamId(streamId);
+  const args = [
+    encodeU64(validStreamId),
+    encodeI128(amount),
+  ];
+  return await executeInvocation("top_up", args);
 }
 
 /**
@@ -478,9 +612,10 @@ export async function pauseStream(
   sender: string,
   streamId: string
 ): Promise<SorobanRpc.Api.GetTransactionResponse> {
+  const validStreamId = requireOnChainStreamId(streamId);
   const args = [
     encodeAddress(sender),
-    encodeU64(streamId),
+    encodeU64(validStreamId),
   ];
   return await executeInvocation("pause_stream", args);
 }
@@ -495,9 +630,10 @@ export async function cancelStream(
   sender: string,
   streamId: string
 ): Promise<SorobanRpc.Api.GetTransactionResponse> {
+  const validStreamId = requireOnChainStreamId(streamId);
   const args = [
     encodeAddress(sender),
-    encodeU64(streamId),
+    encodeU64(validStreamId),
   ];
   return await executeInvocation("cancel_stream", args);
 }

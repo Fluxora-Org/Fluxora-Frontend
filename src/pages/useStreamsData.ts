@@ -27,6 +27,11 @@ import {
   useState,
 } from "react";
 import { useTreasury } from "../components/treasuryOverviewPage/useTreasury";
+import {
+  useStreamList,
+  type StreamListPageInfo,
+} from "../hooks/useStreamList";
+import { isMockMode } from "../lib/api/streamsService";
 import { useOptimisticStreams } from "../hooks/useOptimisticStreams";
 import {
   clearResolved as clearResolvedOptimistic,
@@ -51,6 +56,8 @@ import { useI18n } from "../i18n";
 import { MAX_LOADING_RETRIES } from "../components/Skeleton";
 import type { SessionRecoveryBannerState } from "../components/SessionRecoveryBanner";
 import { shouldShowZeroAccrualBanner } from "../lib/zeroAccrualBannerCondition";
+import { useStreamSubscription } from "../lib/realtime/useStreamSubscription";
+import { getSnapshot as getOptimisticSnapshot } from "../lib/optimisticTransactions";
 
 // ─── Constants (duplicated here so hook is self-contained) ───────────────────
 export type StatusFilter = "All" | StreamStatus;
@@ -85,6 +92,12 @@ export interface StreamsDataResult {
   error: string | null;
   retryCount: number;
   refetch: () => void;
+  /**
+   * Retry the read that failed. In live mode this resumes paging from the
+   * cursor that failed (preserving already-loaded rows); in mock mode it
+   * delegates to the treasury refetch.
+   */
+  retry: () => void;
   /** Refetch that also cancels any previously in-flight request. */
   refetchStreams: () => void;
   /** true when error should be hidden (AbortError from stale request). */
@@ -111,6 +124,18 @@ export interface StreamsDataResult {
   setCurrentPage: (p: number) => void;
   itemsPerPage: number;
   setItemsPerPage: (n: number) => void;
+
+  // ── Paged loading (live mode) ─────────────────────────────────────────────
+  /** True when the list is paged server-side (live) rather than sliced (mock). */
+  pagedMode: boolean;
+  /** True when the backend reported another page is available. */
+  hasMore: boolean;
+  /** True while a Load-more page is in flight. */
+  loadingMore: boolean;
+  /** Backend `include_total` count in live mode; loaded count in mock mode. */
+  totalCount: number | null;
+  /** Read the next page in live mode; a no-op in mock mode. */
+  loadMore: () => void;
 
   // ── Summary metrics ───────────────────────────────────────────────────────
   activeStreams: StreamRecord[];
@@ -164,22 +189,161 @@ export interface StreamsDataResult {
 // ────────────────────────────────────────────────────────────────────────────
 
 export function useStreamsData(): StreamsDataResult {
-  const { announcement, alertAnnouncement, announce } = useLiveAnnouncer();
+  const { announcement, alertAnnouncement, announce, announceStatus } = useLiveAnnouncer();
   const { t } = useI18n();
   const wallet = useWallet();
   const walletAddress = wallet.address?.trim() ?? "";
 
+  // ── Filter / sort state ────────────────────────────────────────────────────
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("All");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [sortBy, setSortBy] = useState<StreamSortMode>("recent");
+
+  // ── Pagination state ───────────────────────────────────────────────────────
+  const [currentPage, setCurrentPage] = useState(1);
+  const [itemsPerPage, setItemsPerPage] = useState(10);
+
   // ── Server data ────────────────────────────────────────────────────────────
+  // Two sources, one active at a time. Mock mode keeps the original whole-list
+  // `useTreasury` fetch; live mode pages through the backend cursor API via
+  // `useStreamList`, scoped to the connected wallet (`sender`) and the status
+  // filter, requesting `itemsPerPage` rows at a time. Whichever source is
+  // inactive is kept inert so the page never issues duplicate requests.
+  const useMocks = isMockMode();
+  const liveReadsEnabled = !useMocks && !wallet.loading && walletAddress.length > 0;
+
+  const handlePageLoaded = useCallback(
+    ({ pageSize, firstPage, total }: StreamListPageInfo) => {
+      const noun = pageSize === 1 ? "stream" : "streams";
+      if (firstPage) {
+        announce(
+          total !== null
+            ? `Showing ${pageSize} of ${total} ${noun}.`
+            : `Showing ${pageSize} ${noun}.`,
+        );
+      } else {
+        announce(`Loaded ${pageSize} more ${noun}.`);
+      }
+    },
+    [announce],
+  );
+
+  const streamList = useStreamList(
+    {
+      status: statusFilter === "All" ? undefined : statusFilter.toLowerCase(),
+      sender: walletAddress || undefined,
+      limit: itemsPerPage,
+    },
+    { enabled: liveReadsEnabled, onPageLoaded: handlePageLoaded },
+  );
+
   const {
-    streams: serverStreams,
-    loading,
-    error,
-    refetch,
-    retryCount,
-  } = useTreasury();
+    streams: treasuryStreams,
+    loading: treasuryLoading,
+    error: treasuryError,
+    refetch: treasuryRefetch,
+    retryCount: treasuryRetryCount,
+  } = useTreasury(undefined, 0, useMocks);
+
+  const serverStreams = useMocks ? treasuryStreams : streamList.streams;
+  const loading = useMocks
+    ? treasuryLoading
+    : wallet.loading || streamList.loading;
+  const error = useMocks ? treasuryError : (streamList.error?.message ?? null);
+  const retryCount = useMocks ? treasuryRetryCount : 0;
+  const refetch = useMocks ? treasuryRefetch : streamList.refetch;
+  const retry = useMocks ? treasuryRefetch : streamList.retry;
+
+  // ── Real-time overlay: merge WebSocket updates into the server list ─────────
+  // We keep a Map<id, StreamRecord> of WS-delivered updates. On each render we
+  // merge them onto top of the server list (server records are authoritative
+  // for fields the WS did not send; a WS update replaces an existing row).
+  // Optimistic rows from useOptimisticStreams are always applied last so they
+  // win over both server and WS state.
+  const realtimeOverlayRef = useRef<Map<string, StreamRecord>>(new Map());
+
+  // Bump a tick counter to force re-renders when WS updates arrive.
+  const [realtimeTick, setRealtimeTick] = useState(0);
+
+  // The treasury filter covers the sender side (all streams owned by this
+  // wallet's treasury). No filter = subscribe to all updates the backend
+  // authorises for the connected token.
+  const wsFilter = walletAddress
+    ? undefined // treasury context: backend authorises by token, no filter param needed
+    : null;
+
+  // We use a stable recipient_address filter here as a no-op when wallet is
+  // connected — the backend filters by token anyway. We only need to pass the
+  // wallet address so the hook enables itself.
+  const streamsWsFilter = walletAddress
+    ? { recipient_address: walletAddress }
+    : null;
+
+  const handleRealtimeUpdate = useCallback((incoming: StreamRecord) => {
+    // Stale-frame guard: if there is a pending optimistic operation for this
+    // stream, do not let the WS overwrite it. The optimistic overlay applied
+    // below will produce the correct merged result once the server confirms.
+    const { pending } = getOptimisticSnapshot();
+    const hasPending = pending.some(
+      (op) =>
+        (op.data.id === incoming.id || op.data.streamId === incoming.id) &&
+        op.status === "pending",
+    );
+    if (hasPending) return;
+
+    realtimeOverlayRef.current.set(incoming.id, incoming);
+    setRealtimeTick((t) => t + 1);
+  }, []);
+
+  useStreamSubscription({
+    filter: streamsWsFilter,
+    onUpdate: handleRealtimeUpdate,
+    announce: announceStatus,
+    accountContextVersion: wallet.accountContextVersion,
+    enabled: Boolean(walletAddress),
+  });
+
+  // Reset the overlay whenever the server delivers fresh data (after a full
+  // refetch the overlay is redundant and may be stale).
+  const prevServerStreamsRef = useRef(serverStreams);
+  useEffect(() => {
+    if (prevServerStreamsRef.current !== serverStreams && serverStreams.length > 0) {
+      prevServerStreamsRef.current = serverStreams;
+      // Prune overlay entries that are now reflected in the server response.
+      const serverIds = new Set(serverStreams.map((s) => s.id));
+      for (const id of realtimeOverlayRef.current.keys()) {
+        if (serverIds.has(id)) {
+          realtimeOverlayRef.current.delete(id);
+        }
+      }
+      setRealtimeTick((t) => t + 1);
+    }
+  }, [serverStreams]);
+
+  // Also reset the overlay on account change.
+  useEffect(() => {
+    realtimeOverlayRef.current.clear();
+    setRealtimeTick((t) => t + 1);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wallet.accountContextVersion]);
+
+  // Merge WS overlay onto server list: WS rows replace matching server rows;
+  // new WS rows (not yet in server list) are appended.
+  const mergedServerStreams = useMemo(() => {
+    if (realtimeOverlayRef.current.size === 0) return serverStreams;
+    const result = serverStreams.map((s) => realtimeOverlayRef.current.get(s.id) ?? s);
+    for (const [id, record] of realtimeOverlayRef.current) {
+      if (!serverStreams.some((s) => s.id === id)) {
+        result.push(record);
+      }
+    }
+    return result;
+    // realtimeTick forces recalculation when the overlay changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [serverStreams, realtimeTick]);
 
   const { streams, pendingCount, rolledBackCount } = useOptimisticStreams({
-    streams: serverStreams,
+    streams: mergedServerStreams,
   });
 
   // ── Reconcile stale optimistic rows on first mount ─────────────────────────
@@ -225,21 +389,12 @@ export function useStreamsData(): StreamsDataResult {
     );
   }, [refetch]);
 
-  // ── Filter / sort state ────────────────────────────────────────────────────
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>("All");
-  const [searchQuery, setSearchQuery] = useState("");
-  const [sortBy, setSortBy] = useState<StreamSortMode>("recent");
-
   const filterLabels: Record<StatusFilter, string> = {
     All: t("streams.filter.all"),
     Active: t("streams.filter.active"),
     Paused: t("streams.filter.paused"),
     Completed: t("streams.filter.completed"),
   };
-
-  // ── Pagination state ───────────────────────────────────────────────────────
-  const [currentPage, setCurrentPage] = useState(1);
-  const [itemsPerPage, setItemsPerPage] = useState(10);
 
   // ── Card UI state ──────────────────────────────────────────────────────────
   const [expandedStreamId, setExpandedStreamId] = useState<string>("");
@@ -280,6 +435,11 @@ export function useStreamsData(): StreamsDataResult {
       hasCheckedSessionRef.current
     ) {
       return;
+    }
+
+    const previousAccountAddress = recoveryAccountRef.current;
+    if (previousAccountAddress && previousAccountAddress !== accountAddress) {
+      clearStreamsSession(previousAccountAddress);
     }
 
     recoveryAccountRef.current = accountAddress;
@@ -456,8 +616,10 @@ export function useStreamsData(): StreamsDataResult {
     );
   }, [searchQuery, sortBy, statusFilter, streams]);
 
-  // Auto-clamp page when total pages shrink below currentPage.
+  // Auto-clamp page when total pages shrink below currentPage. Only relevant
+  // in mock mode, where the client slices the list into fixed pages.
   useEffect(() => {
+    if (!useMocks) return;
     const totalPages = Math.max(
       1,
       Math.ceil(visibleStreams.length / itemsPerPage),
@@ -465,12 +627,26 @@ export function useStreamsData(): StreamsDataResult {
     if (currentPage > totalPages) {
       setCurrentPage(1);
     }
-  }, [visibleStreams.length, itemsPerPage, currentPage]);
+  }, [useMocks, visibleStreams.length, itemsPerPage, currentPage]);
 
+  // In live mode the backend already pages the data, so the panel renders every
+  // loaded row (client-side search/sort still applies over the loaded pages) and
+  // "Load more" appends the next backend page. In mock mode the list is sliced
+  // into pages as before.
   const paginatedStreams = useMemo(() => {
+    if (!useMocks) return visibleStreams;
     const startIndex = (currentPage - 1) * itemsPerPage;
     return visibleStreams.slice(startIndex, startIndex + itemsPerPage);
-  }, [visibleStreams, currentPage, itemsPerPage]);
+  }, [useMocks, visibleStreams, currentPage, itemsPerPage]);
+
+  // ── Server paging (live mode) ──────────────────────────────────────────────
+  const pagedMode = !useMocks;
+  const hasMore = useMocks ? false : streamList.hasMore;
+  const loadingMore = useMocks ? false : streamList.loadingMore;
+  const totalCount = useMocks
+    ? visibleStreams.length
+    : (streamList.total ?? null);
+  const loadMore = streamList.loadMore;
 
   // ── Summary metrics ────────────────────────────────────────────────────────
   const activeStreams = streams.filter((s) => s.status === "Active");
@@ -534,7 +710,9 @@ export function useStreamsData(): StreamsDataResult {
   }, [announce, searchQuery, sortBy, statusFilter, visibleStreams.length]);
 
   // ── Abort-error guard ──────────────────────────────────────────────────────
-  const isAbortError = Boolean(error && (error as any) instanceof Error && (error as any).name === "AbortError");
+  const isAbortError = Boolean(
+    error && (error as unknown as { name?: string }).name === "AbortError",
+  );
 
   // ── Loading/error boundary helpers that Streams.tsx uses ──────────────────
   // Expose retryCount so Streams.tsx can check >= MAX_LOADING_RETRIES.
@@ -551,6 +729,7 @@ export function useStreamsData(): StreamsDataResult {
     error,
     retryCount,
     refetch,
+    retry,
     refetchStreams,
     isAbortError,
 
@@ -572,6 +751,13 @@ export function useStreamsData(): StreamsDataResult {
     setCurrentPage,
     itemsPerPage,
     setItemsPerPage,
+
+    // paged loading (live mode)
+    pagedMode,
+    hasMore,
+    loadingMore,
+    totalCount,
+    loadMore,
 
     // summary metrics
     activeStreams,

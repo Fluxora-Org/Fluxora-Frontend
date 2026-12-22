@@ -1,6 +1,16 @@
-import { createContext, useContext, useState, ReactNode } from "react";
+import { createContext, useContext, useEffect, useState, ReactNode } from "react";
 import { en } from "./en";
+import { es } from "./es";
 import { createPseudoLocale } from "./zx";
+import {
+  LOCALE_STORAGE_KEY,
+  getBrowserStorage,
+  readBrowserStorage,
+  writeBrowserStorage,
+} from "../lib/browserStorage";
+
+export { LOCALE_STORAGE_KEY } from "../lib/browserStorage";
+import { setFormattingLocale } from "../lib/formatters";
 
 /**
  * Supported locales in the application.
@@ -84,17 +94,47 @@ export function escapeHtml(value: string): string {
 }
 
 /**
- * Default Spanish catalog for demonstration and locale-adding documentation verification.
- * Contains translation keys mapped to Spanish copy.
+ * Locales the end user can pick. `zx` is a dev/test pseudo-locale and is
+ * intentionally excluded.
  */
-const es: Partial<TranslationCatalog> = {
-  "createStream.title": "Crear flujo",
-  "createStream.description": "Establezca el destinatario, la financiación y los detalles del calendario para un nuevo flujo Stellar.",
-  "createStream.button.create": "Crear flujo",
-  "createStream.button.next": "Siguiente",
-  "createStream.button.back": "Atrás",
-  "createStream.button.cancel": "Cancelar",
-};
+export const SELECTABLE_LOCALES: ReadonlyArray<{ code: Locale; label: string }> = [
+  { code: "en", label: "English" },
+  { code: "es", label: "Español" },
+];
+
+const SUPPORTED_LOCALES: ReadonlySet<Locale> = new Set<Locale>(["en", "es", "zx"]);
+
+/** localStorage key used to persist the user-selected locale. */
+export const LOCALE_STORAGE_KEY = "fluxora:locale";
+const pluralRulesByLocale = new Map<string, Intl.PluralRules>();
+
+function isLocale(value: unknown): value is Locale {
+  return typeof value === "string" && SUPPORTED_LOCALES.has(value as Locale);
+}
+
+/**
+ * Resolve the initial locale: persisted value → navigator.language → "en".
+ * Pseudo-locale `zx` is never auto-selected from `navigator.language`.
+ */
+function detectInitialLocale(explicitDefault: Locale): Locale {
+  if (typeof window === "undefined") return explicitDefault;
+
+  const stored = readBrowserStorage(
+    LOCALE_STORAGE_KEY,
+    getBrowserStorage("localStorage"),
+  );
+  if (isLocale(stored)) return stored;
+
+  try {
+    const nav = window.navigator?.language?.toLowerCase() ?? "";
+    if (nav.startsWith("es")) return "es";
+    if (nav.startsWith("en")) return "en";
+  } catch {
+    // Ignore — fall back to the explicit default.
+  }
+
+  return explicitDefault;
+}
 
 /**
  * Resolves a translation key to its corresponding message, handles fallback,
@@ -119,22 +159,40 @@ export function translate(
   catalog: TranslationCatalog,
   fallbackCatalog: TranslationCatalog,
   key: TranslationKey | PluralizableKey,
-  params?: TranslationParams
+  params?: TranslationParams,
+  locale: string = "en"
 ): string {
-  // Pluralization check: if params has 'count', look for pluralized keys
-  let resolvedKey = key;
+  const catalogMessages: Record<string, string | undefined> = catalog;
+  const fallbackMessages: Record<string, string | undefined> = fallbackCatalog;
+  const candidateKeys: string[] = [];
+
   if (params && typeof params.count === "number") {
-    const suffix = params.count === 1 ? "_one" : "_other";
-    const pluralKey = `${key}${suffix}` as TranslationKey;
-    // Check if the plural key exists in the catalog
-    if (pluralKey in catalog || pluralKey in fallbackCatalog) {
-      resolvedKey = pluralKey;
+    const rulesLocale = locale === "zx" ? "en" : locale;
+    let pluralRules = pluralRulesByLocale.get(rulesLocale);
+    if (!pluralRules) {
+      pluralRules = new Intl.PluralRules(rulesLocale);
+      pluralRulesByLocale.set(rulesLocale, pluralRules);
     }
+    const category = pluralRules.select(params.count);
+    candidateKeys.push(`${key}_${category}`, `${key}_other`);
   }
+  candidateKeys.push(key);
 
   // Get value from current catalog, fallback to English catalog, and finally to the key itself
-  const value: string = (catalog as any)[resolvedKey] || (fallbackCatalog as any)[resolvedKey];
+  const catalogRecord = catalog as Record<string, string | undefined>;
+  const fallbackRecord = fallbackCatalog as Record<string, string | undefined>;
+  const value: string | undefined = catalogRecord[resolvedKey] || fallbackRecord[resolvedKey];
   if (!value) {
+  let resolvedKey: string = key;
+  let value: string | undefined;
+  for (const candidateKey of candidateKeys) {
+    value = catalogMessages[candidateKey] ?? fallbackMessages[candidateKey];
+    if (value !== undefined) {
+      resolvedKey = candidateKey;
+      break;
+    }
+  }
+  if (value === undefined) {
     return resolvedKey;
   }
 
@@ -165,7 +223,48 @@ interface I18nProviderProps {
  * @param props Component properties containing children and optional default locale.
  */
 export function I18nProvider({ children, defaultLocale = "en" }: I18nProviderProps) {
-  const [locale, setLocale] = useState<Locale>(defaultLocale);
+  const [locale, setLocale] = useState<Locale>(() => detectInitialLocale(defaultLocale));
+
+  // Keep `<html lang>` in sync and persist the choice. Running this in an
+  // effect avoids touching `document` during SSR / test initialisation.
+  useEffect(() => {
+    if (typeof document !== "undefined") {
+      document.documentElement.lang = locale;
+    }
+    writeBrowserStorage(
+      LOCALE_STORAGE_KEY,
+      locale,
+      getBrowserStorage("localStorage"),
+    );
+    // Keep number/date formatting in sync with the selected app locale.
+    setFormattingLocale(locale);
+    try {
+      window.localStorage?.setItem(LOCALE_STORAGE_KEY, locale);
+    } catch {
+      // Storage may be blocked — the choice still applies for this session.
+    }
+  }, [locale]);
+
+  // Sync the locale when another tab changes it. Invalid values and the
+  // dev-only `zx` pseudo-locale (unless already active) are ignored.
+  useEffect(() => {
+    if (typeof window === "undefined") return undefined;
+
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key !== LOCALE_STORAGE_KEY) return;
+      const next = event.newValue;
+      if (!isLocale(next)) return;
+
+      setLocale((current) => {
+        if (next === current) return current;
+        if (next === "zx" && current !== "zx") return current;
+        return next;
+      });
+    };
+
+    window.addEventListener("storage", handleStorage);
+    return () => window.removeEventListener("storage", handleStorage);
+  }, []);
 
   // Active catalog selection
   const catalog: TranslationCatalog = (() => {
@@ -180,10 +279,11 @@ export function I18nProvider({ children, defaultLocale = "en" }: I18nProviderPro
   })();
 
   const t = (key: TranslationKey | PluralizableKey, params?: TranslationParams): string => {
-    return translate(catalog, en, key, params);
+    return translate(catalog, en, key, params, locale);
   };
 
   const changeLocale = (newLocale: Locale) => {
+    if (!isLocale(newLocale)) return;
     setLocale(newLocale);
   };
 

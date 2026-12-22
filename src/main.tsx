@@ -6,8 +6,10 @@ import './index.css'; /* Tailwind, design tokens, and global app styles */
 import './styles/accessibility.css'; /* Global focus management & a11y */
 import { HelmetProvider } from 'react-helmet-async';
 import { isSupportedBrowser } from './lib/browserSupport';
-import { config, configError } from './lib/config';
+import { config, configError, describeConfigForLog } from './lib/config';
+import { logger } from './lib/logger';
 import { initWebVitals } from './lib/webVitals';
+import { registerServiceWorker } from './lib/registerServiceWorker';
 
 const root = document.getElementById('root')!;
 
@@ -19,7 +21,7 @@ if (configError) {
 }
 
 if (import.meta.env.DEV) {
-  console.log('[Startup] Active configuration:', config);
+  logger.debug('[Startup] Active configuration', describeConfigForLog(config));
 }
 
 if (!isSupportedBrowser(navigator.userAgent)) {
@@ -46,4 +48,17 @@ if (!isSupportedBrowser(navigator.userAgent)) {
       </HelmetProvider>
     </React.StrictMode>
   );
+
+  // Register the PWA service worker (no-op in dev, Playwright, or on
+  // browsers without `serviceWorker`). The update prompt is wired via a
+  // CustomEvent the toast layer can listen to without creating a new
+  // import cycle — follow-up in #2045 can lift this straight into
+  // ToastProvider.
+  registerServiceWorker({
+    onUpdateAvailable: ({ reload }) => {
+      window.dispatchEvent(
+        new CustomEvent('fluxora:sw-update-available', { detail: { reload } }),
+      );
+    },
+  });
 }

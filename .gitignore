@@ -17,3 +17,11 @@ test-results/
 # Local pull-request draft; intentionally excluded from commits.
 /pr.txt
 .opencode
+.vscode/
+.replit
+
+# Logs and local scratch files
+*.log
+vitest-full-run.log
+/test-file.txt
+/test-fast-check.ts

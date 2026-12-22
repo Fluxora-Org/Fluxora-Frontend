@@ -1,9 +1,17 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { logger, resetLogSink, setLogSink, type LogEntry } from "../logger";
+import {
+  logger,
+  resetLogSink,
+  setLogSink,
+  type LogEntry,
+  type MetricEntry,
+} from "../logger";
 
 describe("logger", () => {
   afterEach(() => {
     resetLogSink();
+    vi.unstubAllEnvs();
+    vi.resetModules();
   });
 
   it("routes all supported levels through the configured sink", () => {
@@ -39,5 +47,47 @@ describe("logger", () => {
       }),
     );
     window.removeEventListener("fluxora:log", handler);
+  });
+
+  it("dispatches metrics to the browser boundary by default", () => {
+    const handler = vi.fn();
+    window.addEventListener("fluxora:metric", handler);
+
+    logger.metric("LCP", 1200, { route: "/app" });
+
+    expect(handler).toHaveBeenCalledWith(
+      expect.objectContaining({
+        detail: expect.objectContaining({
+          name: "LCP",
+          value: 1200,
+          context: { route: "/app" },
+        }),
+      }),
+    );
+    const detail = handler.mock.calls[0][0].detail as MetricEntry;
+    expect(detail.timestamp.length).toBeGreaterThan(0);
+    window.removeEventListener("fluxora:metric", handler);
+  });
+
+  it("emits metrics in production even when no log level is configured", async () => {
+    vi.stubEnv("PROD", true);
+    vi.stubEnv("VITE_LOG_LEVEL", "");
+    vi.resetModules();
+    const {
+      logger: prodLogger,
+      resetLogSink: resetProdSink,
+      setLogSink: setProdSink,
+    } = await import("../logger");
+    const entries: LogEntry[] = [];
+    setProdSink((entry) => entries.push(entry));
+
+    prodLogger.info("filtered out");
+    prodLogger.metric("INP", 80, { route: "/app" });
+
+    expect(entries.filter((entry) => !entry.metric)).toEqual([]);
+    expect(entries).toHaveLength(1);
+    expect(entries[0].metric).toEqual({ name: "INP", value: 80 });
+    expect(entries[0].context).toEqual({ route: "/app" });
+    resetProdSink();
   });
 });

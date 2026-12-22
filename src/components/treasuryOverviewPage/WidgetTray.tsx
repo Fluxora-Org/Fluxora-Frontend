@@ -1,9 +1,17 @@
 import { Metric } from "./Metric";
 import { Plus } from "lucide-react";
 import React from "react";
+import { useI18n } from "../../i18n";
+
+/**
+ * What the tray needs to show for a hidden widget. Metric cards pass their
+ * `Metric`; non-metric widgets (e.g. the asset treemap) pass just an icon and
+ * label.
+ */
+export type TrayWidget = Pick<Metric, "icon" | "label" | "labelKey">;
 
 interface WidgetTrayProps {
-  hiddenWidgets: { metric: Metric; id: string }[];
+  hiddenWidgets: { metric: TrayWidget; id: string }[];
   onRestore: (id: string) => void;
   onResetAll?: () => void;
   onDragOver?: (e: React.DragEvent, id: string) => void;
@@ -23,9 +31,10 @@ export default function WidgetTray({
   onDrop = () => {},
   invalidDragOverId = null,
 }: WidgetTrayProps) {
+  const { t } = useI18n();
   return (
     <section
-      aria-label="Add widgets"
+      aria-label={t("treasury.widgetTray.sectionAria")}
       style={{
         backgroundColor: "var(--color-bg-secondary)",
         border: "1px solid var(--color-border-default)",
@@ -54,7 +63,7 @@ export default function WidgetTray({
               gap: "var(--space-sm)",
             }}
           >
-            Customize Dashboard Widgets
+            {t("treasury.widgetTray.title")}
           </h3>
           <p
             style={{
@@ -64,8 +73,8 @@ export default function WidgetTray({
             }}
           >
             {hiddenWidgets.length > 0
-              ? "Select which metrics are displayed on your treasury grid."
-              : "All metrics are currently active on your dashboard."}
+              ? t("treasury.widgetTray.descHasHidden")
+              : t("treasury.widgetTray.descAllActive")}
           </p>
         </div>
         {onResetAll && (
@@ -91,7 +100,7 @@ export default function WidgetTray({
               e.currentTarget.style.color = "var(--color-text-secondary)";
             }}
           >
-            Reset Layout
+            {t("treasury.widgetTray.resetLayout")}
           </button>
         )}
       </div>
@@ -106,6 +115,7 @@ export default function WidgetTray({
         >
           {hiddenWidgets.map(({ metric, id }) => {
             const isInvalidDragOver = invalidDragOverId === id;
+            const displayLabel = metric.labelKey ? t(metric.labelKey) : metric.label;
             return (
               <div
                 key={id}
@@ -133,11 +143,11 @@ export default function WidgetTray({
                     color: "var(--color-text-primary)",
                   }}
                 >
-                  {metric.label}
+                  {displayLabel}
                 </span>
                 <button
                   onClick={() => onRestore(id)}
-                  aria-label={`Restore ${metric.label} widget`}
+                  aria-label={t("treasury.widgetTray.restoreAria", { label: displayLabel })}
                   style={{
                     display: "inline-flex",
                     alignItems: "center",
@@ -160,7 +170,7 @@ export default function WidgetTray({
                   }}
                 >
                   <Plus size={14} aria-hidden="true" />
-                  Add
+                  {t("treasury.widgetTray.addBtn")}
                 </button>
               </div>
             );

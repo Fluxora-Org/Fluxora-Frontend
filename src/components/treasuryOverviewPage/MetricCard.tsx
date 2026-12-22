@@ -22,6 +22,7 @@ import { Metric } from "./Metric";
 import Sparkline from "./Sparkline";
 import { formatAssetAmount } from "../../lib/formatters";
 import { useOptionalTheme } from "../../theme/ThemeProvider";
+import { useI18n } from "../../i18n";
 import { GripVertical, MoreVertical } from "lucide-react";
 import React, { useState, useEffect } from "react";
 
@@ -40,6 +41,12 @@ export interface MetricCardProps extends Metric {
   onHide?: () => void;
   currentSize?: "1x1" | "2x1";
   reorderButtons?: React.ReactNode;
+  /**
+   * Custom widget body (e.g. a chart). When provided it replaces the value,
+   * sparkline and description block; the card chrome (drag handle, move and
+   * kebab menus) is unchanged.
+   */
+  children?: React.ReactNode;
   moveMenuOptions?: {
     onMoveLeft?: () => void;
     onMoveRight?: () => void;
@@ -55,8 +62,10 @@ export interface MetricCardProps extends Metric {
 export default function MetricCard({
   icon,
   label,
+  labelKey,
   value,
   desc,
+  descKey,
   trend,
   tokens,
   draggable = false,
@@ -73,8 +82,12 @@ export default function MetricCard({
   currentSize = "1x1",
   reorderButtons,
   moveMenuOptions,
+  children,
 }: MetricCardProps) {
+  const { t } = useI18n();
   const { theme } = useOptionalTheme();
+  const displayLabel = labelKey ? t(labelKey) : label;
+  const displayDesc = descKey ? t(descKey) : desc;
   const [canDrag, setCanDrag] = useState(false);
   const [isMoveMenuOpen, setIsMoveMenuOpen] = useState(false);
   
@@ -146,7 +159,7 @@ export default function MetricCard({
       className={`flex flex-col rounded-xl p-6 h-full metric-card-wrapper ${theme === "cyberpunk" ? "cyberpunk-skin" : ""} ${className}`}
       data-skin={theme === "cyberpunk" ? "cyberpunk" : undefined}
       role="group"
-      aria-label={label}
+      aria-label={displayLabel}
       draggable={draggable && canDrag}
       onDragStart={onDragStart}
       onDragEnd={(e) => {
@@ -201,7 +214,7 @@ export default function MetricCard({
           <div style={{ position: "relative" }}>
             <button
               className="keyboard-move-btn"
-              aria-label={`Move ${label} widget`}
+              aria-label={t("treasury.metricCard.moveWidgetAria", { label: displayLabel })}
               aria-haspopup="menu"
               aria-expanded={isMoveMenuOpen}
               onClick={(e) => {
@@ -220,7 +233,7 @@ export default function MetricCard({
                 alignItems: "center",
               }}
             >
-              Move
+              {t("treasury.metricCard.moveBtn")}
             </button>
 
             {isMoveMenuOpen && (
@@ -269,7 +282,7 @@ export default function MetricCard({
                     e.currentTarget.style.backgroundColor = "transparent";
                   }}
                 >
-                  Move Left
+                  {t("treasury.metricCard.moveLeft")}
                 </button>
                 <button
                   role="menuitem"
@@ -297,7 +310,7 @@ export default function MetricCard({
                     e.currentTarget.style.backgroundColor = "transparent";
                   }}
                 >
-                  Move Right
+                  {t("treasury.metricCard.moveRight")}
                 </button>
                 <button
                   role="menuitem"
@@ -325,7 +338,7 @@ export default function MetricCard({
                     e.currentTarget.style.backgroundColor = "transparent";
                   }}
                 >
-                  Move Up
+                  {t("treasury.metricCard.moveUp")}
                 </button>
                 <button
                   role="menuitem"
@@ -353,7 +366,7 @@ export default function MetricCard({
                     e.currentTarget.style.backgroundColor = "transparent";
                   }}
                 >
-                  Move Down
+                  {t("treasury.metricCard.moveDown")}
                 </button>
               </div>
             )}
@@ -392,7 +405,7 @@ export default function MetricCard({
         {(onResize || onHide) && (
           <button
             onClick={(e) => openMenu(e, true)}
-            aria-label={`Menu for ${label}`}
+            aria-label={t("treasury.metricCard.menuAria", { label: displayLabel })}
             style={{
               background: "none",
               border: "none",
@@ -433,9 +446,15 @@ export default function MetricCard({
           minWidth: 0,
         }}
       >
-        {label}
+        {displayLabel}
       </div>
 
+      {children !== undefined ? (
+        <div className="metric-card-body" style={{ minWidth: 0, flex: 1 }}>
+          {children}
+        </div>
+      ) : (
+      <>
       <div
         className="text-2xl font-semibold leading-8 mb-2 flex flex-col gap-1"
         style={{
@@ -466,7 +485,7 @@ export default function MetricCard({
       {trend && trend.length >= 2 && (
         <div
           style={{ marginBottom: "var(--space-sm)" }}
-          aria-label="Rate of change sparkline"
+          aria-label={t("treasury.metricCard.sparklineAria")}
         >
           <Sparkline data={trend} />
         </div>
@@ -476,8 +495,10 @@ export default function MetricCard({
         className="text-sm leading-5 mt-auto"
         style={{ color: "var(--color-text-secondary)", pointerEvents: "none" }}
       >
-        {desc}
+        {displayDesc}
       </p>
+      </>
+      )}
 
       {/* Shared Kebab / Context Menu Popup */}
       {menuState.isOpen && (
@@ -528,9 +549,9 @@ export default function MetricCard({
                 e.currentTarget.style.backgroundColor = "transparent";
               }}
             >
-              <span>Resize</span>
+              <span>{t("treasury.metricCard.resize")}</span>
               <span style={{ color: "var(--color-text-secondary)", font: "var(--font-label-sm)", marginLeft: "var(--space-sm)" }}>
-                {currentSize === "1x1" ? "to 2x1" : "to 1x1"}
+                {currentSize === "1x1" ? t("treasury.metricCard.resizeTo2x1") : t("treasury.metricCard.resizeTo1x1")}
               </span>
             </button>
           )}
@@ -559,7 +580,7 @@ export default function MetricCard({
                 e.currentTarget.style.backgroundColor = "transparent";
               }}
             >
-              Hide widget
+              {t("treasury.metricCard.hideWidget")}
             </button>
           )}
         </div>

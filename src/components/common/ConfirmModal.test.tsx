@@ -1,7 +1,8 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import { ConfirmModal } from "./ConfirmModal";
+import { getContrastRatio, WCAG_AA_NORMAL_TEXT_RATIO } from "../../utils/contrastUtils";
+import { ConfirmModal, type TransactionStatus } from "./ConfirmModal";
 
 const modalProps = {
   isOpen: true,
@@ -99,6 +100,18 @@ describe("ConfirmModal keyboard accessibility", () => {
     await user.keyboard("{Escape}");
 
     expect(onCancel).not.toHaveBeenCalled();
+  });
+
+  it("keeps focus in the dialog while a transaction becomes pending", async () => {
+    const { rerender } = render(<ConfirmModal {...modalProps} />);
+    const dialog = screen.getByRole("dialog");
+    const confirmButton = screen.getByRole("button", { name: "Confirm" });
+
+    await waitFor(() => expect(confirmButton).toHaveFocus());
+    rerender(<ConfirmModal {...modalProps} status="pending" />);
+
+    await waitFor(() => expect(dialog).toHaveFocus());
+    expect(document.activeElement).toBe(dialog);
   });
 });
 
@@ -204,5 +217,61 @@ describe("ConfirmModal transaction announcements", () => {
       />,
     );
     expect(screen.getByRole("status")).toHaveTextContent("Transfer failed.");
+  });
+});
+
+describe("ConfirmModal theme tokens and contrast", () => {
+  const paletteClassPattern = /(red|green|gray)-\d{2,3}/;
+
+  it.each<{ label: string; status: TransactionStatus; destructive?: boolean }>([
+    { label: "idle neutral", status: "idle", destructive: false },
+    { label: "idle destructive", status: "idle", destructive: true },
+    { label: "pending", status: "pending" },
+    { label: "success", status: "success" },
+    { label: "error", status: "error" },
+  ])(
+    "renders $label variant without hardcoded Tailwind palette colour classes",
+    ({ status, destructive }) => {
+      const { container } = render(
+        <ConfirmModal
+          {...modalProps}
+          status={status}
+          destructive={destructive}
+          onRetry={vi.fn()}
+        />,
+      );
+
+      const allElements = [container, ...container.querySelectorAll("*")];
+      for (const el of allElements) {
+        const className =
+          typeof el.className === "string"
+            ? el.className
+            : el.getAttribute("class") ?? "";
+        expect(className).not.toMatch(paletteClassPattern);
+      }
+    },
+  );
+
+  it("uses theme tokens on the destructive confirm button with >= 4.5:1 text contrast in light and dark themes", () => {
+    render(<ConfirmModal {...modalProps} destructive />);
+
+    const confirmButton = screen.getByRole("button", { name: "Confirm" });
+    expect(confirmButton).toHaveClass("bg-[var(--status-error)]");
+    expect(confirmButton).toHaveClass("text-[var(--color-cta-primary-text)]");
+
+    // Token values from src/design-tokens.css:
+    // --color-cta-primary-text: #04131a (shared across light & dark)
+    // Light theme --status-error -> var(--color-danger): #ef4444
+    // Dark theme --status-error: #ff6b6b
+    const dangerButtonText = "#04131a";
+    const lightStatusErrorBg = "#ef4444";
+    const darkStatusErrorBg = "#ff6b6b";
+
+    expect(getContrastRatio(dangerButtonText, lightStatusErrorBg)).toBeGreaterThanOrEqual(
+      WCAG_AA_NORMAL_TEXT_RATIO,
+    );
+    expect(getContrastRatio(dangerButtonText, darkStatusErrorBg)).toBeGreaterThanOrEqual(
+      WCAG_AA_NORMAL_TEXT_RATIO,
+    );
   });
 });

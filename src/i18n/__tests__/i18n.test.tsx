@@ -1,9 +1,17 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, afterEach } from "vitest";
+import { act, render, screen } from "@testing-library/react";
 
 vi.unmock("../index");
 
-import { translate, escapeHtml } from "../index";
+import {
+  I18nProvider,
+  LOCALE_STORAGE_KEY,
+  translate,
+  escapeHtml,
+  useI18n,
+} from "../index";
 import { en } from "../en";
+import { es } from "../es";
 
 describe("i18n translate helper", () => {
   it("resolves exact translation keys from catalog", () => {
@@ -59,6 +67,154 @@ describe("i18n translate helper", () => {
 
     expect(singular).toBe("month");
     expect(plural).toBe("months");
+  });
+
+  it("uses Intl plural rules for English, Spanish, and the pseudo-locale", () => {
+    const spanishCatalog = { ...en, ...es };
+
+    expect(translate(en, en, "createStream.duration.day", { count: 1 }, "en")).toBe(
+      "day"
+    );
+    expect(
+      translate(spanishCatalog, en, "createStream.duration.day", { count: 1 }, "es")
+    ).toBe("día");
+    expect(
+      translate(spanishCatalog, en, "createStream.duration.day", { count: 2 }, "es")
+    ).toBe("días");
+    expect(translate(en, en, "createStream.duration.day", { count: 1 }, "zx")).toBe(
+      "day"
+    );
+  });
+
+  it("falls back to _other when the locale's _zero plural key is missing", () => {
+    const result = translate(
+      en,
+      en,
+      "createStream.duration.day",
+      { count: 0 },
+      "ar"
+    );
+
+    expect(result).toBe("days");
+  });
+
+  it("preserves an intentionally empty active-catalog plural translation", () => {
+    const emptyTranslationCatalog = {
+      ...en,
+      "createStream.duration.day_one": "",
+    };
+
+    expect(
+      translate(emptyTranslationCatalog, en, "createStream.duration.day", {
+        count: 1,
+      })
+    ).toBe("");
+  });
+});
+
+function LocaleProbe() {
+  const { locale, t } = useI18n();
+  return (
+    <div>
+      <span data-testid="locale">{locale}</span>
+      <span data-testid="title">{t("createStream.title")}</span>
+    </div>
+  );
+}
+
+describe("I18nProvider cross-tab locale sync", () => {
+  afterEach(() => {
+    window.localStorage.clear();
+    document.documentElement.lang = "";
+  });
+
+  const dispatchLocaleChange = (newValue: string) => {
+    act(() => {
+      window.dispatchEvent(
+        new StorageEvent("storage", {
+          key: LOCALE_STORAGE_KEY,
+          newValue,
+        }),
+      );
+    });
+  };
+
+  it("updates the locale, document lang and rendered text from a storage event", () => {
+    render(
+      <I18nProvider>
+        <LocaleProbe />
+      </I18nProvider>,
+    );
+
+    expect(screen.getByTestId("title")).toHaveTextContent("Create stream");
+    expect(document.documentElement.lang).toBe("en");
+
+    dispatchLocaleChange("es");
+
+    expect(screen.getByTestId("locale")).toHaveTextContent("es");
+    expect(screen.getByTestId("title")).toHaveTextContent("Crear flujo");
+    expect(document.documentElement.lang).toBe("es");
+  });
+
+  it("ignores invalid values written by other tabs", () => {
+    render(
+      <I18nProvider>
+        <LocaleProbe />
+      </I18nProvider>,
+    );
+
+    dispatchLocaleChange("fr");
+    dispatchLocaleChange("not-a-locale");
+
+    expect(screen.getByTestId("locale")).toHaveTextContent("en");
+    expect(screen.getByTestId("title")).toHaveTextContent("Create stream");
+    expect(document.documentElement.lang).toBe("en");
+  });
+
+  it("ignores the dev-only zx locale from another tab", () => {
+    render(
+      <I18nProvider>
+        <LocaleProbe />
+      </I18nProvider>,
+    );
+
+    dispatchLocaleChange("zx");
+
+    expect(screen.getByTestId("locale")).toHaveTextContent("en");
+    expect(screen.getByTestId("title")).toHaveTextContent("Create stream");
+    expect(document.documentElement.lang).toBe("en");
+  });
+
+  it("ignores unrelated storage keys", () => {
+    render(
+      <I18nProvider>
+        <LocaleProbe />
+      </I18nProvider>,
+    );
+
+    act(() => {
+      window.dispatchEvent(
+        new StorageEvent("storage", {
+          key: "some-other-key",
+          newValue: "es",
+        }),
+      );
+    });
+
+    expect(screen.getByTestId("locale")).toHaveTextContent("en");
+  });
+
+  it("removes the storage listener on unmount", () => {
+    const { unmount } = render(
+      <I18nProvider>
+        <LocaleProbe />
+      </I18nProvider>,
+    );
+
+    unmount();
+    dispatchLocaleChange("es");
+
+    expect(document.documentElement.lang).toBe("en");
   });
 });
 

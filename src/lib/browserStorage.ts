@@ -3,6 +3,30 @@ type StorageLike = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 export const ACCOUNT_BROWSER_STORAGE_CLEARED_EVENT =
   "fluxora:account-browser-storage-cleared";
 
+export const LOCALE_STORAGE_KEY = "fluxora:locale";
+export const SHORTCUTS_DISABLED_KEY = "FLUXORA_SHORTCUTS_DISABLED";
+export const ALERTS_STORAGE_KEY = "fluxora.stream-alerts.enabled";
+export const COMMAND_PALETTE_RECENTS_STORAGE_KEY =
+  "fluxora_command_palette_recents";
+
+/** Non-sensitive preference keys preserved when account data is cleared. */
+export const PREFERENCE_STORAGE_KEYS: readonly string[] = [
+  LOCALE_STORAGE_KEY,
+  SHORTCUTS_DISABLED_KEY,
+  ALERTS_STORAGE_KEY,
+  COMMAND_PALETTE_RECENTS_STORAGE_KEY,
+  "theme",
+  "easy-read-font",
+  "theme:custom",
+  "fluxora:treasury:heatmap-view",
+  "fluxora:treasury:sankey-view",
+  "fluxora:treasury:widget-layout",
+  "toast-sound",
+  "pwa-banner-dismissed",
+  "fluxora_onboarding_progress",
+  "fluxora_onboarding_dismissed",
+];
+
 const fallbackValues = new WeakMap<object, Map<string, string>>();
 
 function getFallbackValues(storage: object): Map<string, string> {
@@ -102,8 +126,12 @@ export function clearAccountBrowserStorage(): void {
     "fluxora_offline_queue",
     "fluxora_pending_stream_tx",
     "fluxora_optimistic_operations",
+    // Legacy key no longer written; kept so disconnect purges old data.
     "fluxora.recent-created-streams",
     "fluxora_address_book",
+    // Legacy keys from the pre-WebAuthn local security gate. The gate now
+    // keeps credential and PIN-verifier state in memory only; these keys are
+    // still cleared so old plaintext PINs are purged from existing browsers.
     "fluxora_backup_pin",
     "fluxora_biometric_enrolled",
     "fluxora_security_gate_enabled",
@@ -167,4 +195,50 @@ export function createStorageWriteStatus() {
       set("unknown");
     },
   };
+}
+
+export const MAX_COMMAND_PALETTE_RECENTS = 5;
+
+/** Read stored recent command palette item IDs (up to MAX_COMMAND_PALETTE_RECENTS). */
+export function getRecentPaletteItemIds(
+  storage: Pick<Storage, "getItem"> | null = getBrowserStorage("localStorage"),
+): string[] {
+  const raw = readBrowserStorage(COMMAND_PALETTE_RECENTS_STORAGE_KEY, storage);
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      return parsed
+        .filter((id): id is string => typeof id === "string")
+        .slice(0, MAX_COMMAND_PALETTE_RECENTS);
+    }
+  } catch {
+    // Return empty on corrupt storage
+  }
+  return [];
+}
+
+/** Record a recently used palette item ID in MRU order. */
+export function saveRecentPaletteItemId(
+  id: string,
+  storage: StorageLike | null = getBrowserStorage("localStorage"),
+): void {
+  if (!id) return;
+  const current = getRecentPaletteItemIds(storage as Storage);
+  const updated = [id, ...current.filter((existing) => existing !== id)].slice(
+    0,
+    MAX_COMMAND_PALETTE_RECENTS,
+  );
+  writeBrowserStorage(
+    COMMAND_PALETTE_RECENTS_STORAGE_KEY,
+    JSON.stringify(updated),
+    storage,
+  );
+}
+
+/** Clear recently used palette item IDs from storage. */
+export function clearRecentPaletteItemIds(
+  storage: Pick<Storage, "removeItem"> | null = getBrowserStorage("localStorage"),
+): void {
+  removeBrowserStorage(COMMAND_PALETTE_RECENTS_STORAGE_KEY, storage);
 }

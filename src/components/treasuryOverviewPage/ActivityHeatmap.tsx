@@ -1,5 +1,6 @@
-import React, { useState, useEffect, useLayoutEffect, useRef, useCallback } from "react";
+import React, { useState, useLayoutEffect, useRef, useCallback } from "react";
 import type { Stream } from "./Stream";
+import TreasuryChartShell from "./TreasuryChartShell";
 import "./ActivityHeatmap.css";
 
 export interface ActivityHeatmapProps {
@@ -51,14 +52,11 @@ const HeatmapTooltip: React.FC<HeatmapTooltipProps> = ({ activeCell, content }) 
     }
 
     // Compute standard positions relative to viewport (fixed)
-    let tooltipLeft = trigger.left + trigger.width / 2 - tooltipWidth / 2;
-    let tooltipTop = 0;
-
-    if (bestPosition === "top") {
-      tooltipTop = trigger.top - 8 - tooltipHeight;
-    } else {
-      tooltipTop = trigger.bottom + 8;
-    }
+    const tooltipLeft = trigger.left + trigger.width / 2 - tooltipWidth / 2;
+    const tooltipTop =
+      bestPosition === "top"
+        ? trigger.top - 8 - tooltipHeight
+        : trigger.bottom + 8;
 
     // Keep inside viewport with safety margin
     const safetyMargin = 12;
@@ -94,6 +92,7 @@ const HeatmapTooltip: React.FC<HeatmapTooltipProps> = ({ activeCell, content }) 
 };
 
 const LOCAL_STORAGE_KEY = "fluxora:treasury:heatmap-view";
+const HEATMAP_VIEWS = ["heatmap", "table"] as const;
 /** Always-present id for the text-alternative data table referenced by
  *  `aria-describedby` on the heatmap wrapper. */
 const DATA_TABLE_ID = "treasury-activity-heatmap-data-table";
@@ -323,25 +322,10 @@ const Legend: React.FC<LegendProps> = ({ skeleton = false }) => (
 );
 
 export default function ActivityHeatmap({ streams, loading, error, onRetry }: ActivityHeatmapProps) {
-  const [viewMode, setViewMode] = useState<"heatmap" | "table">("heatmap");
   const [hoveredCell, setHoveredCell] = useState<{
     element: HTMLButtonElement;
     label: string;
   } | null>(null);
-
-  // Initialize preference from localStorage on mount
-  useEffect(() => {
-    const saved = localStorage.getItem(LOCAL_STORAGE_KEY);
-    if (saved === "table" || saved === "heatmap") {
-      setViewMode(saved);
-    }
-  }, []);
-
-  const handleToggle = () => {
-    const nextMode = viewMode === "heatmap" ? "table" : "heatmap";
-    setViewMode(nextMode);
-    localStorage.setItem(LOCAL_STORAGE_KEY, nextMode);
-  };
 
   // Stable across renders (empty dep arrays) so `HeatmapCell`'s
   // `React.memo` comparison isn't defeated by new function identities on
@@ -356,29 +340,6 @@ export default function ActivityHeatmap({ streams, loading, error, onRetry }: Ac
     setHoveredCell({ element: e.currentTarget, label: e.currentTarget.getAttribute("aria-label") || "" });
   }, []);
   const handleCellBlur = useCallback(() => setHoveredCell(null), []);
-
-  if (error) {
-    return (
-      <div className="activity-heatmap-container" data-activity-tone="error">
-        <div className="activity-heatmap-header">
-          <h3 className="activity-heatmap-title">Treasury Activity</h3>
-          <button disabled className="ui-secondary-control text-xs" style={{ opacity: 0.5 }}>
-            View as table
-          </button>
-        </div>
-        <div className="heatmap-error-content" style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: "2rem 0" }}>
-          <p role="alert" className="text-sm text-red-600" style={{ color: "var(--color-danger)", marginBottom: onRetry ? "1rem" : 0 }}>
-            {error}
-          </p>
-          {onRetry && (
-            <button onClick={onRetry} type="button" className="ui-secondary-control text-xs">
-              Retry
-            </button>
-          )}
-        </div>
-      </div>
-    );
-  }
 
   // Generate date range for the trailing 12 weeks (84 days) ending today
   const today = new Date();
@@ -398,44 +359,7 @@ export default function ActivityHeatmap({ streams, loading, error, onRetry }: Ac
     });
   }
 
-  const tone = loading ? "no-activity" : getActivityTone(counts);
-
-  if (loading) {
-    return (
-      <div className="activity-heatmap-container" data-activity-tone="loading">
-        {/*
-         * AT-only loading announcement. Matches the pattern already used by
-         * `TreasuryOverviewLoading` and `StreamsLoading`: a single sr-only
-         * `role="status"` node so screen-reader users hear one announcement
-         * when the panel mounts, instead of 84 phantom skeleton buttons.
-         */}
-        <span role="status" className="sr-only">
-          Loading treasury activity…
-        </span>
-        <div className="activity-heatmap-header">
-          <h3 className="activity-heatmap-title">Treasury Activity</h3>
-          <button disabled className="ui-secondary-control text-xs" style={{ opacity: 0.5 }}>
-            View as table
-          </button>
-        </div>
-        <div className="heatmap-grid-scroll-wrapper">
-          <div className="heatmap-grid-scroll-content">
-            <div className="heatmap-grid" aria-hidden="true">
-              {Array.from({ length: 84 }).map((_, idx) => (
-                <button
-                  key={idx}
-                  disabled
-                  className="heatmap-cell heatmap-cell--level-0 skeleton-pulse"
-                  tabIndex={-1}
-                />
-              ))}
-            </div>
-          </div>
-        </div>
-        <Legend skeleton />
-      </div>
-    );
-  }
+  const tone = error ? "error" : loading ? "loading" : getActivityTone(counts);
 
   const activeDays = dates
     .map((d) => {
@@ -449,128 +373,154 @@ export default function ActivityHeatmap({ streams, loading, error, onRetry }: Ac
   const heatmapAriaLabel = `Treasury Activity Heatmap: trailing 12 weeks of stream-creation and withdrawal events ending ${endDateStr}. ${totalEvents} ${totalEvents === 1 ? "event" : "events"} across ${activeDays.length} ${activeDays.length === 1 ? "active day" : "active days"}. Use Tab to focus each day cell, or use the View as table toggle for a sortable list.`;
 
   return (
-    <div className="activity-heatmap-container" data-activity-tone={tone}>
-      <div className="activity-heatmap-header">
-        <h3 className="activity-heatmap-title">Treasury Activity</h3>
-        <button
-          onClick={handleToggle}
-          className="ui-secondary-control text-xs"
-        >
-          {viewMode === "heatmap" ? "View as table" : "View as heatmap"}
-        </button>
-      </div>
-
-      {viewMode === "table" ? (
-        <div className="heatmap-table-wrapper">
-          <table
-            role="table"
-            className="heatmap-table"
-            aria-label="Treasury activity, by date (oldest to newest), with stream-event counts"
-          >
-            <thead>
-              <tr>
-                <th scope="col">Date</th>
-                <th scope="col">Stream Events</th>
-              </tr>
-            </thead>
-            <tbody>
-              {activeDays.length > 0 ? (
-                activeDays.map((day) => (
-                  <tr key={day.dateStr}>
-                    <td>{day.dateStr}</td>
-                    <td>{day.count}</td>
-                  </tr>
-                ))
-              ) : (
-                <tr>
-                  <td colSpan={2} style={{ textAlign: "center", color: "var(--color-text-secondary)" }}>
-                    No activity recorded in the trailing 12 weeks.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      ) : (
-        <div
-          className="heatmap-visual-wrapper"
-          role="img"
-          aria-label={heatmapAriaLabel}
-          aria-describedby={DATA_TABLE_ID}
-        >
+    <TreasuryChartShell
+      title="Treasury Activity"
+      loading={loading}
+      loadingLabel="Loading treasury activity…"
+      loadingFallback={
+        <>
           <div className="heatmap-grid-scroll-wrapper">
             <div className="heatmap-grid-scroll-content">
-              <div className="heatmap-grid">
+              <div className="heatmap-grid" aria-hidden="true">
+                {Array.from({ length: 84 }).map((_, idx) => (
+                  <button
+                    key={idx}
+                    disabled
+                    className="heatmap-cell heatmap-cell--level-0 skeleton-pulse"
+                    tabIndex={-1}
+                  />
+                ))}
+              </div>
+            </div>
+          </div>
+          <Legend skeleton />
+        </>
+      }
+      showDisabledToggleOnLoading
+      error={error}
+      onRetry={onRetry}
+      showDisabledToggleOnError
+      storageKey={LOCAL_STORAGE_KEY}
+      views={HEATMAP_VIEWS}
+      className="activity-heatmap-container"
+      headerClassName="activity-heatmap-header"
+      titleClassName="activity-heatmap-title"
+      errorContainerClassName="heatmap-error-content"
+      containerProps={{ "data-activity-tone": tone }}
+      renderViews={{
+        table: () => (
+          <div className="heatmap-table-wrapper">
+            <table
+              role="table"
+              className="heatmap-table"
+              aria-label="Treasury activity, by date (oldest to newest), with stream-event counts"
+            >
+              <thead>
+                <tr>
+                  <th scope="col">Date</th>
+                  <th scope="col">Stream Events</th>
+                </tr>
+              </thead>
+              <tbody>
+                {activeDays.length > 0 ? (
+                  activeDays.map((day) => (
+                    <tr key={day.dateStr}>
+                      <td>{day.dateStr}</td>
+                      <td>{day.count}</td>
+                    </tr>
+                  ))
+                ) : (
+                  <tr>
+                    <td colSpan={2} style={{ textAlign: "center", color: "var(--color-text-secondary)" }}>
+                      No activity recorded in the trailing 12 weeks.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        ),
+        heatmap: () => (
+          <div
+            className="heatmap-visual-wrapper"
+            role="img"
+            aria-label={heatmapAriaLabel}
+            aria-describedby={DATA_TABLE_ID}
+          >
+            <div className="heatmap-grid-scroll-wrapper">
+              <div className="heatmap-grid-scroll-content">
+                <div className="heatmap-grid">
+                  {dates.map((date) => {
+                    const formatted = formatDate(date);
+                    const count = counts[formatted] || 0;
+                    const level = getIntensityLevel(count);
+                    const label = getCellLabel(formatted, count);
+
+                    return (
+                      <HeatmapCell
+                        key={formatted}
+                        level={level}
+                        label={label}
+                        onMouseEnter={handleCellMouseEnter}
+                        onMouseLeave={handleCellMouseLeave}
+                        onFocus={handleCellFocus}
+                        onBlur={handleCellBlur}
+                      />
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            {/*
+             * Always-present text-alternative data table — referenced by
+             * `aria-describedby` on the heatmap wrapper. In heatmap mode it is
+             * rendered with the project's global `.sr-only` utility so it stays
+             * in the accessibility tree without cluttering the visual layout.
+             * Mirrors every one of the 84 trailing days, regardless of activity,
+             * so AT users never rely on color alone to recover the data.
+             */}
+            <table
+              id={DATA_TABLE_ID}
+              role="table"
+              className="sr-only heatmap-data-table"
+            >
+              <caption>
+                Treasury stream activity by day for the trailing 12 weeks
+                ending {endDateStr}.
+              </caption>
+              <thead>
+                <tr>
+                  <th scope="col">Date</th>
+                  <th scope="col">Stream events</th>
+                  <th scope="col">Activity level</th>
+                </tr>
+              </thead>
+              <tbody>
                 {dates.map((date) => {
                   const formatted = formatDate(date);
                   const count = counts[formatted] || 0;
                   const level = getIntensityLevel(count);
-                  const label = getCellLabel(formatted, count);
-
                   return (
-                    <HeatmapCell
-                      key={formatted}
-                      level={level}
-                      label={label}
-                      onMouseEnter={handleCellMouseEnter}
-                      onMouseLeave={handleCellMouseLeave}
-                      onFocus={handleCellFocus}
-                      onBlur={handleCellBlur}
-                    />
+                    <tr key={formatted}>
+                      <td>{formatted}</td>
+                      <td>{count}</td>
+                      <td>{INTENSITY_LABELS[level]}</td>
+                    </tr>
                   );
                 })}
-              </div>
-            </div>
+              </tbody>
+            </table>
+
+            <Legend />
+            <HeatmapTooltip
+              activeCell={hoveredCell ? hoveredCell.element : null}
+              content={hoveredCell ? hoveredCell.label : ""}
+            />
           </div>
-
-          {/*
-           * Always-present text-alternative data table — referenced by
-           * `aria-describedby` on the heatmap wrapper. In heatmap mode it is
-           * rendered with the project's global `.sr-only` utility so it stays
-           * in the accessibility tree without cluttering the visual layout.
-           * Mirrors every one of the 84 trailing days, regardless of activity,
-           * so AT users never rely on color alone to recover the data.
-           */}
-          <table
-            id={DATA_TABLE_ID}
-            role="table"
-            className="sr-only heatmap-data-table"
-          >
-            <caption>
-              Treasury stream activity by day for the trailing 12 weeks
-              ending {endDateStr}.
-            </caption>
-            <thead>
-              <tr>
-                <th scope="col">Date</th>
-                <th scope="col">Stream events</th>
-                <th scope="col">Activity level</th>
-              </tr>
-            </thead>
-            <tbody>
-              {dates.map((date) => {
-                const formatted = formatDate(date);
-                const count = counts[formatted] || 0;
-                const level = getIntensityLevel(count);
-                return (
-                  <tr key={formatted}>
-                    <td>{formatted}</td>
-                    <td>{count}</td>
-                    <td>{INTENSITY_LABELS[level]}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-
-          <Legend />
-          <HeatmapTooltip
-            activeCell={hoveredCell ? hoveredCell.element : null}
-            content={hoveredCell ? hoveredCell.label : ""}
-          />
-        </div>
-      )}
-    </div>
+        ),
+      }}
+    />
   );
 }
 

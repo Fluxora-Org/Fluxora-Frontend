@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from "react";
 import { Mic, MicOff, Loader2, Check, AlertCircle, HelpCircle } from "lucide-react";
 import { useVoiceContext } from "./VoiceContext";
 import { clsx } from "clsx";
+import { VOICE_STATUS_TOKENS } from "./voiceStatusTokens";
 
 export interface VoiceMicButtonProps {
   /** Visual variant: 'navbar' button or 'sidebar' full width link */
@@ -51,6 +52,7 @@ export const VoiceMicButton: React.FC<VoiceMicButtonProps> = ({
   const isDenied = state === "permission-denied";
   const isUnsupported = state === "unsupported-browser" || !isSupported;
   const isConfirming = state === "confirming-destructive";
+  const statusTokens = VOICE_STATUS_TOKENS[state] ?? VOICE_STATUS_TOKENS.idle;
 
   // ── aria-live announcer ──────────────────────────────────────────────────
   // We maintain a local live region in the button's DOM neighbourhood so
@@ -92,26 +94,26 @@ export const VoiceMicButton: React.FC<VoiceMicButtonProps> = ({
   // ── Icon rendering ───────────────────────────────────────────────────────
   const renderIcon = () => {
     if (isUnsupported || isDenied) {
-      return <MicOff size={18} className="text-[var(--color-danger)]" aria-hidden="true" />;
+      return <MicOff size={18} className={statusTokens.icon} aria-hidden="true" />;
     }
     if (isProcessing) {
-      return <Loader2 size={18} className="animate-spin text-[var(--color-accent-primary)]" aria-hidden="true" />;
+      return <Loader2 size={18} className={clsx("animate-spin", statusTokens.icon)} aria-hidden="true" />;
     }
     if (isRecognized) {
-      return <Check size={18} className="text-[var(--color-success)]" aria-hidden="true" />;
+      return <Check size={18} className={statusTokens.icon} aria-hidden="true" />;
     }
     if (isUnrecognized) {
-      return <HelpCircle size={18} className="text-[var(--color-warning)]" aria-hidden="true" />;
+      return <HelpCircle size={18} className={statusTokens.icon} aria-hidden="true" />;
     }
     if (isConfirming) {
-      return <AlertCircle size={18} className="text-[var(--color-danger)] animate-pulse" aria-hidden="true" />;
+      return <AlertCircle size={18} className={clsx("animate-pulse", statusTokens.icon)} aria-hidden="true" />;
     }
     return (
       <Mic
         size={18}
         className={clsx(
           "transition-colors",
-          isListening ? "text-white" : "text-[var(--text-secondary)]"
+          isListening ? "text-[var(--color-cta-primary-text)]" : "text-[var(--text-secondary)]"
         )}
         aria-hidden="true"
       />
@@ -147,9 +149,9 @@ export const VoiceMicButton: React.FC<VoiceMicButtonProps> = ({
             className={clsx(
               "flex items-center gap-3 px-3 py-2.5 rounded-lg font-medium transition-all group outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] text-left w-full",
               isListening
-                ? "bg-[var(--color-accent-primary)] text-white shadow-md"
+                ? "bg-[var(--color-accent-primary)] text-[var(--color-cta-primary-text)] shadow-md"
                 : isDenied
-                ? "bg-red-500/10 text-[var(--color-danger)] border border-red-500/30"
+                ? "bg-[var(--status-error-bg)] text-[var(--status-error)] border border-[var(--status-error)]"
                 : "text-[var(--muted)] hover:bg-[var(--surface-elevated)] hover:text-[var(--text)]",
               isUnsupported && "opacity-50 cursor-not-allowed",
               className
@@ -158,7 +160,7 @@ export const VoiceMicButton: React.FC<VoiceMicButtonProps> = ({
             <div className="relative flex items-center justify-center">
               {renderIcon()}
               {isListening && (
-                <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-red-500 animate-ping" aria-hidden="true" />
+                <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-[var(--status-error)] animate-ping" aria-hidden="true" />
               )}
             </div>
             <span className="truncate flex-1">
@@ -167,7 +169,7 @@ export const VoiceMicButton: React.FC<VoiceMicButtonProps> = ({
             {/* Non-colour indicator: explicit text badge visible alongside icon */}
             {isListening && (
               <span
-                className="ml-auto text-[10px] font-bold uppercase tracking-wider border border-white/40 rounded px-1 py-0.5 shrink-0"
+                className="ml-auto text-[10px] font-bold uppercase tracking-wider border border-[var(--color-cta-primary-text)] rounded px-1 py-0.5 shrink-0"
                 aria-hidden="true"
               >
                 REC
@@ -203,9 +205,9 @@ export const VoiceMicButton: React.FC<VoiceMicButtonProps> = ({
         className={clsx(
           "relative flex items-center justify-center min-h-[44px] min-w-[44px] rounded-full border transition-all outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]",
           isListening
-            ? "bg-[var(--color-accent-primary)] border-[var(--color-accent-primary)] text-white shadow-[0_0_12px_rgba(0,184,212,0.5)]"
+            ? "bg-[var(--color-accent-primary)] border-[var(--color-accent-primary)] text-[var(--color-cta-primary-text)] shadow-[var(--shadow-accent-primary)]"
             : isDenied
-            ? "border-[var(--color-danger)] bg-red-500/10 text-[var(--color-danger)]"
+            ? "border-[var(--status-error)] bg-[var(--status-error-bg)] text-[var(--status-error)]"
             : isUnsupported
             ? "border-[var(--border-subtle)] text-[var(--text-disabled)] opacity-60 cursor-not-allowed"
             : "border-[var(--navbar-icon-border)] text-[var(--navbar-icon-color)] hover:border-[var(--accent)]/50 hover:text-[var(--accent)]",
@@ -221,7 +223,7 @@ export const VoiceMicButton: React.FC<VoiceMicButtonProps> = ({
         {isListening && (
           <span
             aria-hidden="true"
-            className="absolute -bottom-1 -right-1 flex items-center justify-center w-3.5 h-3.5 rounded-full bg-red-600 border-2 border-[var(--surface)] text-white"
+            className="absolute -bottom-1 -right-1 flex items-center justify-center w-3.5 h-3.5 rounded-full bg-[var(--status-error)] border-2 border-[var(--surface)] text-[var(--color-text-inverse)]"
             style={{ fontSize: "7px", fontWeight: 700, lineHeight: 1 }}
             title="Recording"
           >

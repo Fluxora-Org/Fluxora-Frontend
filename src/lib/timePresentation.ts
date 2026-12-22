@@ -4,10 +4,16 @@
  * Functions for displaying cliff dates, end dates,
  * ledger-relative time information, and canonical UTC timestamps.
  *
- * Issue: #174 Time presentation: cliffs, end dates, and ledger-relative clarity
+ * Issue: #174  Time presentation: cliffs, end dates, and ledger-relative clarity
+ * Issue: #2332 Localize relative times and cliff labels with Intl.RelativeTimeFormat
  */
 
+import { resolveLocale } from "./formatters";
+
 export type CliffStatus = "upcoming" | "passed" | "none";
+
+/** Keys returned by getCliffStatus — callers may translate these via t(). */
+export type CliffLabel = "time.cliff.passed" | "time.cliff.soon" | "time.cliff.upcoming" | "time.cliff.none";
 
 export interface TimeDisplay {
   cliff: string;
@@ -26,6 +32,37 @@ export interface FormatDateOptions {
   timezone?: string;
   timeZone?: string;
   locale?: string;
+}
+
+/** Options accepted by {@link getRelativeTime}. */
+export interface RelativeTimeOptions {
+  /** BCP 47 locale tag (e.g. "es", "en-US"). Defaults to the browser locale via resolveLocale(). */
+  locale?: string;
+  /** Base date for computing the difference. Defaults to `new Date()`. */
+  baseDate?: Date;
+}
+
+// ─── Intl.RelativeTimeFormat cache ──────────────────────────────────────────
+
+/**
+ * Cache of `Intl.RelativeTimeFormat` instances keyed by locale.
+ * Avoids constructing a new formatter on every call.
+ */
+const rtfCache = new Map<string, Intl.RelativeTimeFormat>();
+
+function getRelativeTimeFormatter(locale: string): Intl.RelativeTimeFormat {
+  const cached = rtfCache.get(locale);
+  if (cached) return cached;
+  try {
+    const fmt = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
+    rtfCache.set(locale, fmt);
+    return fmt;
+  } catch {
+    // Locale unsupported — fall back to en-US
+    const fallback = new Intl.RelativeTimeFormat("en-US", { numeric: "auto" });
+    rtfCache.set(locale, fallback);
+    return fallback;
+  }
 }
 
 /**
@@ -172,10 +209,10 @@ export function formatDateWithTimezone(
     }
 
     return formatted;
-  } catch (e) {
+  } catch {
     try {
       return (
-        new Intl.DateTimeFormat("en-US", {
+        new Intl.DateTimeFormat(resolveLocale(), {
           year: "numeric",
           month:
             format === "long"
@@ -193,49 +230,78 @@ export function formatDateWithTimezone(
 }
 
 /**
- * Get relative time string (e.g., "Today", "Tomorrow", "Yesterday", "in 45 days", "3 days ago")
- * Safe against invalid inputs, returning "No date".
+ * Get relative time string using `Intl.RelativeTimeFormat` for the active
+ * locale. Month and year boundaries are calendar-correct (not /30 or /365).
+ *
+ * Returns the catalog fallback `"No date"` sentinel for invalid inputs — the
+ * caller is responsible for passing `options.noDateLabel` (from `t("time.noDate")`)
+ * when a translated sentinel is required.
+ *
+ * @param dateInput   - ISO date string, Unix epoch (seconds or ms), or Date object.
+ * @param options     - `{ locale?, baseDate? }` or a plain `Date` for backwards
+ *                      compat (the old second parameter was `baseDate?: Date`).
  */
 export function getRelativeTime(
   dateInput: string | number | Date | undefined | null,
-  baseDate?: Date,
+  options?: RelativeTimeOptions | Date,
 ): string {
-  const days = getDaysBetween(dateInput, baseDate);
+  // Backwards-compat: old callers pass baseDate as the second argument directly.
+  const opts: RelativeTimeOptions =
+    options instanceof Date ? { baseDate: options } : options ?? {};
 
+  const baseDate = opts.baseDate;
+  const locale = opts.locale ?? resolveLocale();
+
+  const days = getDaysBetween(dateInput, baseDate);
   if (days === null) return "No date";
 
-  if (days === 0) return "Today";
-  if (days === 1) return "Tomorrow";
-  if (days === -1) return "Yesterday";
+  const fmt = getRelativeTimeFormatter(locale);
 
-  if (days > 365) {
-    const years = Math.floor(days / 365);
-    return years === 1 ? "in 1 year" : `in ${years} years`;
+  // Calendar-correct month and year boundaries using UTC dates.
+  const target = parseDateInput(dateInput)!;
+  const base = baseDate ? new Date(baseDate) : getCurrentDate();
+
+  // Intl.RelativeTimeFormat with numeric:"auto" natively yields
+  // "today", "tomorrow", "yesterday" in the target locale for ±0/±1 days.
+  if (Math.abs(days) < 30) {
+    return fmt.format(days, "day");
   }
 
-  if (days > 30) {
-    const months = Math.floor(days / 30);
-    return months === 1 ? "in 1 month" : `in ${months} months`;
+  // Calendar-correct month diff: compare year+month components.
+  const targetY = target.getFullYear();
+  const targetM = target.getMonth();
+  const baseY = base.getFullYear();
+  const baseM = base.getMonth();
+  const monthDiff = (targetY - baseY) * 12 + (targetM - baseM);
+
+  // Stay in months up to 11 full months — switch to years at ±12 months.
+  if (Math.abs(monthDiff) < 12) {
+    // Fall back to days when less than a full month has elapsed.
+    if (monthDiff === 0) return fmt.format(days, "day");
+    return fmt.format(monthDiff, "month");
   }
 
-  if (days > 0) {
-    return days === 1 ? "in 1 day" : `in ${days} days`;
+  // Calendar-correct year diff: whole years, then check whether the
+  // target has reached the same month/day within that year.
+  let yearDiff = targetY - baseY;
+  if (yearDiff > 0) {
+    const anniversaryPassed =
+      targetM > baseM || (targetM === baseM && target.getDate() >= base.getDate());
+    if (!anniversaryPassed) yearDiff -= 1;
+  } else if (yearDiff < 0) {
+    const anniversaryPassed =
+      targetM < baseM || (targetM === baseM && target.getDate() <= base.getDate());
+    if (!anniversaryPassed) yearDiff += 1;
   }
 
-  // Past dates
-  const pastDays = Math.abs(days);
-
-  if (pastDays > 365) {
-    const years = Math.floor(pastDays / 365);
-    return years === 1 ? "1 year ago" : `${years} years ago`;
+  // yearDiff can be 0 when the date is ~11-12 months away but hasn't crossed
+  // the anniversary yet (e.g. June 15 2025 → June 30 2024 = 11.5 months back,
+  // adjusts to 0 years). Fall back to monthDiff so we don't emit "this year".
+  if (yearDiff === 0) {
+    return fmt.format(monthDiff, "month");
   }
 
-  if (pastDays > 30) {
-    const months = Math.floor(pastDays / 30);
-    return months === 1 ? "1 month ago" : `${months} months ago`;
-  }
-
-  return pastDays === 1 ? "1 day ago" : `${pastDays} days ago`;
+  return fmt.format(yearDiff, "year");
 }
 
 /**
@@ -258,26 +324,51 @@ export function getCliffStatus(
 }
 
 /**
- * Get human-readable cliff status text ("passed", "soon", "upcoming", "no cliff")
+ * Get human-readable cliff status text ("passed", "soon", "upcoming", "no cliff").
+ *
+ * To return a translated label, pass a `t` function from `useI18n()`:
+ *
+ * ```ts
+ * const { t } = useI18n();
+ * getCliffStatusText(stream.cliffDate, { t });
+ * ```
+ *
+ * Without a `t` function the English catalog key values are returned verbatim,
+ * preserving backwards compatibility for callers outside the React tree.
  */
 export function getCliffStatusText(
   cliffDate: string | number | Date | undefined | null,
-  baseDate?: Date,
+  options?: { baseDate?: Date; t?: (key: CliffLabel) => string } | Date,
 ): string {
+  // Backwards-compat: old callers pass baseDate as the second argument directly.
+  const opts =
+    options instanceof Date ? { baseDate: options } : options ?? {};
+  const baseDate = opts instanceof Date ? opts : opts.baseDate;
+  const t = opts instanceof Date ? undefined : opts.t;
+
   const status = getCliffStatus(cliffDate, baseDate);
+  const label = (key: CliffLabel) => (t ? t(key) : CLIFF_LABEL_DEFAULTS[key]);
 
   switch (status) {
     case "passed":
-      return "passed";
+      return label("time.cliff.passed");
     case "upcoming": {
       const days = getDaysBetween(cliffDate, baseDate);
-      if (days !== null && days <= 7) return "soon";
-      return "upcoming";
+      if (days !== null && days <= 7) return label("time.cliff.soon");
+      return label("time.cliff.upcoming");
     }
     default:
-      return "no cliff";
+      return label("time.cliff.none");
   }
 }
+
+/** English default values for cliff labels — used when no `t` function is provided. */
+const CLIFF_LABEL_DEFAULTS: Record<CliffLabel, string> = {
+  "time.cliff.passed": "passed",
+  "time.cliff.soon": "soon",
+  "time.cliff.upcoming": "upcoming",
+  "time.cliff.none": "no cliff",
+};
 
 /**
  * Combined time display for stream cards
@@ -411,7 +502,7 @@ export function getBrowserTimezone(): string {
       return "UTC";
     }
     return tz;
-  } catch (e) {
+  } catch {
     return "UTC";
   }
 }
@@ -457,14 +548,14 @@ export function formatNavbarTime(
     }
 
     return formatted;
-  } catch (e) {
+  } catch {
     try {
       const fallbackOptions: Intl.DateTimeFormatOptions = {
         hour: "numeric",
         minute: "2-digit",
         timeZone: "UTC",
       };
-      let formatted = new Intl.DateTimeFormat("en-US", fallbackOptions).format(
+      let formatted = new Intl.DateTimeFormat(resolveLocale(), fallbackOptions).format(
         date,
       );
       if (!options?.compact) {
@@ -490,30 +581,54 @@ export function formatLocalISOWithOffset(
 
   const timezone = tz || getBrowserTimezone();
 
-  if (timezone === "UTC") {
-    return date.toISOString();
-  }
-
   try {
-    const offsetMin = date.getTimezoneOffset();
-    const absOffsetMin = Math.abs(offsetMin);
-    const offsetHours = Math.floor(absOffsetMin / 60);
-    const offsetMinutes = absOffsetMin % 60;
-    const sign = offsetMin <= 0 ? "+" : "-";
-    const pad = (n: number) => String(n).padStart(2, "0");
-
-    const year = date.getFullYear();
-    const month = pad(date.getMonth() + 1);
-    const day = pad(date.getDate());
-    const hours = pad(date.getHours());
-    const minutes = pad(date.getMinutes());
-    const seconds = pad(date.getSeconds());
-
-    const offsetStr = `${sign}${pad(offsetHours)}:${pad(offsetMinutes)}`;
-    return `${year}-${month}-${day}T${hours}:${minutes}:${seconds}${offsetStr}`;
-  } catch (e) {
+    const parts = getZonedDateParts(date, timezone);
+    const offset = getTimezoneOffsetMinutes(date, timezone);
+    return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}:${parts.second}${formatTimezoneOffset(offset)}`;
+  } catch {
     return date.toISOString();
   }
+}
+
+function getZonedDateParts(date: Date, timezone: string): Record<string, string> {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: timezone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(date);
+
+  return Object.fromEntries(
+    parts
+      .filter((part) => part.type !== "literal")
+      .map((part) => [part.type, part.value]),
+  );
+}
+
+function getTimezoneOffsetMinutes(date: Date, timezone: string): number {
+  const parts = getZonedDateParts(date, timezone);
+  const zonedAsUtc = Date.UTC(
+    Number(parts.year),
+    Number(parts.month) - 1,
+    Number(parts.day),
+    Number(parts.hour),
+    Number(parts.minute),
+    Number(parts.second),
+  );
+  const dateToSecond = Math.floor(date.getTime() / 1000) * 1000;
+  return Math.round((zonedAsUtc - dateToSecond) / 60_000);
+}
+
+function formatTimezoneOffset(offsetMinutes: number): string {
+  const sign = offsetMinutes >= 0 ? "+" : "-";
+  const absoluteMinutes = Math.abs(offsetMinutes);
+  const hours = String(Math.floor(absoluteMinutes / 60)).padStart(2, "0");
+  const minutes = String(absoluteMinutes % 60).padStart(2, "0");
+  return `${sign}${hours}:${minutes}`;
 }
 
 /**
@@ -529,9 +644,10 @@ export function getFormattedUTCOffset(
 
   const timezone = tz || getBrowserTimezone();
 
-  if (timezone === "UTC") return "UTC+00:00";
-
   try {
+    return `UTC${formatTimezoneOffset(
+      getTimezoneOffsetMinutes(date, timezone),
+    )}`;
     if (tz && tz !== "UTC") {
       try {
         const utcDateStr = date.toLocaleString("en-US", { timeZone: "UTC" });
@@ -559,7 +675,7 @@ export function getFormattedUTCOffset(
     const sign = offsetMin <= 0 ? "+" : "-";
     const pad = (n: number) => String(n).padStart(2, "0");
     return `UTC${sign}${pad(offsetHours)}:${pad(offsetMinutes)}`;
-  } catch (e) {
+  } catch {
     return "UTC+00:00";
   }
 }

@@ -1,7 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import StreamCreatedModal from "../StreamCreatedModal";
-import { clearRecentCreatedStreams, getRecentCreatedStreams } from "../../../lib/recentCreatedStreams";
 import { defaultStreamCreatedModalProps } from "./testUtils";
 
 /**
@@ -57,7 +56,6 @@ describe("StreamCreatedModal", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    clearRecentCreatedStreams();
   });
 
   afterEach(() => {
@@ -94,16 +92,11 @@ describe("StreamCreatedModal", () => {
     expect(screen.getByRole("button", { name: /copied stream identifier/i })).toBeInTheDocument();
   });
 
-  it("keeps the created stream retrievable after dismissal", () => {
+  it("does not persist created stream details after dismissal", () => {
     render(<StreamCreatedModal {...defaultProps} />);
     fireEvent.click(screen.getByRole("button", { name: /close stream created modal/i }));
 
-    expect(getRecentCreatedStreams()).toEqual([
-      expect.objectContaining({
-        streamId: "STR-123",
-        streamUrl: "https://fluxora.io/stream/STR-123",
-      }),
-    ]);
+    expect(sessionStorage.getItem("fluxora.recent-created-streams")).toBeNull();
   });
 
   it("provides a direct stream details anchor", () => {
