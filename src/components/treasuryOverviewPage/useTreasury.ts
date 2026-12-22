@@ -44,11 +44,16 @@ function readError(error: unknown): string {
  *
  * Accepts an optional `filters` argument that is forwarded to
  * {@link getStreams}. Changes to `filters` trigger an automatic refetch.
+ *
+ * Pass `enabled: false` to keep the hook inert (no requests, `loading: false`).
+ * The Streams page uses this to keep the whole-list `useTreasury` fetch only in
+ * mock mode while live mode pages through the cursor API instead.
  */
 export function useTreasury(
   filters?: StreamsFilters,
   /** Changes when another tab changes the active wallet account. */
   accountContextVersion = 0,
+  enabled = true,
 ): TreasuryData {
   const [metrics, setMetrics] = useState<Metric[]>([]);
   const [streams, setStreams] = useState<StreamRecord[]>([]);
@@ -60,6 +65,11 @@ export function useTreasury(
   const filtersKey = serializeFilters(filters);
 
   useEffect(() => {
+    if (!enabled) {
+      setLoading(false);
+      return undefined;
+    }
+
     const controller = new AbortController();
     const accountChanged = accountContextVersionRef.current !== accountContextVersion;
     accountContextVersionRef.current = accountContextVersion;
@@ -143,7 +153,7 @@ export function useTreasury(
     return () => controller.abort();
   // Account context is intentionally included even where the backend query is
   // not account-filtered: cleanup aborts old-account work before it can commit.
-  }, [accountContextVersion, reloadToken, filtersKey]);
+  }, [accountContextVersion, reloadToken, filtersKey, enabled]);
 
   const refetch = useCallback(() => {
     setReloadToken((token) => token + 1);
