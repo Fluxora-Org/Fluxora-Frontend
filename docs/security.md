@@ -177,3 +177,48 @@ stream's original sender.
 
 Calling any admin entrypoint with a non-existent `stream_id` returns
 `StreamNotFound` without panicking. No storage is written on failure paths.
+
+## Remote Log Transport (#2330)
+
+When `VITE_LOG_ENDPOINT` is set, `src/lib/logTransport.ts` ships browser log
+entries to that endpoint. Without it the transport does not start, so local
+development and builds without the variable send nothing.
+
+### What leaves the browser
+
+| Data | Treatment |
+|---|---|
+| Stellar addresses (`G…`, 56 chars) | Replaced with `[addr:<hash>]` by `redactIdentifiers` |
+| Transaction hashes (64 hex chars) | Replaced with `[tx:<hash>]` |
+| Long base64 / XDR payloads | Replaced with `[xdr:<hash>]` |
+| URL query strings | Removed before redaction, e.g. `https://rpc…/x?account=G…` → `https://rpc…/x` |
+| Context keys `xdr`, `signedXdr`, `secret`, `pin`, `seed` | Dropped entirely (case-insensitive) |
+| Other context values | Walked depth-first with a cycle guard; strings capped at 512 chars |
+| `Error` objects | Reduced to redacted `{ name, message }` |
+
+Redaction reuses `redactIdentifiers` from `src/lib/stellar/telemetry.ts`
+rather than maintaining a second redactor.
+
+### Sampling and batching
+
+- `error` entries are always sent.
+- `warn`, `info` and `debug` entries are sampled (default rate `0.25`).
+- Messages that look security-relevant (CSP violations, blocked requests,
+  tampering, authorisation failures and similar) bypass sampling.
+- Batches flush every 10 s, when 20 entries are queued, and on `pagehide` /
+  a hidden document via `navigator.sendBeacon`, with `fetch(..., { keepalive: true })`
+  as the fallback.
+- The queue holds 200 entries; the oldest entries are dropped on overflow and
+  the drop count travels in the next batch.
+
+### Transport hygiene
+
+- The endpoint must use HTTPS in production builds. `createConfig` raises a
+  `VITE_LOG_ENDPOINT` error for any other scheme, so a misconfigured deployment
+  fails closed at startup.
+- The transport never throws into the caller. Failed batches are re-queued and
+  retried with exponential backoff (capped at five minutes).
+- `setEnabled(false)` clears the queue and stops sending, so a consent UI can
+  switch the transport off at runtime.
+- CSP needs no change: `connect-src 'self' https:` already permits the
+  endpoint.

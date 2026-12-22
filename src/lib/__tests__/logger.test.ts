@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { logger, resetLogSink, setLogSink, type LogEntry } from "../logger";
+import {
+  addLogSink,
+  logger,
+  resetLogSink,
+  setLogSink,
+  type LogEntry,
+} from "../logger";
 
 describe("logger", () => {
   afterEach(() => {
@@ -39,5 +45,33 @@ describe("logger", () => {
       }),
     );
     window.removeEventListener("fluxora:log", handler);
+  });
+
+  it("forwards entries to additional sinks and isolates failing sinks", () => {
+    const primary: LogEntry[] = [];
+    setLogSink((entry) => primary.push(entry));
+
+    const extra = vi.fn();
+    const broken = vi.fn(() => {
+      throw new Error("sink down");
+    });
+    const removeExtra = addLogSink(extra);
+    addLogSink(broken);
+
+    logger.error("composed message", { component: "test" });
+
+    expect(primary).toHaveLength(1);
+    expect(extra).toHaveBeenCalledWith(
+      expect.objectContaining({
+        level: "error",
+        message: "composed message",
+      }),
+    );
+    expect(broken).toHaveBeenCalledTimes(1);
+
+    removeExtra();
+    logger.error("after removal");
+    expect(extra).toHaveBeenCalledTimes(1);
+    expect(primary).toHaveLength(2);
   });
 });

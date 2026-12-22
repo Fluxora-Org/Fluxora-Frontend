@@ -59,6 +59,15 @@ notice instead of silently using an unknown API contract.
 - **Format**: A valid Stellar Contract ID consisting of the character `C` followed by exactly 55 uppercase alphanumeric characters (56 characters total).
 - **Example**: `CBQQXQSQB4GBB5XDPBFWEXTURY5HDG37TIE7YZ3WHP3DXVZQ2E4UHY4Z`
 
+### `VITE_LOG_ENDPOINT`
+- **Purpose**: Optional endpoint that receives sampled, redacted, batched browser log entries from `src/lib/logTransport.ts`. Without it, the transport does not start and log entries stay local.
+- **Required/Optional**: Optional. Defaults to unset (transport disabled).
+- **Behaviour**: `error` entries are always sent. Other levels are sampled (`sampleRate`, default `0.25`), but security-relevant messages are never dropped. Batches flush every 10 s, when 20 entries are queued, and on `pagehide` via `navigator.sendBeacon`.
+- **Redaction**: Stellar addresses, transaction hashes and XDR are hashed with `redactIdentifiers`; URL query strings are stripped; keys named `xdr`, `signedXdr`, `secret`, `pin` and `seed` are dropped; strings are capped at 512 characters.
+- **Format**: Absolute URL. It must use HTTPS in production builds, and HTTP is only accepted for localhost during development.
+- **CSP**: Covered by the existing `connect-src 'self' https:` directive; no CSP change is needed.
+- **Example**: `VITE_LOG_ENDPOINT=https://logs.fluxora.example.com/ingest`
+
 ### `VITE_USE_MOCKS`
 - **Purpose**: Enables local client-side mocks for wallet interactions and API services, which is useful for testing without active RPC/Stellar connections.
 - **Required/Optional**: Optional. Defaults to `false`.
