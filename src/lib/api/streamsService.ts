@@ -22,8 +22,48 @@ import {
   SessionError,
 } from "./session";
 import { getOrFetchCachedStream } from "./streamCache";
+import { multiplyAmountStrings } from "../amountPrecision";
 
 const DEFAULT_BASE_URL = "http://localhost:8787";
+export const WRITE_FENCE_HEADER = "x-fluxora-write-fence";
+const DEFAULT_WRITE_FENCE_TTL_MS = 30_000;
+
+let writeFencePin: { value: string; expiresAt: number } | null = null;
+
+/** Stores the backend write-fence pin until expiry. The value is opaque and must not be logged. */
+export function setWriteFencePin(value: string, ttlMs = DEFAULT_WRITE_FENCE_TTL_MS, now = Date.now()): void {
+  const trimmed = value.trim();
+  if (!trimmed) return;
+  writeFencePin = { value: trimmed, expiresAt: now + Math.max(0, ttlMs) };
+}
+
+/** Returns the active write-fence pin, or null when missing/expired. */
+export function getActiveWriteFencePin(now = Date.now()): string | null {
+  if (!writeFencePin) return null;
+  if (writeFencePin.expiresAt <= now) {
+    writeFencePin = null;
+    return null;
+  }
+  return writeFencePin.value;
+}
+
+/** Test/cleanup helper. */
+export function clearWriteFencePin(): void {
+  writeFencePin = null;
+}
+
+// Backend session bearer token is kept in memory only; never persist it to
+// browser storage or cookies (CSRF protection applies only to cookie auth).
+let backendSessionToken: string | null = null;
+
+/** Sets the backend session bearer token used for authenticated writes. */
+export function setBackendSessionToken(token: string | null): void {
+  backendSessionToken = token && token.trim() ? token.trim() : null;
+}
+
+export function getBackendSessionToken(): string | null {
+  return backendSessionToken;
+}
 
 interface ServiceEnv {
   baseUrl: string;
@@ -492,6 +532,16 @@ async function fetchJsonWithMetadata<T>(
           }),
           attemptController.signal,
         );
+        const writeFence = getActiveWriteFencePin();
+        response = await fetch(url, {
+          ...init,
+          signal: effectiveSignal,
+          headers: {
+            Accept: "application/json",
+            ...(writeFence ? { [WRITE_FENCE_HEADER]: writeFence } : {}),
+            ...(init?.headers ?? {}),
+          },
+        });
       } catch (error) {
         cleanupAttempt();
         // If timed out, throw timeout error immediately (not retried)
@@ -987,6 +1037,238 @@ export async function getStreams(
   const path = `/streams${buildStreamsQuery(filters)}`;
   const raw = await fetchJson<unknown>(path, undefined, options);
   return validateStreamEntries(raw, path);
+}
+
+export interface CreateStreamInput {
+  sender: string;
+  recipient: string;
+  depositAmount: string;
+  ratePerSecond: string;
+  startTime: number;
+  endTime: number;
+}
+
+export interface CreateStreamResult {
+  stream: StreamRecord;
+  idempotencyReplayed: boolean;
+}
+
+export type CreateStreamRecordErrorKind =
+  | "conflict_inflight"
+  | "conflict_mismatch"
+  | "idempotency_unavailable"
+  | "http"
+  | "network"
+  | "shape"
+  | "timeout";
+
+export class CreateStreamRecordError extends StreamsServiceError {
+  readonly errorKind: CreateStreamRecordErrorKind;
+  readonly retryAfterMs?: number;
+  readonly details?: unknown;
+
+  constructor(
+    message: string,
+    errorKind: CreateStreamRecordErrorKind,
+    status?: number,
+    options?: { retryAfterMs?: number; details?: unknown; issues?: readonly string[] },
+  ) {
+    super(
+      message,
+      errorKind === "timeout"
+        ? "timeout"
+        : errorKind === "network"
+          ? "network"
+          : errorKind === "shape"
+            ? "shape"
+            : "http",
+      status,
+      options?.issues,
+    );
+    this.name = "CreateStreamRecordError";
+    this.errorKind = errorKind;
+    this.retryAfterMs = options?.retryAfterMs;
+    this.details = options?.details;
+  }
+}
+
+function parseRetryAfterMs(response: Response, details: unknown): number | undefined {
+  const header = response.headers.get("retry-after");
+  if (header) {
+    const seconds = Number.parseInt(header, 10);
+    if (Number.isFinite(seconds) && seconds >= 0) return seconds * 1000;
+  }
+  if (details && typeof details === "object") {
+    const hint = (details as { hint?: unknown }).hint;
+    if (typeof hint === "string") {
+      const match = hint.match(/(\d+)\s*(ms|s)/i);
+      if (match) {
+        const n = Number.parseInt(match[1]!, 10);
+        if (Number.isFinite(n)) return match[2]!.toLowerCase() === "s" ? n * 1000 : n;
+      }
+    }
+  }
+  return undefined;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === "object" && !Array.isArray(value);
+}
+
+/**
+ * Registers a confirmed on-chain stream creation with the backend.
+ *
+ * Uses the backend session bearer token and an Idempotency-Key so the same
+ * confirmed creation is registered exactly once across retries/reloads.
+ */
+export async function createStreamRecord(
+  input: CreateStreamInput,
+  options: { idempotencyKey: string; authToken: string; timeoutMs?: number; signal?: AbortSignal },
+): Promise<CreateStreamResult> {
+  const { baseUrl } = readEnv();
+  const timeoutMs = options.timeoutMs ?? readFiniteEnvInt(import.meta.env.VITE_API_TIMEOUT_MS, DEFAULT_TIMEOUT_MS);
+  const url = joinUrl(baseUrl, "/api/streams");
+  const controller = new AbortController();
+  let timedOut = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const onAbort = () => controller.abort();
+  if (options.signal) {
+    if (options.signal.aborted) throw new DOMException("Aborted", "AbortError");
+    options.signal.addEventListener("abort", onAbort, { once: true });
+  }
+  if (timeoutMs > 0 && Number.isFinite(timeoutMs)) {
+    timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, timeoutMs);
+  }
+
+  try {
+    let response: Response;
+    try {
+      const fetchPromise = fetch(url, {
+        method: "POST",
+        signal: controller.signal,
+        headers: {
+          Accept: "application/json",
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${options.authToken}`,
+          "Idempotency-Key": options.idempotencyKey,
+        },
+        body: JSON.stringify(input),
+      });
+      // Race against aborts so a fetch implementation that ignores the signal
+      // cannot leave a registration hanging forever.
+      response = await Promise.race([
+        fetchPromise,
+        new Promise<never>((_, reject) => {
+          controller.signal.addEventListener(
+            "abort",
+            () => reject(new DOMException("Aborted", "AbortError")),
+            { once: true },
+          );
+        }),
+      ]);
+    } catch (error) {
+      if (timedOut) {
+        throw new CreateStreamRecordError(`Request to /api/streams timed out after ${timeoutMs}ms`, "timeout");
+      }
+      if (options.signal?.aborted || (error instanceof DOMException && error.name === "AbortError")) {
+        throw new DOMException("Aborted", "AbortError");
+      }
+      throw new CreateStreamRecordError(
+        error instanceof Error ? `Streams service request failed: ${error.message}` : "Streams service request failed",
+        "network",
+      );
+    }
+
+    const fencePin = response.headers.get(WRITE_FENCE_HEADER) ?? response.headers.get("X-Fluxora-Write-Fence");
+    if (fencePin) {
+      setWriteFencePin(fencePin);
+    }
+
+    let payload: unknown = null;
+    try {
+      payload = await response.json();
+    } catch {
+      if (response.ok) {
+        throw new CreateStreamRecordError("Streams service returned a non-JSON payload", "shape", response.status);
+      }
+    }
+
+    if (!response.ok) {
+      const errObj = isRecord(payload) && isRecord(payload.error) ? payload.error : null;
+      const details = errObj && "details" in errObj ? (errObj as { details?: unknown }).details : undefined;
+      const message =
+        (errObj && typeof errObj.message === "string" && errObj.message) ||
+        `Streams service responded with ${response.status} ${response.statusText}`.trim();
+
+      if (response.status === 409) {
+        const hint = isRecord(details) && typeof details.hint === "string" ? details.hint : "";
+        const isMismatch = /different request payload|different payload/i.test(message);
+        const isInFlight = /in-flight|already being processed/i.test(hint + " " + message);
+        const kind = isMismatch ? "conflict_mismatch" : isInFlight ? "conflict_inflight" : "http";
+        throw new CreateStreamRecordError(message, kind, 409, {
+          retryAfterMs: parseRetryAfterMs(response, details),
+          details,
+        });
+      }
+
+      if (response.status === 503) {
+        throw new CreateStreamRecordError(message, "idempotency_unavailable", 503, { details });
+      }
+
+      throw new CreateStreamRecordError(message, "http", response.status, { details });
+    }
+
+    if (!isRecord(payload) || !("data" in payload)) {
+      throw new CreateStreamRecordError("Streams service returned an unexpected payload shape", "shape", response.status);
+    }
+
+    const rawData = (payload as { data: unknown }).data;
+    // POST /api/streams returns the backend's API stream shape (sender,
+    // recipient, status lowercase). Map it onto the canonical StreamRecord
+    // while accepting records already in canonical form.
+    const candidate = isRecord(rawData) && "sender" in rawData
+      ? {
+          ...rawData,
+          recipientAddress: rawData.recipientAddress ?? rawData.recipient,
+          treasuryAddress: rawData.treasuryAddress ?? rawData.sender,
+          name: rawData.name ?? `Stream to ${String(rawData.recipient ?? "").slice(0, 8)}`,
+          status:
+            typeof rawData.status === "string" && /^[a-z]/.test(rawData.status)
+              ? rawData.status.charAt(0).toUpperCase() + rawData.status.slice(1)
+              : rawData.status,
+          monthlyRate:
+            rawData.monthlyRate ??
+            (typeof rawData.ratePerSecond === "string"
+              ? Number(multiplyAmountStrings(rawData.ratePerSecond, "86400", 2))
+              : 0),
+          depositAmountRaw:
+            typeof rawData.depositAmount === "string" ? rawData.depositAmount : undefined,
+          startDate:
+            rawData.startDate ??
+            (typeof rawData.startTime === "number"
+              ? new Date(rawData.startTime * 1000).toISOString().split("T")[0]
+              : undefined),
+          endDate:
+            rawData.endDate ??
+            (typeof rawData.endTime === "number"
+              ? new Date(rawData.endTime * 1000).toISOString().split("T")[0]
+              : undefined),
+        }
+      : rawData;
+    const stream = validateStreamEntry(candidate, "/api/streams");
+    const meta = isRecord((payload as { meta?: unknown }).meta) ? ((payload as { meta: Record<string, unknown> }).meta) : null;
+    const replayHeader = response.headers.get("Idempotency-Replayed");
+    const idempotencyReplayed =
+      replayHeader === "true" || (meta?.idempotencyReplayed === true);
+
+    return { stream, idempotencyReplayed };
+  } finally {
+    if (timer) clearTimeout(timer);
+    if (options.signal) options.signal.removeEventListener("abort", onAbort);
+  }
 }
 
 /**

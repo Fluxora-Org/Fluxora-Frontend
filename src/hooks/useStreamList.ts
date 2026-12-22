@@ -4,6 +4,7 @@ import {
   StreamsServiceError,
 } from "../lib/api/streamsService";
 import type { StreamRecord } from "../data/streamRecords";
+import { flushPendingStreamRegistration, STREAM_REGISTERED_EVENT } from "../lib/api/registerConfirmedStream";
 
 /**
  * Scope of a paged stream read. `status` is the backend's lowercase value
@@ -158,6 +159,13 @@ export function useStreamList(
           { limit, cursor, status, sender, includeTotal: true },
           { signal },
         );
+        if (cursor === null) {
+          // Retry any queued backend registration before the list read so the
+          // newly created stream is visible immediately (write-fence pin is
+          // attached by fetchStreams to follow-up reads).
+          await flushPendingStreamRegistration({ signal });
+        }
+        const data = await fetchStreams(filters, signal, cursor);
         if (epoch !== epochRef.current || signal.aborted) return;
 
         const records = page.streams;
@@ -288,6 +296,12 @@ export function useStreamList(
     setError(null);
     void loadPage(null);
   }, [enabled, loadPage]);
+
+  useEffect(() => {
+    const onRegistered = () => refetch();
+    window.addEventListener(STREAM_REGISTERED_EVENT, onRegistered);
+    return () => window.removeEventListener(STREAM_REGISTERED_EVENT, onRegistered);
+  }, [refetch]);
 
   const retry = useCallback(() => {
     if (!enabled) return;
