@@ -448,6 +448,30 @@ describe('parseAndValidateCsv', () => {
     expect(result.rows[0].status).toBe('duplicate-recipient');
     expect(result.rows[1].status).toBe('duplicate-recipient');
   });
+
+  it('rejects duplicate header names with a parseError naming the column', () => {
+    const csv = `recipient,amount,amount,duration_days\n${VALID_ADDR},100,200,30`;
+    const result = parseAndValidateCsv(csv);
+    expect(result.parseError).toBe('Column "amount" appears more than once in the header row.');
+    expect(result.headersMatch).toBe(false);
+    expect(result.rows).toHaveLength(0);
+  });
+
+  it('rejects case-insensitive and whitespace-trimmed duplicate header names', () => {
+    const csv = `recipient, Amount ,amount,duration_days\n${VALID_ADDR},100,200,30`;
+    const result = parseAndValidateCsv(csv);
+    expect(result.parseError).toBe('Column "amount" appears more than once in the header row.');
+    expect(result.headersMatch).toBe(false);
+    expect(result.rows).toHaveLength(0);
+  });
+
+  it('rejects duplicate blank header cells', () => {
+    const csv = `recipient,,deposit_amount,,duration_days\n${VALID_ADDR},x,100,y,30`;
+    const result = parseAndValidateCsv(csv);
+    expect(result.parseError).toBe('Column "" appears more than once in the header row.');
+    expect(result.headersMatch).toBe(false);
+    expect(result.rows).toHaveLength(0);
+  });
 });
 
 describe('CSV size limits', () => {
