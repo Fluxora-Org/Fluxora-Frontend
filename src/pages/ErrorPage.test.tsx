@@ -16,6 +16,7 @@ function renderErrorPage(
     onRetry?: () => void;
     errorMessage?: string;
     correlationId?: string;
+    requestId?: string;
   } = {},
 ) {
   return render(
@@ -202,6 +203,16 @@ describe('ErrorPage', () => {
       renderErrorPage({ correlationId: 'ERR-1234-5678-9ABC' });
       expect(screen.getByTestId('error-correlation-id')).toHaveTextContent(
         'ERR-1234-5678-9ABC',
+      );
+    });
+
+    it('prefers backend requestId over correlationId when supplied', () => {
+      renderErrorPage({
+        correlationId: 'ERR-1234-5678-9ABC',
+        requestId: 'req_backend_42',
+      });
+      expect(screen.getByTestId('error-correlation-id')).toHaveTextContent(
+        'req_backend_42',
       );
     });
   });

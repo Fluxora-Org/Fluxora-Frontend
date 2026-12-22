@@ -188,4 +188,17 @@ export const es: Partial<TranslationCatalog> = {
   "csvUpload.preview.statusSkipped": "Omitido",
   "csvUpload.preview.fixBtn": "Arreglar",
   "csvUpload.preview.skipBtn": "Omitir fila",
+
+  // API error codes
+  "api.error.VALIDATION_ERROR": "No se pudo validar la solicitud. Revise los datos e inténtelo de nuevo.",
+  "api.error.NOT_FOUND": "No se encontró el recurso solicitado.",
+  "api.error.UNAUTHORIZED": "Se requiere autenticación para acceder a este recurso.",
+  "api.error.FORBIDDEN": "No tiene permiso para realizar esta acción.",
+  "api.error.CONFLICT": "Esta solicitud entra en conflicto con el estado actual. Actualice e inténtelo de nuevo.",
+  "api.error.RATE_LIMITED": "Demasiadas solicitudes. Espere un momento e inténtelo de nuevo.",
+  "api.error.SERVICE_UNAVAILABLE": "El servicio no está disponible temporalmente. Inténtelo de nuevo en breve.",
+  "api.error.INTERNAL_ERROR": "Ocurrió un error inesperado en el servidor. Inténtelo de nuevo.",
+  "api.error.unknown": "No pudimos completar su solicitud. Inténtelo de nuevo.",
+  "api.error.reference": "Referencia: {requestId}",
+  "api.error.retryAfter": "Inténtelo de nuevo en {seconds}s.",
 };

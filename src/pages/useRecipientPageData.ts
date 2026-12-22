@@ -25,6 +25,8 @@ export interface RecipientPageData {
   isRetryingDisabled: boolean;
   pageRefetchState: "idle" | "retrying";
   error: string | null;
+  errorCode?: string | null;
+  errorRequestId?: string | null;
   retryCount: number;
   isRetryExhausted: boolean;
   retryButtonRef: RefObject<HTMLButtonElement>;
@@ -116,6 +118,8 @@ export function useRecipientPageData({
     isRetryingDisabled: pageRefetchState === "retrying" || recipientStreams.loading,
     pageRefetchState,
     error: recipientStreams.error,
+    errorCode: recipientStreams.errorCode,
+    errorRequestId: recipientStreams.errorRequestId,
     retryCount: recipientStreams.retryCount,
     isRetryExhausted: Boolean(recipientStreams.error && recipientStreams.retryCount >= MAX_LOADING_RETRIES),
     retryButtonRef: retryButtonRef as RefObject<HTMLButtonElement>,

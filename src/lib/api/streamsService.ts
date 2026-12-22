@@ -13,6 +13,7 @@ import {
 } from "../../data/streamRecords";
 import { formatAssetAmount } from "../formatters";
 import { logger } from "../logger";
+import { parseErrorEnvelope, parseRetryAfterMs } from "./apiError";
 
 const DEFAULT_BASE_URL = "http://localhost:8787";
 
@@ -72,6 +73,13 @@ const DEFAULT_TIMEOUT_MS = 10_000;
 const DEFAULT_RETRY_JITTER_RATIO = 0.2;
 const MAX_RETRY_DELAY_MS = 8_000;
 
+export interface StreamsServiceErrorMetadata {
+  code?: string;
+  requestId?: string;
+  retryAfterMs?: number;
+  details?: unknown;
+}
+
 /**
  * Error thrown by the streams service when an upstream request fails, times out,
  * or returns an unexpected payload. Carrying a discriminant makes it easier for
@@ -87,18 +95,31 @@ export class StreamsServiceError extends Error {
    * incorrect figure in a component.
    */
   readonly issues?: readonly string[];
+  /** Backend machine-readable error code (e.g. `VALIDATION_ERROR`, `SERVICE_UNAVAILABLE`). */
+  readonly code?: string;
+  /** Backend correlation / request identifier for support tracing. */
+  readonly requestId?: string;
+  /** Parsed `Retry-After` delay in milliseconds when provided by the server. */
+  readonly retryAfterMs?: number;
+  /** Optional structured details from the backend error envelope. */
+  readonly details?: unknown;
 
   constructor(
     message: string,
     kind: "network" | "http" | "shape" | "timeout",
     status?: number,
     issues?: readonly string[],
+    metadata?: StreamsServiceErrorMetadata,
   ) {
     super(message);
     this.name = "StreamsServiceError";
     this.kind = kind;
     this.status = status;
     this.issues = issues;
+    this.code = metadata?.code;
+    this.requestId = metadata?.requestId;
+    this.retryAfterMs = metadata?.retryAfterMs;
+    this.details = metadata?.details;
   }
 }
 
@@ -205,15 +226,35 @@ export function getRetryDelayMs(
   attempt: number,
   initialDelayMs: number,
   jitterRatio: number,
+  retryAfterMs?: number,
+  remainingTimeoutMs?: number,
 ): number {
-  const baseDelay = Math.min(
-    clampNonNegative(initialDelayMs) * 2 ** attempt,
-    MAX_RETRY_DELAY_MS,
-  );
-  const boundedJitterRatio = Math.min(clampNonNegative(jitterRatio), 1);
-  const jitterMs =
-    baseDelay * boundedJitterRatio * deterministicUnitHash(`${path}:${attempt}`);
-  return Math.min(MAX_RETRY_DELAY_MS, Math.round(baseDelay + jitterMs));
+  let delayMs: number;
+  if (
+    typeof retryAfterMs === "number" &&
+    Number.isFinite(retryAfterMs) &&
+    retryAfterMs >= 0
+  ) {
+    delayMs = Math.min(MAX_RETRY_DELAY_MS, Math.round(retryAfterMs));
+  } else {
+    const baseDelay = Math.min(
+      clampNonNegative(initialDelayMs) * 2 ** attempt,
+      MAX_RETRY_DELAY_MS,
+    );
+    const boundedJitterRatio = Math.min(clampNonNegative(jitterRatio), 1);
+    const jitterMs =
+      baseDelay * boundedJitterRatio * deterministicUnitHash(`${path}:${attempt}`);
+    delayMs = Math.min(MAX_RETRY_DELAY_MS, Math.round(baseDelay + jitterMs));
+  }
+
+  if (
+    typeof remainingTimeoutMs === "number" &&
+    Number.isFinite(remainingTimeoutMs)
+  ) {
+    return Math.max(0, Math.min(delayMs, Math.floor(remainingTimeoutMs)));
+  }
+
+  return delayMs;
 }
 
 /** Options controlling retry and timeout behaviour of {@link fetchJson}. */
@@ -325,6 +366,7 @@ async function fetchJson<T>(
   }
 
   const effectiveSignal = timeoutController.signal;
+  const startedAt = Date.now();
 
   let attempt = 0;
 
@@ -394,12 +436,71 @@ async function fetchJson<T>(
       }
 
       if (!response.ok) {
-        // HTTP errors (4xx / 5xx) are not transient — propagate immediately.
-        throw new StreamsServiceError(
-          `Streams service responded with ${response.status} ${response.statusText}`.trim(),
+        const retryAfterMs = parseRetryAfterMs(
+          response.headers?.get?.("retry-after") ??
+            response.headers?.get?.("Retry-After"),
+        );
+        const envelope = await parseErrorEnvelope(response);
+        const fallbackMessage =
+          `Streams service responded with ${response.status} ${response.statusText}`.trim();
+        const message = envelope.message ?? fallbackMessage;
+
+        const httpError = new StreamsServiceError(
+          message,
           "http",
           response.status,
+          undefined,
+          {
+            code: envelope.code,
+            requestId: envelope.requestId,
+            retryAfterMs,
+            details: envelope.details,
+          },
         );
+
+        logger.error("[streamsService] HTTP error response", {
+          path,
+          status: response.status,
+          code: envelope.code,
+          requestId: envelope.requestId,
+          retryAfterMs,
+        });
+
+        const isRetryableHttpStatus =
+          response.status === 429 || response.status === 503;
+        const hasFiniteTimeout = timeoutMs > 0 && Number.isFinite(timeoutMs);
+        const remainingBudgetMs = hasFiniteTimeout
+          ? timeoutMs - (Date.now() - startedAt)
+          : Infinity;
+        const withinBudget =
+          retryAfterMs !== undefined &&
+          retryAfterMs <= MAX_RETRY_DELAY_MS &&
+          retryAfterMs < remainingBudgetMs;
+
+        if (isRetryableHttpStatus && withinBudget && attempt < maxRetries) {
+          const delayMs = getRetryDelayMs(
+            path,
+            attempt,
+            initialDelayMs,
+            jitterRatio,
+            retryAfterMs,
+            hasFiniteTimeout ? remainingBudgetMs : undefined,
+          );
+          attempt++;
+
+          if (import.meta.env.DEV) {
+            logger.warn(
+              `[streamsService] HTTP ${response.status} on attempt ${attempt}/${maxRetries + 1}. Retrying in ${delayMs}ms…`,
+              { code: envelope.code, requestId: envelope.requestId, retryAfterMs },
+            );
+          }
+
+          await sleepWithAbort(delayMs, effectiveSignal);
+          continue;
+        }
+
+        // Non-retryable HTTP error (or Retry-After exceeds remaining budget / max retries).
+        throw httpError;
       }
 
       let payload: unknown;
@@ -729,5 +830,43 @@ export async function getRecipientStreams(
   const path = `/recipients/${encodeURIComponent(safe)}/streams`;
   const raw = await fetchJson<unknown>(path, undefined, options);
   return validateStreamEntries(raw, path);
+}
+
+export interface RateLimitQuota {
+  limit?: number;
+  remaining?: number;
+  resetAt?: string;
+  retryAfterSeconds?: number;
+}
+
+/**
+ * Optional best-effort fetch of caller quota from `GET /api/rate-limits`.
+ * Returns `null` in mock mode or on any error so quota hints never mask the
+ * primary error state.
+ */
+export async function getRateLimits(
+  options?: StreamsRequestOptions,
+): Promise<RateLimitQuota | null> {
+  if (isMockMode()) return null;
+  try {
+    const raw = await fetchJson<unknown>("/api/rate-limits", undefined, {
+      ...options,
+      maxRetries: 0,
+    });
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+    const record = raw as Record<string, unknown>;
+    return {
+      limit: typeof record.limit === "number" ? record.limit : undefined,
+      remaining:
+        typeof record.remaining === "number" ? record.remaining : undefined,
+      resetAt: typeof record.resetAt === "string" ? record.resetAt : undefined,
+      retryAfterSeconds:
+        typeof record.retryAfterSeconds === "number"
+          ? record.retryAfterSeconds
+          : undefined,
+    };
+  } catch {
+    return null;
+  }
 }
 

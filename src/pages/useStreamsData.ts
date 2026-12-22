@@ -83,6 +83,8 @@ export interface StreamsDataResult {
   // ── Async state from useTreasury ──────────────────────────────────────────
   loading: boolean;
   error: string | null;
+  errorCode?: string | null;
+  errorRequestId?: string | null;
   retryCount: number;
   refetch: () => void;
   /** Refetch that also cancels any previously in-flight request. */
@@ -174,6 +176,8 @@ export function useStreamsData(): StreamsDataResult {
     streams: serverStreams,
     loading,
     error,
+    errorCode,
+    errorRequestId,
     refetch,
     retryCount,
   } = useTreasury();
@@ -554,6 +558,8 @@ export function useStreamsData(): StreamsDataResult {
     // async state
     loading,
     error,
+    errorCode,
+    errorRequestId,
     retryCount,
     refetch,
     refetchStreams,

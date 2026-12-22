@@ -142,6 +142,7 @@ export default function Recipient() {
     effectiveEmptyStateLoading,
     isRetryingDisabled,
     error: streamsError,
+    errorRequestId: streamsErrorRequestId,
     retryCount,
     isRetryExhausted,
     retryButtonRef: pageRetryButtonRef,
@@ -683,6 +684,7 @@ export default function Recipient() {
           walletConnected={walletConnected}
           loading={effectiveEmptyStateLoading}
           error={walletConnected ? streamsError : null}
+          errorRequestId={walletConnected ? streamsErrorRequestId : null}
           onRetry={walletConnected ? handlePageRefetch : undefined}
           onPrimaryAction={
             walletConnected ? undefined : () => setIsConnectModalOpen(true)
