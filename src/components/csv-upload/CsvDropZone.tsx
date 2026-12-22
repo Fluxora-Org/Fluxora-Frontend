@@ -12,6 +12,7 @@ import { CsvParseCancelledError, parseCsvAsync } from './csvParseClient';
 import type { CsvParseTask, CsvProgressPayload } from './csvParseClient';
 import type { ParseResult } from './types';
 import { ValidationMessage } from '../ValidationMessage';
+import { useI18n } from '../../i18n';
 
 export interface CsvDropZoneProps {
   /** Called when a file has been successfully read. */
@@ -29,6 +30,7 @@ export interface CsvDropZoneProps {
  * - The drop zone itself exposes `role="button"` so AT treats it as interactive.
  */
 export const CsvDropZone: React.FC<CsvDropZoneProps> = ({ onParsed }) => {
+  const { t } = useI18n();
   const [zoneState, setZoneState] = useState<UploadZoneState>("empty");
   const [parseError, setParseError] = useState<string | null>(null);
   const [parsedFileName, setParsedFileName] = useState<string | null>(null);
@@ -70,13 +72,45 @@ export const CsvDropZone: React.FC<CsvDropZoneProps> = ({ onParsed }) => {
     [restoreZoneFocus],
   );
 
+  const translateParseError = useCallback(
+    (message: string): string => {
+      if (message === "The CSV file has no data rows.") {
+        return t("csvUpload.upload.errorEmpty");
+      }
+      if (message.startsWith("File is too large. Maximum size is ")) {
+        return t("csvUpload.upload.errorSize", {
+          maxSize: MAX_CSV_FILE_SIZE_LABEL,
+        });
+      }
+      const tooManyRows = /^This CSV has (\d+) rows\. Maximum is \d+\.$/.exec(
+        message,
+      );
+      if (tooManyRows) {
+        return t("csvUpload.upload.errorTooLarge", {
+          rowCount: tooManyRows[1]!,
+          max: MAX_CSV_ROWS,
+        });
+      }
+      return message;
+    },
+    [t],
+  );
+
   const processFile = useCallback(
     async (file: File) => {
       // Validate type and size from cheap metadata BEFORE reading contents, so
       // an arbitrary large or wrong-type file never gets buffered into memory.
       const validation = validateCsvFile(file);
       if (!validation.ok) {
-        reject(validation.message);
+        const message =
+          validation.reason === "unsupported-type"
+            ? t("csvUpload.upload.errorType")
+            : validation.reason === "too-large"
+              ? t("csvUpload.upload.errorSize", {
+                  maxSize: MAX_CSV_FILE_SIZE_LABEL,
+                })
+              : validation.message;
+        reject(message);
         return;
       }
 
@@ -99,7 +133,7 @@ export const CsvDropZone: React.FC<CsvDropZoneProps> = ({ onParsed }) => {
         const result = await task.promise;
 
         if (result.parseError) {
-          reject(result.parseError);
+          reject(translateParseError(result.parseError));
           return;
         }
 
@@ -113,14 +147,14 @@ export const CsvDropZone: React.FC<CsvDropZoneProps> = ({ onParsed }) => {
         // the zone in its current state without surfacing an error.
         if (err instanceof CsvParseCancelledError) return;
         setZoneState("parse-error");
-        setParseError("Failed to read the file. Please try again.");
+        setParseError(t("csvUpload.upload.errorRead"));
       } finally {
         if (task && inFlightParseRef.current === task) {
           inFlightParseRef.current = null;
         }
       }
     },
-    [onParsed, reject],
+    [onParsed, reject, t, translateParseError],
   );
 
   // ── Drag handlers ──────────────────────────────────────────────────────────
@@ -147,19 +181,19 @@ export const CsvDropZone: React.FC<CsvDropZoneProps> = ({ onParsed }) => {
       }
       // Explicit single-file contract: reject multi-file drops.
       if (files.length > 1) {
-        reject("Only one file can be uploaded at a time.");
+        reject(t("csvUpload.upload.errorMultiple"));
         return;
       }
       void processFile(files[0]!);
     },
-    [processFile, reject],
+    [processFile, reject, t],
   );
 
   const onFileChange = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
       const files = e.target.files;
       if (files && files.length > 1) {
-        reject("Only one file can be uploaded at a time.");
+        reject(t("csvUpload.upload.errorMultiple"));
         e.target.value = "";
         return;
       }
@@ -172,7 +206,7 @@ export const CsvDropZone: React.FC<CsvDropZoneProps> = ({ onParsed }) => {
       // Reset so re-selecting the same file triggers onChange
       e.target.value = "";
     },
-    [processFile, reject, restoreZoneFocus],
+    [processFile, reject, restoreZoneFocus, t],
   );
 
   // ── Template download ──────────────────────────────────────────────────────
@@ -193,15 +227,23 @@ export const CsvDropZone: React.FC<CsvDropZoneProps> = ({ onParsed }) => {
   const statusMessage = (() => {
     if (zoneState === "parsing") {
       if (parseProgress && parseProgress.totalRows > 0) {
-        return `Parsing file… ${parseProgress.processedRows} of ${parseProgress.totalRows} rows (${parseProgress.percent}%)`;
+        return t("csvUpload.upload.parsingProgress", {
+          processed: parseProgress.processedRows,
+          total: parseProgress.totalRows,
+          percent: parseProgress.percent,
+        });
       }
-      return "Parsing file…";
+      return t("csvUpload.upload.parsing");
     }
     if (zoneState === "parse-error" && parseError) return parseError;
     if (zoneState === "parsed" && parsedFileName) {
-      return `${parsedFileName} — ${parsedRowCount} row${parsedRowCount !== 1 ? "s" : ""} detected`;
+      return t("csvUpload.upload.success", {
+        count: parsedRowCount,
+        fileName: parsedFileName,
+        rowCount: parsedRowCount,
+      });
     }
-    if (zoneState === "dragging-over") return "Drop to upload";
+    if (zoneState === "dragging-over") return t("csvUpload.upload.dropToUpload");
     return "";
   })();
 
@@ -213,7 +255,7 @@ export const CsvDropZone: React.FC<CsvDropZoneProps> = ({ onParsed }) => {
         ref={zoneRef}
         htmlFor="csv-file-input"
         className={zoneClass}
-        aria-label="Upload CSV file. Drag and drop or click to browse."
+        aria-label={t("csvUpload.upload.zoneAriaLabel")}
         tabIndex={0}
         aria-describedby={
           zoneState === "parse-error" && parseError
@@ -295,10 +337,10 @@ export const CsvDropZone: React.FC<CsvDropZoneProps> = ({ onParsed }) => {
         {zoneState !== "parsing" && (
           <span className="csv-drop-zone__heading">
             {zoneState === "dragging-over"
-              ? "Drop to upload"
+              ? t("csvUpload.upload.dropToUpload")
               : zoneState === "parsed"
-                ? "File uploaded"
-                : "Drag & drop your CSV here"}
+                ? t("csvUpload.upload.fileUploaded")
+                : t("csvUpload.upload.dropzone")}
           </span>
         )}
 
@@ -306,12 +348,14 @@ export const CsvDropZone: React.FC<CsvDropZoneProps> = ({ onParsed }) => {
           <>
             <span className="csv-drop-zone__heading">
               {parseProgress && parseProgress.totalRows > 0
-                ? `Parsing file… ${parseProgress.percent}%`
-                : "Parsing file…"}
+                ? t("csvUpload.upload.parsingPercent", {
+                    percent: parseProgress.percent,
+                  })
+                : t("csvUpload.upload.parsing")}
             </span>
             <div
               role="progressbar"
-              aria-label="CSV parsing progress"
+              aria-label={t("csvUpload.upload.parsingProgressAria")}
               aria-valuenow={parseProgress ? parseProgress.percent : 0}
               aria-valuemin={0}
               aria-valuemax={100}
@@ -326,7 +370,10 @@ export const CsvDropZone: React.FC<CsvDropZoneProps> = ({ onParsed }) => {
             </div>
             {parseProgress && parseProgress.totalRows > 0 && (
               <span className="csv-drop-zone__subtext">
-                {parseProgress.processedRows} of {parseProgress.totalRows} rows
+                {t("csvUpload.upload.rowsProgress", {
+                  processed: parseProgress.processedRows,
+                  total: parseProgress.totalRows,
+                })}
               </span>
             )}
           </>
@@ -337,13 +384,14 @@ export const CsvDropZone: React.FC<CsvDropZoneProps> = ({ onParsed }) => {
           zoneState !== "parsed" &&
           zoneState !== "parse-error" && (
             <span className="csv-drop-zone__subtext">
-              or click to browse files
+              {t("csvUpload.upload.browse")}
             </span>
           )}
 
         {zoneState !== "parsing" && zoneState !== "dragging-over" && (
           <span className="csv-drop-zone__hint">
-            Accepts .csv · max {MAX_CSV_ROWS} rows · {MAX_CSV_FILE_SIZE_LABEL}
+            {t("csvUpload.upload.accepts", { max: MAX_CSV_ROWS })} ·{" "}
+            {MAX_CSV_FILE_SIZE_LABEL}
           </span>
         )}
       </label>
@@ -356,7 +404,7 @@ export const CsvDropZone: React.FC<CsvDropZoneProps> = ({ onParsed }) => {
         tabIndex={-1}
         accept=".csv,text/csv"
         className="sr-only"
-        aria-label={`Upload CSV file. Accepts .csv format, maximum ${MAX_CSV_ROWS} rows, ${MAX_CSV_FILE_SIZE_LABEL}.`}
+        aria-label={t("csvUpload.upload.inputAriaLabel", { max: MAX_CSV_ROWS })}
         aria-describedby="csv-upload-status"
         onChange={onFileChange}
       />
@@ -385,7 +433,11 @@ export const CsvDropZone: React.FC<CsvDropZoneProps> = ({ onParsed }) => {
       {zoneState === "parsed" && parsedFileName && (
         <ValidationMessage
           id="csv-upload-success"
-          message={`${parsedFileName} — ${parsedRowCount} row${parsedRowCount !== 1 ? "s" : ""} detected`}
+          message={t("csvUpload.upload.success", {
+            count: parsedRowCount,
+            fileName: parsedFileName,
+            rowCount: parsedRowCount,
+          })}
           type="success"
         />
       )}
@@ -396,7 +448,7 @@ export const CsvDropZone: React.FC<CsvDropZoneProps> = ({ onParsed }) => {
           type="button"
           className="csv-template-link"
           onClick={handleTemplateDownload}
-          aria-label="Download CSV template file"
+          aria-label={t("csvUpload.upload.templateAriaLabel")}
         >
           <svg
             width="14"
@@ -413,7 +465,7 @@ export const CsvDropZone: React.FC<CsvDropZoneProps> = ({ onParsed }) => {
               d="M12 4v12m0 0l-4-4m4 4l4-4M4 20h16"
             />
           </svg>
-          Download CSV template
+          {t("csvUpload.upload.templateLink")}
         </button>
       </div>
     </div>

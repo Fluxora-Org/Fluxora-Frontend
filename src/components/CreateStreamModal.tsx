@@ -1544,10 +1544,10 @@ export default function CreateStreamModal({
             <p id="create-stream-description" className="modal-description">
               {flowMode === 'bulk'
                 ? (bulkStep === 'upload'
-                    ? 'Upload a CSV file with recipient addresses and stream details.'
+                    ? t("csvUpload.upload.subtitle")
                     : bulkStep === 'mapping'
-                      ? "We couldn't auto-detect all required columns. Map each required field to a column in your file."
-                      : `Reviewing ${bulkRows.length} stream${bulkRows.length !== 1 ? 's' : ''}`)
+                      ? t("csvUpload.mapping.subtitle")
+                      : t("csvUpload.preview.reviewing", { count: bulkRows.length }))
                 : flowMode === 'single' && !wizardMode
                   ? 'All fields in a single view — configure recipient, rate, schedule, and cliff.'
                   : t("createStream.description")}
@@ -1610,14 +1610,14 @@ export default function CreateStreamModal({
           <>
             <hr className="divider" />
             <div className="section-header">
-              <h3>How would you like to create streams?</h3>
+              <h3>{t("csvUpload.mode.title")}</h3>
             </div>
             <div className="mode-selection">
               <button
                 type="button"
                 className="mode-card"
                 onClick={() => setFlowMode('single')}
-                aria-label="Create a single stream: step through recipient, rate, and schedule"
+                aria-label={`${t("csvUpload.mode.single")}: ${t("csvUpload.mode.singleDesc")}`}
               >
                 <span className="mode-card__icon" aria-hidden="true">
                   <svg width="24" height="24" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.75">
@@ -1625,8 +1625,8 @@ export default function CreateStreamModal({
                   </svg>
                 </span>
                 <div className="mode-card__body">
-                  <span className="mode-card__title">Create a single stream</span>
-                  <span className="mode-card__desc">Step through recipient, rate, and schedule for one stream.</span>
+                  <span className="mode-card__title">{t("csvUpload.mode.single")}</span>
+                  <span className="mode-card__desc">{t("csvUpload.mode.singleDesc")}</span>
                 </div>
                 <svg width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2" aria-hidden="true" className="mode-card__chevron">
                   <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
@@ -1637,7 +1637,7 @@ export default function CreateStreamModal({
                 type="button"
                 className="mode-card"
                 onClick={() => setFlowMode('bulk')}
-                aria-label="Bulk create from CSV: upload a CSV file to create multiple streams at once"
+                aria-label={`${t("csvUpload.mode.bulk")}: ${t("csvUpload.mode.bulkDesc")}`}
               >
                 <span className="mode-card__icon" aria-hidden="true">
                   <svg width="24" height="24" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.75">
@@ -1645,8 +1645,8 @@ export default function CreateStreamModal({
                   </svg>
                 </span>
                 <div className="mode-card__body">
-                  <span className="mode-card__title">Bulk create from CSV</span>
-                  <span className="mode-card__desc">Upload a CSV file to create multiple streams at once.</span>
+                  <span className="mode-card__title">{t("csvUpload.mode.bulk")}</span>
+                  <span className="mode-card__desc">{t("csvUpload.mode.bulkDesc")}</span>
                 </div>
                 <svg width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2" aria-hidden="true" className="mode-card__chevron">
                   <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
@@ -1676,7 +1676,11 @@ export default function CreateStreamModal({
                 />
               </div>
               {(['upload', 'mapping', 'preview'] as BulkStep[]).map((step, idx) => {
-                const labels = ['Upload', 'Map columns', 'Review'];
+                const labels = [
+                  t("csvUpload.step.upload"),
+                  t("csvUpload.step.mapping"),
+                  t("csvUpload.step.review"),
+                ];
                 const isActive = bulkStep === step;
                 const isPast =
                   (step === 'upload' && (bulkStep === 'mapping' || bulkStep === 'preview')) ||
@@ -1700,9 +1704,9 @@ export default function CreateStreamModal({
               <hr className="divider" />
               <div className="section-header">
                 <h3>
-                  {bulkStep === 'upload' ? 'Upload recipient CSV'
-                    : bulkStep === 'mapping' ? 'Map your columns'
-                    : `Review ${bulkRows.length} stream${bulkRows.length !== 1 ? 's' : ''}`}
+                  {bulkStep === 'upload' ? t("csvUpload.upload.title")
+                    : bulkStep === 'mapping' ? t("csvUpload.mapping.title")
+                    : t("csvUpload.preview.title", { total: bulkRows.length })}
                 </h3>
               </div>
 
