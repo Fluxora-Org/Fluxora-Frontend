@@ -143,12 +143,17 @@ export function stripBom(text: string): string {
   return text.startsWith('\uFEFF') ? text.slice(1) : text;
 }
 
+const CSV_NUMBER_PATTERN = /^(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?$/;
+
 /**
- * Parses a numeric CSV value by stripping thousands-separator commas first.
- * Returns NaN for empty, whitespace-only, or non-numeric input.
+ * Parses a numeric CSV value, accepting only well-formed decimals with
+ * optional correctly placed thousands-separator commas.
+ * Returns NaN for empty, whitespace-only, malformed, or non-numeric input.
  */
 export function parseCsvNumber(value: string): number {
-  return parseFloat(value.replace(/,/g, ''));
+  const trimmed = value.trim();
+  if (!CSV_NUMBER_PATTERN.test(trimmed)) return NaN;
+  return Number(trimmed.replace(/,/g, ''));
 }
 
 /**

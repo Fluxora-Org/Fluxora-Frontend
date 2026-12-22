@@ -114,6 +114,13 @@ describe('parseCsvNumber', () => {
   it('returns NaN for a non-numeric string', () => {
     expect(parseCsvNumber('abc')).toBeNaN();
   });
+
+  it.each(['100abc', '12 USDC', '5days', '1.2.3', '1,0', '1,23', '1234,567'])(
+    'returns NaN for malformed numeric string %p',
+    (value) => {
+      expect(parseCsvNumber(value)).toBeNaN();
+    },
+  );
 });
 
 describe('normaliseLineEndings', () => {
@@ -199,6 +206,14 @@ describe('validateRow', () => {
       const result = validateRow({ ...baseRow, depositAmount: '1.12345678' });
       expect(result.fieldErrors.deposit_amount).toBe('Deposit may have at most 7 decimal places');
     });
+    it.each(['100abc', '12 USDC', '1.2.3', '1,0'])(
+      'flags malformed deposit %p as a positive number error',
+      (value) => {
+        const result = validateRow({ ...baseRow, depositAmount: value });
+        expect(result.isValid).toBe(false);
+        expect(result.fieldErrors.deposit_amount).toBe('Deposit must be a positive number');
+      },
+    );
   });
 
   describe('accrual_rate_per_day', () => {
@@ -230,6 +245,14 @@ describe('validateRow', () => {
       const result = validateRow({ ...baseRow, accrualRatePerDay: '0.5' });
       expect(result.fieldErrors.accrual_rate_per_day).toBeUndefined();
     });
+    it.each(['100abc', '12 USDC', '1.2.3', '1,0'])(
+      'flags malformed rate %p as a positive number error',
+      (value) => {
+        const result = validateRow({ ...baseRow, accrualRatePerDay: value });
+        expect(result.isValid).toBe(false);
+        expect(result.fieldErrors.accrual_rate_per_day).toBe('Rate must be a positive number');
+      },
+    );
   });
 
   describe('duration_days', () => {
@@ -261,6 +284,14 @@ describe('validateRow', () => {
       const result = validateRow({ ...baseRow, durationDays: '3651' });
       expect(result.fieldErrors.duration_days).toBe('Duration must be 1–3,650 days');
     });
+    it.each(['5days', '100abc', '1.2.3', '1,0'])(
+      'flags malformed duration %p as invalid',
+      (value) => {
+        const result = validateRow({ ...baseRow, durationDays: value });
+        expect(result.isValid).toBe(false);
+        expect(result.fieldErrors.duration_days).toBe('Duration must be 1–3,650 days');
+      },
+    );
   });
 
   it('reports all four field errors simultaneously for a fully invalid row', () => {
