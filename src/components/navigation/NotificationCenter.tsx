@@ -127,6 +127,7 @@ export function NotificationCenter({
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
 
   useFaviconBadge(unreadCount);
 
@@ -134,6 +135,21 @@ export function NotificationCenter({
     setOpen(false);
     if (restoreFocus) triggerRef.current?.focus();
   }, []);
+
+  const handleFocusOut = useCallback(
+    (event: React.FocusEvent<HTMLDivElement>) => {
+      // relatedTarget is the element receiving focus. If it's null or outside
+      // the root, focus is leaving the component — close without restoring
+      // focus (the browser is already moving it elsewhere).
+      if (
+        event.relatedTarget === null ||
+        !rootRef.current?.contains(event.relatedTarget as Node)
+      ) {
+        setOpen(false);
+      }
+    },
+    [],
+  );
 
   useEffect(() => {
     if (!open) return;
@@ -159,7 +175,7 @@ export function NotificationCenter({
   }, [address, network, connected]);
 
   return (
-    <div className="notification-center" ref={rootRef}>
+    <div className="notification-center" ref={rootRef} onBlur={handleFocusOut}>
       <button
         ref={triggerRef}
         type="button"
@@ -189,7 +205,13 @@ export function NotificationCenter({
           aria-label={t("notifications.notification_history")}
         >
           <div className="notification-center__header">
-            <h2 className="notification-center__title">Notifications</h2>
+            <h2
+              ref={headingRef}
+              className="notification-center__title"
+              tabIndex={-1}
+            >
+              Notifications
+            </h2>
             <div className="notification-center__actions">
               <button
                 type="button"
@@ -203,7 +225,10 @@ export function NotificationCenter({
               <button
                 type="button"
                 className="notification-center__action"
-                onClick={() => clearNotificationHistory()}
+                onClick={() => {
+                  clearNotificationHistory();
+                  triggerRef.current?.focus();
+                }}
                 disabled={entries.length === 0}
               >
                 <Trash2 size={14} aria-hidden="true" />
@@ -242,6 +267,14 @@ export function NotificationCenter({
                       className="notification-center__action"
                       aria-label={t("notifications.mark_as_read_aria", { message: entry.message })}
                       onClick={() => markNotificationRead(entry.id)}
+                      aria-label={`Mark "${entry.message}" as read`}
+                      onClick={() => {
+                        const isLastUnread = unreadCount === 1;
+                        markNotificationRead(entry.id);
+                        if (isLastUnread) {
+                          headingRef.current?.focus();
+                        }
+                      }}
                     >
                       {t("notifications.mark_as_read")}
                     </button>
