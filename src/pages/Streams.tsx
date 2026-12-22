@@ -1429,8 +1429,6 @@ export default function Streams() {
             totalCount={totalCount}
             onLoadMore={loadMore}
             paginatedStreams={paginatedStreams}
-            effectiveExpandedId={effectiveExpandedId}
-            selectedStreamId={selectedStreamId}
             selectedStreamIds={selectedBulkStreamIds}
             selectedStreams={selectedBulkStreams}
             selectableFilteredCount={selectableFilteredCount}

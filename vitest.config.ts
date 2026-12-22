@@ -53,6 +53,7 @@ export default defineConfig({
       "src/components/Streams/__tests__/StreamCreatedModal.test.tsx",
       "src/components/Streams/StreamCreatedModal.keyboard.test.tsx",
       "src/components/Streams/StreamsListPanel.test.tsx",
+      "src/components/Streams/StreamCreatedModal.keyboard.test.tsx",
       "src/components/StreamsLoading.layoutShift.test.tsx",
       "src/hooks/__tests__/useOnlineStatus.test.tsx",
       "src/i18n/__tests__/missingTranslationFallback.test.tsx",
