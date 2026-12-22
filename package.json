@@ -28,10 +28,8 @@
   },
   "dependencies": {
     "@albedo-link/intent": "^0.13.0",
-    "react-helmet-async": "^2.0.5",
     "@stellar/freighter-api": "^6.0.1",
     "@stellar/stellar-sdk": "^16.0.1",
-    "@testing-library/dom": "^10.4.1",
     "clsx": "^2.1.1",
     "i18next": "^26.4.2",
     "lucide-react": "^0.575.0",
@@ -48,6 +46,7 @@
     "@eslint/js": "^10.0.1",
     "@playwright/test": "1.61.0",
     "@tailwindcss/vite": "^4.2.0",
+    "@testing-library/dom": "^10.4.1",
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^16.3.2",
     "@testing-library/user-event": "^14.6.1",
