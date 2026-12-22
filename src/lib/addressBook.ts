@@ -11,6 +11,7 @@ export const ADDRESS_BOOK_STORAGE_KEY = "fluxora_address_book";
 export const ADDRESS_BOOK_SCHEMA_VERSION = 1 as const;
 export const MAX_ADDRESS_BOOK_ENTRIES = 100;
 export const MAX_ADDRESS_BOOK_LABEL_LENGTH = 64;
+export const MAX_ADDRESS_BOOK_FILE_BYTES = 64 * 1024;
 
 export interface AddressBookEntry {
   address: string;

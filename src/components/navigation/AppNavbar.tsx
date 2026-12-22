@@ -38,6 +38,7 @@ const BREADCRUMB_LABEL_MAP: Record<string, string> = {
   recipient: "Recipient",
   treasury: "Treasury",
   treasurypage: "Treasury",
+  admin: "Admin",
   "empty-state-demo": "Empty State Demo",
   "component-gallery": "Component Gallery",
 };
