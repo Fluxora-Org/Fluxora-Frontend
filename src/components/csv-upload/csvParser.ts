@@ -103,8 +103,14 @@ function fuzzyMatch(header: string): CanonicalHeader | undefined {
   return aliases[n];
 }
 
+class UnclosedCsvQuoteError extends Error {
+  constructor(readonly column: number) {
+    super('unclosed quote');
+  }
+}
+
 /**
- * Splits a CSV line into cells, respecting double-quoted fields.
+ * Splits a CSV record into cells, respecting double-quoted fields.
  * Handles escaped quotes ("") inside quoted fields.
  */
 export function splitCsvLine(line: string): string[] {
@@ -129,14 +135,11 @@ export function splitCsvLine(line: string): string[] {
       current += ch;
     }
   }
-  
+
   if (inQuotes) {
-    const error = new Error('unclosed quote');
-    (error as any).column = cells.length + 1;
-    (error as any).isMalformedRow = true;
-    throw error;
+    throw new UnclosedCsvQuoteError(cells.length + 1);
   }
-  
+
   cells.push(current.trim());
   return cells;
 }
@@ -151,9 +154,18 @@ export function stripBom(text: string): string {
 /**
  * Parses a numeric CSV value by stripping thousands-separator commas first.
  * Returns NaN for empty, whitespace-only, or non-numeric input.
+ *
+ * Only accepts well-formed decimal numbers (optional thousands separators in
+ * the right places). Trailing characters, multiple dots, and misplaced commas
+ * are rejected so malformed CSV cells don't silently coerce to a number.
  */
 export function parseCsvNumber(value: string): number {
-  return parseFloat(value.replace(/,/g, ''));
+  const trimmed = value.trim();
+  if (trimmed === '') return NaN;
+  // Accept plain decimals or properly grouped thousands with optional decimal.
+  const strictNumberPattern = /^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?$/;
+  if (!strictNumberPattern.test(trimmed)) return NaN;
+  return Number(trimmed.replace(/,/g, ''));
 }
 
 /**
@@ -161,6 +173,31 @@ export function parseCsvNumber(value: string): number {
  */
 export function normaliseLineEndings(text: string): string {
   return text.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+}
+
+/** Splits LF-normalized CSV text into records without decoding their fields. */
+export function splitCsvRecords(text: string): string[] {
+  const records: string[] = [];
+  let start = 0;
+  let inQuotes = false;
+
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === '"') {
+      if (inQuotes && text[i + 1] === '"') {
+        i++;
+      } else {
+        inQuotes = !inQuotes;
+      }
+    } else if (ch === '\n' && !inQuotes) {
+      records.push(text.slice(start, i));
+      start = i + 1;
+    }
+  }
+
+  // Keep even an unterminated final record so the cell parser can locate the error.
+  records.push(text.slice(start));
+  return records;
 }
 
 // ─── Row validation ──────────────────────────────────────────────────────────
@@ -295,9 +332,8 @@ export function markDuplicates(rows: CsvRow[]): void {
  * and the off-main-thread worker pipeline need, so the two can never drift
  * apart.
  *
- * `parseError` is only set for the top-level rejections (empty file,
- * header-only file, row count over {@link MAX_CSV_ROWS}). In those cases
- * `autoMapping` stays `{}` to match the historical return shape.
+ * When `parseError` is set, `autoMapping` stays `{}` to match the historical
+ * return shape.
  */
 export interface PreparedCsvParse {
   detectedHeaders: string[];
@@ -332,9 +368,9 @@ export function prepareCsvParse(
   }
 
   const text = normaliseLineEndings(stripBom(rawText));
-  const lines = text.split('\n').filter((l) => l.trim().length > 0);
+  const records = splitCsvRecords(text).filter((record) => record.trim().length > 0);
 
-  if (lines.length === 0) {
+  if (records.length === 0) {
     return {
       detectedHeaders: [],
       dataLines: [],
@@ -346,7 +382,39 @@ export function prepareCsvParse(
   }
 
   const detectedHeaders = splitCsvLine(lines[0]).map((h) => h.trim());
+
+  const seenHeaders = new Set<string>();
+  for (const header of detectedHeaders) {
+    const normalised = header.toLowerCase();
+    if (seenHeaders.has(normalised)) {
+      return {
+        detectedHeaders,
+        dataLines: [],
+        autoMapping: {},
+        effectiveMapping: {},
+        headersMatch: false,
+        parseError: `Column "${header}" appears more than once in the header row.`,
+      };
+    }
+    seenHeaders.add(normalised);
+  }
+
   const dataLines = lines.slice(1);
+  let detectedHeaders: string[];
+  try {
+    detectedHeaders = splitCsvLine(records[0]);
+  } catch (e) {
+    if (!(e instanceof UnclosedCsvQuoteError)) throw e;
+    return {
+      detectedHeaders: [],
+      dataLines: [],
+      autoMapping: {},
+      effectiveMapping: {},
+      headersMatch: false,
+      parseError: `Header: column ${e.column}: ${e.message}`,
+    };
+  }
+  const dataLines = records.slice(1);
 
   if (dataLines.length === 0) {
     return {
@@ -381,13 +449,13 @@ export function prepareCsvParse(
     let cells: string[];
     try {
       cells = splitCsvLine(dataLines[i]);
-    } catch (e: any) {
-      if (e.isMalformedRow) {
+    } catch (e) {
+      if (e instanceof UnclosedCsvQuoteError) {
         boundErrors.push({
           row: rowNumber,
           // `column` is a canonical header name; a malformed row only knows a
           // positional index, so it is reported in the message instead.
-          message: `column ${String(e.column)}: ${e.message}`,
+          message: `column ${e.column}: ${e.message}`,
         });
         continue;
       }

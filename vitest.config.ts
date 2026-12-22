@@ -178,6 +178,7 @@ export default defineConfig({
         "src/hooks/useOnlineStatus.ts",
         // Streams service and Stellar transaction layer
         "src/lib/api/streamsService.ts",
+        "src/lib/api/streamCache.ts",
         "src/lib/stellar/tx.ts",
         "src/lib/stellar/idempotency.ts",
         "src/lib/stellar/telemetry.ts",

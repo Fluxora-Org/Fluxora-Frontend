@@ -34,14 +34,78 @@
 
 // ─── Locale Resolution ───────────────────────────────────────────────────────
 
+let activeFormattingLocale: string | null = null;
+
+function mapAppLocaleToBcp47(locale: string): string {
+  const lower = locale.toLowerCase();
+  const nav =
+    typeof navigator !== "undefined" && typeof navigator.language === "string"
+      ? navigator.language
+      : "";
+  const navLower = nav.toLowerCase();
+
+  if (lower === "zx") return "en-US";
+  if (lower === "es") {
+    if (navLower.startsWith("es") && nav) return nav;
+    return "es-ES";
+  }
+  if (lower === "en") {
+    if (navLower.startsWith("en") && nav) return nav;
+    return "en-US";
+  }
+  return locale;
+}
+
+/**
+ * Set the active formatting locale used by number/date formatters.
+ * Pass `null` to clear the app-selected locale and fall back to the browser
+ * locale (`navigator.language`) and then `en-US`.
+ */
+export function setFormattingLocale(locale: string | null): void {
+  if (locale == null) {
+    activeFormattingLocale = null;
+    return;
+  }
+
+  const mapped = mapAppLocaleToBcp47(locale);
+  try {
+    if (Intl.NumberFormat.supportedLocalesOf([mapped]).length > 0) {
+      activeFormattingLocale = mapped;
+      return;
+    }
+  } catch {
+    // Fall through and clear invalid locale.
+  }
+
+  activeFormattingLocale = null;
+}
+
+/**
+ * Returns the active app-selected formatting locale, or `null` when formatters
+ * should fall back to the browser locale.
+ */
+export function getFormattingLocale(): string | null {
+  return activeFormattingLocale;
+}
+
 /**
  * Resolve the user's preferred locale with a safe fallback.
  *
- * Reads `navigator.language` and validates it by attempting to construct an
+ * Prefers the app-selected formatting locale (when set and valid), then reads
+ * `navigator.language` and validates it by attempting to construct an
  * `Intl.NumberFormat`. If the locale is unavailable in the runtime's ICU data
  * or is malformed, returns `"en-US"` instead.
  */
 export function resolveLocale(): string {
+  try {
+    if (activeFormattingLocale) {
+      new Intl.NumberFormat(activeFormattingLocale);
+      return activeFormattingLocale;
+    }
+  } catch {
+    activeFormattingLocale = null;
+  }
+
   try {
     const locale = navigator.language;
     // Quick validation: try constructing a formatter with the locale

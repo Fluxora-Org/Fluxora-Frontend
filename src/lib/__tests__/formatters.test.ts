@@ -16,6 +16,8 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import {
   resolveLocale,
+  setFormattingLocale,
+  getFormattingLocale,
   formatUsdc,
   formatUsdcPerMonth,
   formatNumber,
@@ -369,6 +371,61 @@ describe("formatLocalDate", () => {
   });
 });
 
+
+
+describe("app-selected formatting locale", () => {
+  afterEach(() => {
+    setFormattingLocale(null);
+    Object.defineProperty(navigator, "language", {
+      value: "en-US",
+      configurable: true,
+    });
+  });
+
+  it("uses the app-selected Spanish locale for number formatting", () => {
+    Object.defineProperty(navigator, "language", {
+      value: "en-US",
+      configurable: true,
+    });
+    setFormattingLocale("es");
+    expect(getFormattingLocale()).toBe("es-ES");
+    const result = formatUsdc(22600);
+    expect(result).toMatch(/22[.\s\u00A0\u202F]?600,00 USDC/);
+  });
+
+  it("uses the app-selected English locale when browser is Spanish", () => {
+    Object.defineProperty(navigator, "language", {
+      value: "es-ES",
+      configurable: true,
+    });
+    setFormattingLocale("en");
+    expect(getFormattingLocale()).toBe("en-US");
+    expect(formatUsdc(22600)).toBe("22,600.00 USDC");
+  });
+
+  it("maps zx to en-US formatting locale", () => {
+    setFormattingLocale("zx");
+    expect(getFormattingLocale()).toBe("en-US");
+  });
+
+  it("falls back to navigator.language when app locale is cleared", () => {
+    Object.defineProperty(navigator, "language", {
+      value: "es-ES",
+      configurable: true,
+    });
+    setFormattingLocale(null);
+    expect(resolveLocale()).toBe("es-ES");
+    expect(formatUsdc(22600)).toMatch(/22[.\s\u00A0\u202F]?600,00 USDC/);
+  });
+
+  it("keeps exact token digits under Spanish formatting", () => {
+    setFormattingLocale("es");
+    const result = formatTokenAmount("90071992547409931234567", 7, "USDC");
+    const digits = result.replace(/\D/g, "");
+    expect(digits).toBe("90071992547409931234567");
+    expect(result).toContain("USDC");
+  });
+});
 // ─── Locale Resilience ────────────────────────────────────────────────────────
 // Regression tests for issue #388: ensure the formatters don't throw or produce
 // NaN/garbled output when Intl APIs are given unusual / malformed locale values.
