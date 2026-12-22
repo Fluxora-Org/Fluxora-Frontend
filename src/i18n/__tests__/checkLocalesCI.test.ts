@@ -37,11 +37,22 @@ import { checkLocale, formatReport } from "../localeChecker";
 // ---------------------------------------------------------------------------
 
 const LOCALES: Array<{ id: string; catalog: Record<string, string> }> = [
+  { id: "es", catalog: es as Record<string, string> },
   { id: "es", catalog: es as unknown as Record<string, string> },
   // Add new locales here, e.g.:
   // { id: "fr", catalog: fr as Record<string, string> },
 ];
 
+/**
+ * Namespace prefixes that must have 100% translation coverage in `es`.
+ */
+const REQUIRED_ES_PREFIXES = [
+  "recipient.",
+  "dashboard.",
+  "zeroAccrual.",
+  "csvUpload.",
+  "invalidRowsSkipped_",
+] as const;
 const COMPLETE_NAMESPACE_PREFIXES = ["streamDetail", "streamTimeline"] as const;
 
 // ---------------------------------------------------------------------------
@@ -99,3 +110,25 @@ for (const { id, catalog } of LOCALES) {
     }
   });
 }
+
+describe("Spanish (es) namespace completeness", () => {
+  const esCatalog = es as Record<string, string>;
+  const enKeys = Object.keys(en);
+
+  for (const prefix of REQUIRED_ES_PREFIXES) {
+    it(`has complete Spanish translations for all "${prefix}*" keys`, () => {
+      const expectedKeys = enKeys.filter((k) => k.startsWith(prefix));
+      expect(expectedKeys.length).toBeGreaterThan(0);
+
+      const missing = expectedKeys.filter(
+        (k) => typeof esCatalog[k] !== "string" || esCatalog[k].trim().length === 0
+      );
+
+      expect(
+        missing,
+        `Missing Spanish translations for prefix "${prefix}":\n` +
+          missing.map((k) => `  - ${k}`).join("\n")
+      ).toHaveLength(0);
+    });
+  }
+});

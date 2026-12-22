@@ -1,19 +1,21 @@
 import { useRef } from "react";
 import { Sun, Moon, Zap, Monitor } from "lucide-react";
 import { useTheme, type ThemePreference } from "../../theme/ThemeProvider";
+import { useI18n } from "../../i18n";
 
 export default function ThemeSegmentedControl() {
   const { theme, themePreference, setThemePreference } = useTheme();
+  const { t } = useI18n();
 
   // Every built-in theme is offered as an explicit choice, with `auto` as the
   // distinct system-preference mode. Keeping the active theme represented here
   // means the control always agrees with the DOM `data-theme` after a reload or
   // a bootstrap-applied theme.
   const options: { value: ThemePreference; label: string; icon: typeof Sun }[] = [
-    { value: "light", label: "Light", icon: Sun },
-    { value: "dark", label: "Dark", icon: Moon },
-    { value: "cyberpunk", label: "Cyberpunk", icon: Zap },
-    { value: "auto", label: "Auto", icon: Monitor },
+    { value: "light", label: t("theme.light"), icon: Sun },
+    { value: "dark", label: t("theme.dark"), icon: Moon },
+    { value: "cyberpunk", label: t("theme.cyberpunk"), icon: Zap },
+    { value: "auto", label: t("theme.auto"), icon: Monitor },
   ];
 
   const buttonRefs = useRef<(HTMLButtonElement | null)[]>([]);
@@ -49,7 +51,7 @@ export default function ThemeSegmentedControl() {
         const Icon = opt.icon;
         const isSelected = themePreference === opt.value;
         const ariaLabel =
-          opt.value === "auto" ? `Auto (currently ${theme})` : opt.label;
+          opt.value === "auto" ? `${t("theme.auto")} (currently ${theme})` : opt.label;
 
         return (
           <button
