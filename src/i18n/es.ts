@@ -644,4 +644,94 @@ export const es: Partial<TranslationCatalog> = {
   "time.cliff.soon": "próximamente",
   "time.cliff.upcoming": "pendiente",
   "time.cliff.none": "sin cliff",
+
+  // ─── Navigation ───────────────────────────────────────────────────────────
+  "nav.dashboard": "Panel de control",
+  "nav.streams": "Flujos",
+  "nav.recipient": "Recipiente",
+  "nav.treasury": "Tesorería",
+  "nav.features": "Características",
+  "nav.docs": "Docs",
+  "nav.pricing": "Precios",
+
+  // ─── Wallet Status ────────────────────────────────────────────────────────
+  "wallet.status.testnet": "Testnet",
+  "wallet.status.mainnet": "Mainnet",
+  "wallet.status.wrong_network": "Red incorrecta",
+  "wallet.status.copy_address": "Copiar dirección",
+  "wallet.status.copied": "Copiado!",
+  "wallet.status.view_in_explorer": "Ver en explorador",
+  "wallet.status.disconnect": "Desconectar",
+  "wallet.status.disconnect_warning": "Desconectar cartera?",
+  "wallet.status.disconnect_warning_detail": "Tu estado de cartera se borrará. Puedes reconectar desde la barra de navegación.",
+  "wallet.status.disconnected": "Cartera desconectada. Usa Conectar cartera para reconectar.",
+  "wallet.status.share_workspace": "Compartir espacio de trabajo",
+  "wallet_status.share_slack": "Conectar espacio de trabajo de Slack",
+  "wallet_status.share_slack_disconnect": "Desconectar Slack",
+  "wallet_status.share_teams": "Conectar espacio de trabajo de Microsoft Teams",
+  "wallet_status.share_teams_disconnect": "Desconectar Teams",
+
+  // ─── Notifications ────────────────────────────────────────────────────────
+  "notifications.mark_all_as_read": "Marcar todas como leídas",
+  "notifications.clear_history": "Borrar historial",
+  "notifications.no_notifications": "Aún no hay notificaciones.",
+  "notifications.unread_count_one": "Tiene 1 notificación no leída",
+  "notifications.unread_count_other": "Tiene {count} notificaciones no leídas",
+  "notifications.unread_aria": "Notificaciones, {count} no leídas",
+
+ // KIND_LABELS for notification types
+  "notifications.mark_as_read_aria": 'Marcar "{message}" como leída',
+  "notifications.mark_as_read": "Marcar como leída",
+
+ // ─── Historial de notificaciones ────────────────────────────────────────
+  "notifications.notification_history": "Historial de notificaciones",
+
+ // KIND_LABELS for notification types
+  "notifications.kind.stream_created": "Flujo creado",
+  "notifications.kind.withdrawal": "Retirada",
+  "notifications.kind.transaction_confirmed": "Transacción confirmada",
+  "notifications.kind.transaction_failed": "Transacción fallida",
+
+  // ─── Theme ────────────────────────────────────────────────────────────────
+  "theme.light": "Luz",
+  "theme.dark": "Oscuro",
+  "theme.cyberpunk": "Ciberpunk",
+  "theme.auto": "Auto",
+
+  // ─── Timezone ─────────────────────────────────────────────────────────────
+  "timezone.local": "Local",
+  "timezone.utc": "UTC",
+  "timezone.fallback": "Fallback",
+  "timezone.details": "Detalles de hora",
+  "timezone.resolved_timezone": "Resolved Timezone",
+  "timezone.utc_offset": "Offset de UTC",
+  "timezone.detection_unavailable": "Detección de zona horaria no disponible. Usando fallback de UTC.",
+
+  "timezone.iso_timestamp": "Marca de tiempo ISO",
+  
+  // ─── Language Picker ─────────────────────────────────────────────────────
+  "language.language": "Idioma",
+
+  // ─── Sidebar ─────────────────────────────────────────────────────────────
+  "sidebar.close": "Cerrar barra de navegación",
+  "sidebar.open": "Abrir barra de navegación",
+
+  // ─── Comandos ───────────────────────────────────────────────────────────
+  "commands.open_command_palette": "Abrir buscador de comandos y ayuda (Cmd+K)",
+
+  // ─── Fuente ─────────────────────────────────────────────────────────────
+  "font.easy_read": "Activar lectura fácil",
+  "font.disable_easy_read": "Desactivar lectura fácil",
+  "font.enable_easy_read": "Activar lectura fácil",
+
+  // ─── Wallet ─────────────────────────────────────────────────────────────
+  "wallet.status.connect_your_wallet": "Conecte su cartera Stellar",
+  "wallet.status.switch_network": "Cambiar a la red correcta",
+
+  // ─── Conectar cartera ────────────────────────────────────────────────────
+  "wallet.connect": "Conectar cartera",
+
+  // ─── Menú móvil ─────────────────────────────────────────────────────────
+  "mobilemenu.close": "Cerrar menú de navegación",
+  "mobilemenu.open": "Abrir menú de navegación",
 };
