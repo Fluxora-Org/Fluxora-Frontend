@@ -167,3 +167,46 @@ export function amountToSmallestUnitsString(value: string, decimals: number): st
   if (exact === "") return "0";
   return toSmallestUnitsString(exact, decimals);
 }
+
+/**
+ * Convert a daily accrual rate into an exact decimal `ratePerSecond` string
+ * using bigint arithmetic only (no float rounding).
+ */
+export function dailyRateToPerSecondString(dailyRate: string, fractionDigits = 7): string {
+  const exact = parseAmountExact(dailyRate);
+  if (exact === "") return "0";
+  const scaled = BigInt(toSmallestUnitsString(exact, fractionDigits));
+  const perSecondScaled = scaled / 86400n;
+  const fraction = perSecondScaled.toString().padStart(fractionDigits + 1, "0");
+  const cut = fraction.length - fractionDigits;
+  const whole = fraction.slice(0, cut);
+  const frac = fraction.slice(cut).replace(/0+$/, "");
+  return frac ? `${whole}.${frac}` : whole;
+}
+
+/** Convert an exact decimal deposit and duration in seconds into `ratePerSecond`. */
+export function depositToPerSecondString(
+  depositAmount: string,
+  durationSeconds: number,
+  fractionDigits = 7,
+): string {
+  const exact = parseAmountExact(depositAmount);
+  if (exact === "" || !Number.isInteger(durationSeconds) || durationSeconds <= 0) return "0";
+  const scaled = BigInt(toSmallestUnitsString(exact, fractionDigits));
+  const perSecondScaled = scaled / BigInt(durationSeconds);
+  const fraction = perSecondScaled.toString().padStart(fractionDigits + 1, "0");
+  const cut = fraction.length - fractionDigits;
+  const whole = fraction.slice(0, cut);
+  const frac = fraction.slice(cut).replace(/0+$/, "");
+  return frac ? `${whole}.${frac}` : whole;
+}
+
+/** Convert an exact smallest-unit integer string back into a decimal string. */
+export function smallestUnitsToDecimalString(smallestUnits: string, decimals = 7): string {
+  if (!/^\d+$/.test(smallestUnits)) return "0";
+  const scale = 10n ** BigInt(decimals);
+  const value = BigInt(smallestUnits);
+  const whole = value / scale;
+  const frac = (value % scale).toString().padStart(decimals, "0").replace(/0+$/, "");
+  return frac ? `${whole}.${frac}` : whole.toString();
+}

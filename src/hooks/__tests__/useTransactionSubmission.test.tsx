@@ -53,6 +53,7 @@ describe("useTransactionSubmission", () => {
     expect(submit).toHaveBeenCalledTimes(1);
     expect(submit).toHaveBeenCalledWith(
       expect.stringMatching(/^[0-9a-f-]+$/),
+      expect.any(AbortSignal),
     );
   });
 
@@ -670,6 +671,95 @@ describe("useTransactionSubmission", () => {
 
     expect(onResolved).toHaveBeenCalledTimes(1);
     expect(onResolved).toHaveBeenCalledWith("failed", "stored-failed-hash");
+  });
+
+  it("aborts the submission signal on unmount and stops starting new polls", async () => {
+    let resolveStatus: (status: "pending") => void;
+    let submittedSignal: AbortSignal | undefined;
+    const submit = vi.fn(async (_key: string, signal?: AbortSignal) => {
+      submittedSignal = signal;
+      return { txHash: "hash-abort-unmount" };
+    });
+    const getStatus = vi.fn(
+      () =>
+        new Promise<"pending">((resolve) => {
+          resolveStatus = resolve;
+        }),
+    );
+    const abortSpy = vi.spyOn(AbortController.prototype, "abort");
+
+    const { result, unmount } = renderHook(() =>
+      useTransactionSubmission({
+        submit,
+        getStatus,
+        pollIntervalMs: 100,
+        maxAttempts: 5,
+        backoffFactor: 1,
+      }),
+    );
+
+    await flushPromises();
+    await act(async () => {
+      await result.current.submit();
+    });
+
+    expect(submittedSignal?.aborted).toBe(false);
+    expect(getStatus).toHaveBeenCalledTimes(1);
+
+    unmount();
+    expect(abortSpy).toHaveBeenCalled();
+    expect(submittedSignal?.aborted).toBe(true);
+
+    await act(async () => {
+      resolveStatus!("pending");
+      await Promise.resolve();
+      vi.advanceTimersByTime(10000);
+      await Promise.resolve();
+    });
+
+    expect(getStatus).toHaveBeenCalledTimes(1);
+    abortSpy.mockRestore();
+  });
+
+  it("aborts in-flight polling when the wallet account context changes", async () => {
+    let submittedSignal: AbortSignal | undefined;
+    const submit = vi.fn(async (_key: string, signal?: AbortSignal) => {
+      submittedSignal = signal;
+      return { txHash: "hash-account-change" };
+    });
+    const getStatus = vi.fn().mockResolvedValue("pending");
+
+    const { result, rerender } = renderHook(
+      ({ accountContextVersion }) =>
+        useTransactionSubmission({
+          submit,
+          getStatus,
+          pollIntervalMs: 100,
+          maxAttempts: 5,
+          backoffFactor: 1,
+          accountContextVersion,
+        }),
+      { initialProps: { accountContextVersion: 1 } },
+    );
+
+    await flushPromises();
+    await act(async () => {
+      await result.current.submit();
+    });
+    await flushPromises();
+
+    expect(submittedSignal?.aborted).toBe(false);
+    expect(getStatus).toHaveBeenCalledTimes(1);
+
+    rerender({ accountContextVersion: 2 });
+    expect(submittedSignal?.aborted).toBe(true);
+
+    await act(async () => {
+      vi.advanceTimersByTime(10000);
+      await Promise.resolve();
+    });
+
+    expect(getStatus).toHaveBeenCalledTimes(1);
   });
 
   it("does not call onResolved for submission-only errors (no txHash)", async () => {

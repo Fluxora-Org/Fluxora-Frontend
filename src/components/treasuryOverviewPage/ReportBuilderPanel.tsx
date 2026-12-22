@@ -1,6 +1,8 @@
 import { useState, useMemo, useEffect, useCallback, useRef } from "react";
 import { Stream, StreamStatus } from "./Stream";
 import { useToast } from "../toast/ToastProvider";
+import { useI18n, type TranslationKey } from "../../i18n";
+import { formatNumber } from "../../lib/formatters";
 import {
   filterStreamsByDateRange,
   groupStreams,
@@ -33,15 +35,29 @@ export type ExportFormat = "CSV" | "PDF";
 const FIELD_ORDER: Field[] = ["name", "recipient", "rate", "accruedAmount", "status"];
 const STATUS_OPTIONS: StreamStatus[] = ["Active", "Paused", "Completed"];
 
-const allFields: { key: Field; label: string }[] = [
-  { key: "name", label: "Name" },
-  { key: "recipient", label: "Recipient" },
-  { key: "rate", label: "Rate" },
-  { key: "accruedAmount", label: "Accrued Amount" },
-  { key: "status", label: "Status" },
+const allFields: { key: Field; labelKey: TranslationKey }[] = [
+  { key: "name", labelKey: "treasury.reportBuilder.field.name" },
+  { key: "recipient", labelKey: "treasury.reportBuilder.field.recipient" },
+  { key: "rate", labelKey: "treasury.reportBuilder.field.rate" },
+  { key: "accruedAmount", labelKey: "treasury.reportBuilder.field.accruedAmount" },
+  { key: "status", labelKey: "treasury.reportBuilder.field.status" },
 ];
 
+const RELATIVE_DATE_RANGE_KEYS: Record<RelativeDateRange, TranslationKey> = {
+  last7d: "treasury.reportBuilder.dateRange.last7d",
+  last30d: "treasury.reportBuilder.dateRange.last30d",
+  last90d: "treasury.reportBuilder.dateRange.last90d",
+  ytd: "treasury.reportBuilder.dateRange.ytd",
+};
+
+const STATUS_LABEL_KEYS: Record<StreamStatus, TranslationKey> = {
+  Active: "treasury.reportBuilder.status.Active",
+  Paused: "treasury.reportBuilder.status.Paused",
+  Completed: "treasury.reportBuilder.status.Completed",
+};
+
 export default function ReportBuilderPanel({ streams, onClose }: ReportBuilderPanelProps) {
+  const { t } = useI18n();
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
   const [relativeDateRange, setRelativeDateRange] = useState<RelativeDateRange | "">("");
@@ -199,8 +215,9 @@ export default function ReportBuilderPanel({ streams, onClose }: ReportBuilderPa
 
       const result = applyReportPreset(target);
       if (result.error || !result.config) {
-        setPresetError(result.error ?? "Unable to apply preset.");
-        setPresetAnnouncement(result.error ?? "Unable to apply preset.");
+        const msg = result.error ?? t("treasury.reportBuilder.presetApplyError");
+        setPresetError(msg);
+        setPresetAnnouncement(msg);
         return;
       }
 
@@ -211,9 +228,9 @@ export default function ReportBuilderPanel({ streams, onClose }: ReportBuilderPa
       setSelectedFields(new Set(result.config.fields));
       setStatusFilters(new Set(result.config.statusFilters));
       setExportFormat(result.config.exportFormat);
-      setPresetAnnouncement(`Applied preset "${target.name}".`);
+      setPresetAnnouncement(t("treasury.reportBuilder.presetAppliedAnnouncement", { name: target.name }));
     },
-    [presets]
+    [presets, t]
   );
 
   const handleStartSavePreset = useCallback(() => {
@@ -242,7 +259,7 @@ export default function ReportBuilderPanel({ streams, onClose }: ReportBuilderPa
 
       if (presetMode === "saving") {
         if (!canExport) {
-          const msg = "Fix configuration errors before saving a preset.";
+          const msg = t("treasury.reportBuilder.presetFixErrors");
           setPresetError(msg);
           setPresetAnnouncement(msg);
           return;
@@ -260,8 +277,9 @@ export default function ReportBuilderPanel({ streams, onClose }: ReportBuilderPa
         });
 
         if (result.error || !result.preset) {
-          setPresetError(result.error ?? "Failed to save preset.");
-          setPresetAnnouncement(result.error ?? "Failed to save preset.");
+          const msg = result.error ?? t("treasury.reportBuilder.presetSaveError");
+          setPresetError(msg);
+          setPresetAnnouncement(msg);
           return;
         }
 
@@ -269,19 +287,20 @@ export default function ReportBuilderPanel({ streams, onClose }: ReportBuilderPa
         setActivePresetId(result.preset.id);
         setPresetMode("idle");
         setPresetNameInput("");
-        setPresetAnnouncement(`Saved preset "${result.preset.name}".`);
+        setPresetAnnouncement(t("treasury.reportBuilder.presetSavedAnnouncement", { name: result.preset.name }));
       } else if (presetMode === "renaming" && activePreset) {
         const result = renameReportPreset(activePreset.id, presetNameInput);
         if (result.error || !result.preset) {
-          setPresetError(result.error ?? "Failed to rename preset.");
-          setPresetAnnouncement(result.error ?? "Failed to rename preset.");
+          const msg = result.error ?? t("treasury.reportBuilder.presetRenameError");
+          setPresetError(msg);
+          setPresetAnnouncement(msg);
           return;
         }
 
         setPresets(result.presets);
         setPresetMode("idle");
         setPresetNameInput("");
-        setPresetAnnouncement(`Renamed preset to "${result.preset.name}".`);
+        setPresetAnnouncement(t("treasury.reportBuilder.presetRenamedAnnouncement", { name: result.preset.name }));
       }
     },
     [
@@ -296,6 +315,7 @@ export default function ReportBuilderPanel({ streams, onClose }: ReportBuilderPa
       exportFormat,
       presetNameInput,
       activePreset,
+      t,
     ]
   );
 
@@ -308,9 +328,9 @@ export default function ReportBuilderPanel({ streams, onClose }: ReportBuilderPa
       setActivePresetId("");
       setPresetMode("idle");
       setPresetError("");
-      setPresetAnnouncement(`Deleted preset "${deletedName}".`);
+      setPresetAnnouncement(t("treasury.reportBuilder.presetDeletedAnnouncement", { name: deletedName }));
     }
-  }, [activePreset]);
+  }, [activePreset, t]);
 
   const handleExport = useCallback(() => {
     if (!canExport) return;
@@ -322,17 +342,17 @@ export default function ReportBuilderPanel({ streams, onClose }: ReportBuilderPa
       } else {
         printReportAsPDF(reportStreams, orderedSelectedFields, grouping);
       }
-      addToast(`Successfully exported report as ${exportFormat}`, "success");
+      addToast(t("treasury.reportBuilder.exportSuccessToast", { format: exportFormat }), "success");
       onClose();
     } catch {
       setExportError(true);
-      addToast("Failed to export report. Please try again.", "error");
+      addToast(t("treasury.reportBuilder.exportErrorToast"), "error");
     } finally {
       if (mountedRef.current) {
         setIsExporting(false);
       }
     }
-  }, [canExport, exportFormat, reportStreams, orderedSelectedFields, grouping, addToast, onClose]);
+  }, [canExport, exportFormat, reportStreams, orderedSelectedFields, grouping, addToast, onClose, t]);
 
   const hasPreviewRows = previewGroups.some(([, groupList]) => groupList.length > 0);
 
@@ -341,7 +361,7 @@ export default function ReportBuilderPanel({ streams, onClose }: ReportBuilderPa
       ref={panelRef}
       role="dialog"
       aria-modal="true"
-      aria-label="Export Treasury Report"
+      aria-label={t("treasury.reportBuilder.title")}
       tabIndex={-1}
       className="p-6 rounded-lg mb-8 focus:outline-none"
       style={{
@@ -352,19 +372,19 @@ export default function ReportBuilderPanel({ streams, onClose }: ReportBuilderPa
     >
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 mb-6">
         <h2 className="text-2xl font-bold text-[var(--color-text-primary)]">
-          Export Treasury Report
+          {t("treasury.reportBuilder.title")}
         </h2>
         <button
           onClick={onClose}
           className="text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] self-end sm:self-auto"
-          aria-label="Close report builder"
+          aria-label={t("treasury.reportBuilder.closeAria")}
         >
           ✕
         </button>
       </div>
 
       <section
-        aria-label="Report presets"
+        aria-label={t("treasury.reportBuilder.presetsSectionAria")}
         className="mb-6 p-4 rounded-md"
         style={{
           backgroundColor: "var(--color-surface-raised)",
@@ -377,7 +397,10 @@ export default function ReportBuilderPanel({ streams, onClose }: ReportBuilderPa
               className="block text-sm font-medium text-[var(--color-text-primary)] mb-1"
               htmlFor="report-preset-select"
             >
-              Saved Presets ({presets.length}/{MAX_REPORT_PRESETS})
+              {t("treasury.reportBuilder.savedPresetsLabel", {
+                count: presets.length,
+                max: MAX_REPORT_PRESETS,
+              })}
             </label>
             <select
               id="report-preset-select"
@@ -391,7 +414,9 @@ export default function ReportBuilderPanel({ streams, onClose }: ReportBuilderPa
               }}
             >
               <option value="">
-                {presets.length === 0 ? "No saved presets" : "Select a preset..."}
+                {presets.length === 0
+                  ? t("treasury.reportBuilder.noSavedPresets")
+                  : t("treasury.reportBuilder.selectPreset")}
               </option>
               {presets.map((preset) => (
                 <option key={preset.id} value={preset.id}>
@@ -413,7 +438,7 @@ export default function ReportBuilderPanel({ streams, onClose }: ReportBuilderPa
                 color: "var(--color-text-primary)",
               }}
             >
-              Save Preset
+              {t("treasury.reportBuilder.savePresetBtn")}
             </button>
             {activePreset && (
               <>
@@ -427,7 +452,7 @@ export default function ReportBuilderPanel({ streams, onClose }: ReportBuilderPa
                     color: "var(--color-text-primary)",
                   }}
                 >
-                  Rename
+                  {t("treasury.reportBuilder.renameBtn")}
                 </button>
                 <button
                   type="button"
@@ -439,7 +464,7 @@ export default function ReportBuilderPanel({ streams, onClose }: ReportBuilderPa
                     color: "var(--color-error-text)",
                   }}
                 >
-                  Delete
+                  {t("treasury.reportBuilder.deleteBtn")}
                 </button>
               </>
             )}
@@ -453,7 +478,9 @@ export default function ReportBuilderPanel({ streams, onClose }: ReportBuilderPa
                 htmlFor="preset-name-input"
                 className="block text-xs font-medium text-[var(--color-text-secondary)] mb-1"
               >
-                {presetMode === "saving" ? "New preset name" : "Rename preset"}
+                {presetMode === "saving"
+                  ? t("treasury.reportBuilder.newPresetNameLabel")
+                  : t("treasury.reportBuilder.renamePresetLabel")}
               </label>
               <input
                 ref={presetInputRef}
@@ -461,7 +488,7 @@ export default function ReportBuilderPanel({ streams, onClose }: ReportBuilderPa
                 type="text"
                 value={presetNameInput}
                 onChange={(e) => setPresetNameInput(e.target.value)}
-                placeholder="e.g. Monthly Active Streams"
+                placeholder={t("treasury.reportBuilder.presetNamePlaceholder")}
                 aria-invalid={!!presetError}
                 aria-describedby={presetError ? "preset-error" : undefined}
                 className="w-full px-3 py-2 text-sm border rounded-md focus:outline-none focus:ring-2 focus:ring-[var(--color-accent-primary)]"
@@ -478,7 +505,9 @@ export default function ReportBuilderPanel({ streams, onClose }: ReportBuilderPa
                 className="px-3 py-2 text-sm font-medium text-white rounded-md focus:outline-none focus:ring-2 focus:ring-[var(--color-accent-primary)]"
                 style={{ backgroundColor: "var(--color-accent-primary)" }}
               >
-                {presetMode === "saving" ? "Confirm Save" : "Confirm Rename"}
+                {presetMode === "saving"
+                  ? t("treasury.reportBuilder.confirmSaveBtn")
+                  : t("treasury.reportBuilder.confirmRenameBtn")}
               </button>
               <button
                 type="button"
@@ -490,7 +519,7 @@ export default function ReportBuilderPanel({ streams, onClose }: ReportBuilderPa
                   color: "var(--color-text-secondary)",
                 }}
               >
-                Cancel
+                {t("treasury.reportBuilder.cancelBtn")}
               </button>
             </div>
           </form>
@@ -511,7 +540,7 @@ export default function ReportBuilderPanel({ streams, onClose }: ReportBuilderPa
         <div className="space-y-4">
           <div>
             <label className="block text-sm font-medium text-[var(--color-text-primary)] mb-1" htmlFor="relativeDateRange">
-              Date Range Preset
+              {t("treasury.reportBuilder.dateRangePresetLabel")}
             </label>
             <select
               id="relativeDateRange"
@@ -524,17 +553,17 @@ export default function ReportBuilderPanel({ streams, onClose }: ReportBuilderPa
                 color: "var(--color-text-primary)",
               }}
             >
-              <option value="">Custom</option>
+              <option value="">{t("treasury.reportBuilder.dateRangeCustom")}</option>
               {RELATIVE_DATE_RANGE_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>
-                  {opt.label}
+                  {t(RELATIVE_DATE_RANGE_KEYS[opt.value])}
                 </option>
               ))}
             </select>
           </div>
           <div>
             <label className="block text-sm font-medium text-[var(--color-text-primary)] mb-1" htmlFor="startDate">
-              Start Date
+              {t("treasury.reportBuilder.startDateLabel")}
             </label>
             <input
               type="date"
@@ -549,7 +578,7 @@ export default function ReportBuilderPanel({ streams, onClose }: ReportBuilderPa
           </div>
           <div>
             <label className="block text-sm font-medium text-[var(--color-text-primary)] mb-1" htmlFor="endDate">
-              End Date
+              {t("treasury.reportBuilder.endDateLabel")}
             </label>
             <input
               type="date"
@@ -570,7 +599,9 @@ export default function ReportBuilderPanel({ streams, onClose }: ReportBuilderPa
         </div>
 
         <fieldset className="border p-4 rounded-md" style={{ borderColor: "var(--color-border-default)" }}>
-          <legend className="text-sm font-medium text-[var(--color-text-primary)] px-2">Fields</legend>
+          <legend className="text-sm font-medium text-[var(--color-text-primary)] px-2">
+            {t("treasury.reportBuilder.fieldsLegend")}
+          </legend>
           <div className="space-y-2 mt-2">
             {allFields.map((f) => (
               <label key={f.key} className="flex items-center gap-2 text-sm text-[var(--color-text-secondary)] cursor-pointer">
@@ -580,7 +611,7 @@ export default function ReportBuilderPanel({ streams, onClose }: ReportBuilderPa
                   onChange={() => handleFieldToggle(f.key)}
                   className="rounded border-gray-300 text-[var(--color-accent-primary)] focus:ring-[var(--color-accent-primary)]"
                 />
-                {f.label}
+                {t(f.labelKey)}
               </label>
             ))}
           </div>
@@ -589,7 +620,7 @@ export default function ReportBuilderPanel({ streams, onClose }: ReportBuilderPa
         <div className="space-y-4">
           <div>
             <label className="block text-sm font-medium text-[var(--color-text-primary)] mb-1" htmlFor="grouping">
-              Grouping
+              {t("treasury.reportBuilder.groupingLabel")}
             </label>
             <select
               id="grouping"
@@ -598,15 +629,17 @@ export default function ReportBuilderPanel({ streams, onClose }: ReportBuilderPa
               className="w-full px-3 py-2 border rounded-md focus:outline-none focus:ring-2 focus:ring-[var(--color-accent-primary)]"
               style={{ borderColor: "var(--color-border-default)", backgroundColor: "var(--color-bg-primary)", color: "var(--color-text-primary)" }}
             >
-              <option value="None">None</option>
-              <option value="Recipient">By Recipient</option>
-              <option value="Status">By Status</option>
+              <option value="None">{t("treasury.reportBuilder.grouping.None")}</option>
+              <option value="Recipient">{t("treasury.reportBuilder.grouping.Recipient")}</option>
+              <option value="Status">{t("treasury.reportBuilder.grouping.Status")}</option>
             </select>
           </div>
 
           <div>
-            <span className="block text-sm font-medium text-[var(--color-text-primary)] mb-1">Status Filters</span>
-            <div className="flex flex-wrap gap-2" role="group" aria-label="Status filters">
+            <span className="block text-sm font-medium text-[var(--color-text-primary)] mb-1">
+              {t("treasury.reportBuilder.statusFiltersLabel")}
+            </span>
+            <div className="flex flex-wrap gap-2" role="group" aria-label={t("treasury.reportBuilder.statusFiltersAria")}>
               {STATUS_OPTIONS.map((status) => {
                 const active = statusFilters.has(status);
                 return (
@@ -622,7 +655,7 @@ export default function ReportBuilderPanel({ streams, onClose }: ReportBuilderPa
                       color: active ? "#ffffff" : "var(--color-text-secondary)",
                     }}
                   >
-                    {status}
+                    {t(STATUS_LABEL_KEYS[status])}
                   </button>
                 );
               })}
@@ -630,7 +663,9 @@ export default function ReportBuilderPanel({ streams, onClose }: ReportBuilderPa
           </div>
 
           <div>
-            <span className="block text-sm font-medium text-[var(--color-text-primary)] mb-1">Export Format</span>
+            <span className="block text-sm font-medium text-[var(--color-text-primary)] mb-1">
+              {t("treasury.reportBuilder.exportFormatLabel")}
+            </span>
             <div className="flex gap-4">
               <label className="flex items-center gap-2 text-sm text-[var(--color-text-secondary)]">
                 <input
@@ -661,7 +696,7 @@ export default function ReportBuilderPanel({ streams, onClose }: ReportBuilderPa
 
       <div className="mb-6">
         <h3 className="text-lg font-semibold text-[var(--color-text-primary)] mb-4" id="preview-heading">
-          Live Preview
+          {t("treasury.reportBuilder.livePreviewTitle")}
         </h3>
         <div
           className="overflow-x-auto rounded-lg relative"
@@ -672,7 +707,9 @@ export default function ReportBuilderPanel({ streams, onClose }: ReportBuilderPa
         >
           {isPreviewLoading && (
             <div className="absolute inset-0 flex items-center justify-center z-10" style={{ backgroundColor: "var(--color-bg-primary)", opacity: 0.9 }}>
-              <span className="text-sm font-medium text-[var(--color-text-primary)]">Updating preview...</span>
+              <span className="text-sm font-medium text-[var(--color-text-primary)]">
+                {t("treasury.reportBuilder.updatingPreview")}
+              </span>
             </div>
           )}
           <table className="w-full text-left border-collapse">
@@ -690,7 +727,7 @@ export default function ReportBuilderPanel({ streams, onClose }: ReportBuilderPa
                   (f) =>
                     selectedFields.has(f.key) && (
                       <th key={f.key} scope="col" className="py-4 px-3 uppercase">
-                        {f.label}
+                        {t(f.labelKey)}
                       </th>
                     )
                 )}
@@ -711,7 +748,7 @@ export default function ReportBuilderPanel({ streams, onClose }: ReportBuilderPa
                           className="py-2 px-3 text-xs font-semibold uppercase tracking-wide"
                           style={{ color: "var(--color-text-muted)" }}
                         >
-                          {groupName || "Ungrouped"}
+                          {groupName || t("treasury.reportBuilder.ungrouped")}
                         </td>
                       </tr>
                     ) : null;
@@ -724,9 +761,11 @@ export default function ReportBuilderPanel({ streams, onClose }: ReportBuilderPa
                       )}
                       {selectedFields.has("rate") && <td className="py-3 px-3 text-sm">{s.rate}</td>}
                       {selectedFields.has("accruedAmount") && (
-                        <td className="py-3 px-3 text-sm">{s.accruedAmount || "-"}</td>
+                        <td className="py-3 px-3 text-sm">
+                          {typeof s.accruedAmount === "number" ? formatNumber(s.accruedAmount, 2) : "-"}
+                        </td>
                       )}
-                      {selectedFields.has("status") && <td className="py-3 px-3 text-sm">{s.status}</td>}
+                      {selectedFields.has("status") && <td className="py-3 px-3 text-sm">{t(STATUS_LABEL_KEYS[s.status])}</td>}
                     </tr>
                   ));
 
@@ -735,7 +774,7 @@ export default function ReportBuilderPanel({ streams, onClose }: ReportBuilderPa
               ) : (
                 <tr>
                   <td colSpan={selectedFields.size || 1} className="py-4 px-3 text-center" style={{ color: "var(--color-text-muted)" }}>
-                    No data to preview.
+                    {t("treasury.reportBuilder.noPreviewData")}
                   </td>
                 </tr>
               )}
@@ -746,8 +785,8 @@ export default function ReportBuilderPanel({ streams, onClose }: ReportBuilderPa
 
       <div className="flex flex-wrap items-center justify-end gap-3">
         <div aria-live="polite" className="sr-only">
-          {isExporting && "Exporting report"}
-          {exportError && "Export failed"}
+          {isExporting && t("treasury.reportBuilder.exportingSr")}
+          {exportError && t("treasury.reportBuilder.exportFailedSr")}
         </div>
         {exportError && !isExporting && (
           <button
@@ -758,7 +797,7 @@ export default function ReportBuilderPanel({ streams, onClose }: ReportBuilderPa
               border: "1px solid var(--color-border-default)",
             }}
           >
-            Retry Export
+            {t("treasury.reportBuilder.retryExportBtn")}
           </button>
         )}
         <button
@@ -770,7 +809,9 @@ export default function ReportBuilderPanel({ streams, onClose }: ReportBuilderPa
             boxShadow: "var(--shadow-accent-primary)",
           }}
         >
-          {isExporting ? "Exporting..." : `Export ${exportFormat}`}
+          {isExporting
+            ? t("treasury.reportBuilder.exportingBtn")
+            : t("treasury.reportBuilder.exportBtn", { format: exportFormat })}
         </button>
       </div>
     </div>

@@ -79,6 +79,7 @@ export type HardwareErrorState = (typeof HARDWARE_ERROR_STATES)[number];
 
 export const WALLET_EVENT_TYPES = [
   "SELECT_FREIGHTER",
+  "SELECT_ALBEDO",
   "SELECT_HARDWARE",
   "SELECT_HARDWARE_MOBILE",
   "DEVICE_FOUND",
@@ -136,6 +137,7 @@ export interface StateTransitionEdge {
 export const LEGAL_TRANSITIONS: readonly StateTransitionEdge[] = [
   // Idle transitions
   { from: "idle", event: "SELECT_FREIGHTER", to: "connecting", description: "Initiate Freighter connection" },
+  { from: "idle", event: "SELECT_ALBEDO", to: "connecting", description: "Initiate Albedo connection" },
   { from: "idle", event: "SELECT_HARDWARE", to: "device_searching", description: "Initiate USB device scan on desktop" },
   { from: "idle", event: "SELECT_HARDWARE_MOBILE", to: "mobile_unsupported", description: "Intercept hardware flow on mobile" },
   { from: "idle", event: "RESET", to: "idle", description: "Reset machine to idle" },
@@ -144,6 +146,7 @@ export const LEGAL_TRANSITIONS: readonly StateTransitionEdge[] = [
   { from: "connecting", event: "CONNECTION_SUCCESS", to: "connected", description: "Freighter approved connection" },
   { from: "connecting", event: "ERROR", error: "not_installed", to: "not_installed", description: "Freighter extension missing" },
   { from: "connecting", event: "ERROR", error: "rejected", to: "rejected", description: "User cancelled in Freighter" },
+  { from: "connecting", event: "ERROR", error: "popup_blocked", to: "popup_blocked", description: "Browser blocked wallet popup" },
   { from: "connecting", event: "ERROR", error: "network_mismatch", to: "network_mismatch", description: "Freighter network mismatch" },
   { from: "connecting", event: "ERROR", error: "network_timeout", to: "network_timeout", description: "Freighter connection timed out" },
   { from: "connecting", event: "BACK", to: "idle", description: "Cancel connection request and return to idle" },
@@ -157,6 +160,11 @@ export const LEGAL_TRANSITIONS: readonly StateTransitionEdge[] = [
   { from: "rejected", event: "RETRY", to: "connecting", description: "Re-prompt connection via Freighter" },
   { from: "rejected", event: "BACK", to: "idle", description: "Return to provider list" },
   { from: "rejected", event: "RESET", to: "idle", description: "Reset machine to idle" },
+
+  // popup_blocked error transitions
+  { from: "popup_blocked", event: "RETRY", to: "connecting", description: "Retry connection after allowing popups" },
+  { from: "popup_blocked", event: "BACK", to: "idle", description: "Return to provider list" },
+  { from: "popup_blocked", event: "RESET", to: "idle", description: "Reset machine to idle" },
 
   // network_mismatch error transitions
   { from: "network_mismatch", event: "RETRY", to: "connecting", description: "Re-check Freighter network" },
@@ -223,6 +231,7 @@ export function isLegalTransition(
 ): boolean {
   switch (event.type) {
     case "SELECT_FREIGHTER":
+    case "SELECT_ALBEDO":
     case "SELECT_HARDWARE":
     case "SELECT_HARDWARE_MOBILE":
       return state === "idle";
@@ -242,6 +251,7 @@ export function isLegalTransition(
         state === "connecting" &&
         (error === "not_installed" ||
           error === "rejected" ||
+          error === "popup_blocked" ||
           error === "network_mismatch" ||
           error === "network_timeout")
       ) {
@@ -261,6 +271,7 @@ export function isLegalTransition(
     case "RETRY":
       return (
         state === "rejected" ||
+        state === "popup_blocked" ||
         state === "network_mismatch" ||
         state === "network_timeout" ||
         state === "device_locked_error" ||
