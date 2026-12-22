@@ -7,7 +7,10 @@ import type {
 import { formatAddress } from "./common/TruncatedAddress";
 import { downloadBlob } from "./common/downloadBlob";
 import { sanitizeStellarAddress } from "../data/streamRecords";
-import { MAX_ADDRESS_BOOK_LABEL_LENGTH } from "../lib/addressBook";
+import {
+  MAX_ADDRESS_BOOK_FILE_BYTES,
+  MAX_ADDRESS_BOOK_LABEL_LENGTH,
+} from "../lib/addressBook";
 import { useAddressBook } from "../hooks/useAddressBook";
 
 type Props = Omit<
@@ -154,6 +157,10 @@ const RecipientAddressPicker = forwardRef<HTMLInputElement, Props>(
 
   const importFile = async (file: File | undefined) => {
     if (!file) return;
+    if (file.size > MAX_ADDRESS_BOOK_FILE_BYTES) {
+      showFeedback("This file is too large to be a Fluxora address book.", true);
+      return;
+    }
     try {
       const persisted = addressBook.importJson(await file.text());
       showFeedback(
