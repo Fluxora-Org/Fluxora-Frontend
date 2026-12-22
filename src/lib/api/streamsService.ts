@@ -12,6 +12,11 @@ import {
   type StreamStatus,
 } from "../../data/streamRecords";
 import { formatAssetAmount } from "../formatters";
+import {
+  ACCEPT_VERSION_HEADER,
+  inspectApiResponseHeaders,
+  REQUESTED_API_VERSION,
+} from "../apiVersion";
 import { logger } from "../logger";
 
 const DEFAULT_BASE_URL = "http://localhost:8787";
@@ -217,7 +222,7 @@ export function getRetryDelayMs(
 }
 
 /** Options controlling retry and timeout behaviour of {@link fetchJson}. */
-export interface FetchJsonOptions extends StreamsRequestOptions {}
+export type FetchJsonOptions = StreamsRequestOptions;
 
 /**
  * Sleeps for `ms` milliseconds, but resolves immediately if the provided
@@ -347,9 +352,12 @@ async function fetchJson<T>(
           signal: effectiveSignal,
           headers: {
             Accept: "application/json",
+            [ACCEPT_VERSION_HEADER]: REQUESTED_API_VERSION,
             ...(init?.headers ?? {}),
           },
         });
+        // Negotiation / deprecation diagnostics; never throws.
+        inspectApiResponseHeaders(path, response);
       } catch (error) {
         // If timed out, throw timeout error immediately (not retried)
         if (timedOut) {

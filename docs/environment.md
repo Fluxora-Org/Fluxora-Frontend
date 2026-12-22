@@ -29,12 +29,26 @@ Copy `.env.example` to `.env` or `.env.local` to override these configurations i
 - **Purpose**: Base URL endpoint for the Fluxora backend REST API services.
 - **Required/Optional**: Optional. If not set (or empty), frontend operations requiring the backend may gracefully fail or fall back to mock data paths (if `VITE_USE_MOCKS` is enabled).
 
-The frontend checks `${VITE_API_URL}/version` once at startup when live API mode
-is enabled. The endpoint must return a JSON object such as `{ "version": "1.2.0" }`
-or the `X-Fluxora-API-Version` response header. The supported range is `1.x`;
-patch and minor releases are compatible, while a new major version requires a
-coordinated frontend release. An incompatible version shows a reload/update
-notice instead of silently using an unknown API contract.
+The frontend negotiates the API contract on every request: each API call sends
+`Accept-Version: 1`, and the backend echoes the resolved contract in an
+`X-API-Version` response header. At startup (live API mode only) the app
+probes the cheap `${VITE_API_URL}/health` endpoint with the same header and
+derives compatibility from `X-API-Version`, falling back to a JSON body
+`version` field. The supported range is `1.x`; patch and minor releases are
+compatible, while a new major version requires a coordinated frontend release.
+An incompatible version shows a reload/update notice; when no version can be
+observed (backend down, unhealthy `/health`, or CORS hiding the header) the
+check reports "unavailable" and the app keeps its normal request states instead
+of blaming the user with an update notice.
+
+Deprecated backend routes reply with `Deprecation`, `Sunset`, and `Link`
+(`rel="deprecation"`) headers. The frontend parses these, logs each route once
+via `logger.warn`, and shows a dismissible notice in development builds only.
+Note: the backend CORS policy does not expose custom response headers unless
+`Access-Control-Expose-Headers` lists `X-API-Version`, `Deprecation`, `Sunset`,
+and `Link`. Until it does, cross-origin browsers hide those headers and the
+frontend falls back gracefully (no false incompatibility, no deprecation
+notice) while same-origin and server-side deployments read them normally.
 - **Format**: A valid absolute URL including the protocol (`http://` or `https://`).
 - **Example**: `https://api.fluxora.example.com`
 
