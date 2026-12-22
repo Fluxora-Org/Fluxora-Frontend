@@ -26,6 +26,7 @@ import { VoiceCommandPanel } from "./components/voice/VoiceCommandPanel";
 import { VoiceConfirmModal } from "./components/voice/VoiceConfirmModal";
 import { VoiceProvider } from "./components/voice/VoiceContext";
 import { WalletProvider } from "./components/wallet-connect/Walletcontext";
+import { AdminKeyProvider } from "./components/admin/AdminKeyContext";
 import WalletConnectionNotice from "./components/wallet-connect/WalletConnectionNotice";
 import OfflineStatusNotice from "./components/OfflineStatusNotice";
 import { I18nProvider } from "./i18n";
@@ -43,6 +44,7 @@ const StreamDetail = lazy(() => import("./pages/StreamDetail"));
 const Recipient = lazy(() => import("./pages/Recipient"));
 const TreasuryPage = lazy(() => import("./pages/TreasuryPage"));
 const EmbedStreamWidget = lazy(() => import("./pages/EmbedStreamWidget"));
+const AdminJobsPage = lazy(() => import("./pages/AdminJobsPage"));
 
 const EmptyStateDemo = IS_DEV
   ? lazy(() => import("./pages/EmptyStateDemo"))
@@ -214,6 +216,17 @@ export default function App() {
                           <TreasuryPage />,
                           () => import("./pages/TreasuryPage"),
                         )}
+                      />
+                      <Route
+                        path="admin/jobs"
+                        element={
+                          <AdminKeyProvider>
+                            {lazyAppRoute(
+                              <AdminJobsPage />,
+                              () => import("./pages/AdminJobsPage"),
+                            )}
+                          </AdminKeyProvider>
+                        }
                       />
                       <Route path="error" element={<ErrorPage />} />
                       {IS_DEV && (
