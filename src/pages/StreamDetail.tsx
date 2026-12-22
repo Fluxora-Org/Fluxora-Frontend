@@ -29,7 +29,9 @@ import {
 import {
   cancelStream,
   decodeContractError,
+  isValidOnChainStreamId,
   pauseStream,
+  requireOnChainStreamId,
   topUpStream,
   TransactionError,
 } from "../lib/stellar/tx";
@@ -291,10 +293,11 @@ export default function StreamDetail() {
       if (!action || !accountId || !stream) {
         throw new Error(t("streamDetail.error.generic"));
       }
+      const onChainStreamId = requireOnChainStreamId(stream.onChainStreamId);
       const response =
         action === "pause"
-          ? await pauseStream(accountId, stream.id)
-          : await cancelStream(accountId, stream.id);
+          ? await pauseStream(accountId, onChainStreamId)
+          : await cancelStream(accountId, onChainStreamId);
       const txHash =
         (response as { txHash?: string } | null | undefined)?.txHash ?? "";
       return { txHash };
@@ -331,7 +334,8 @@ export default function StreamDetail() {
       ) {
         throw new Error(t("streamDetail.topUp.validation.invalidAmount"));
       }
-      const response = await topUpStream(accountId, stream.id, scaledAmount);
+      const onChainStreamId = requireOnChainStreamId(stream.onChainStreamId);
+      const response = await topUpStream(accountId, onChainStreamId, scaledAmount);
       const txHash =
         (response as { txHash?: string } | null | undefined)?.txHash ?? "";
       return { txHash };
@@ -777,8 +781,12 @@ export default function StreamDetail() {
       accountId.trim().toUpperCase() ===
         displayStream.treasuryAddress.trim().toUpperCase(),
   );
+  const hasOnChainStreamId = isValidOnChainStreamId(
+    displayStream.onChainStreamId,
+  );
 
   const openActionModal = (action: "pause" | "cancel") => {
+    if (!hasOnChainStreamId) return;
     setActionError(null);
     txSubmission.reset();
     activeActionRef.current = action;
@@ -794,6 +802,10 @@ export default function StreamDetail() {
 
   const handleConfirmAction = async () => {
     if (!activeAction || !accountId) return;
+    if (!isValidOnChainStreamId(displayStream.onChainStreamId)) {
+      setActionError(t("streamDetail.actions.unavailableNoChainId"));
+      return;
+    }
     setActionError(null);
     activeActionRef.current = activeAction;
     const nextStatus = (
@@ -832,6 +844,12 @@ export default function StreamDetail() {
     if (!accountId || !displayStream) {
       setTopUpValidationError(t("streamDetail.topUp.validation.walletRequired"));
       announceAlert(t("streamDetail.topUp.validation.walletRequired"));
+      return;
+    }
+    if (!isValidOnChainStreamId(displayStream.onChainStreamId)) {
+      const message = t("streamDetail.actions.unavailableNoChainId");
+      setTopUpValidationError(message);
+      announceAlert(message);
       return;
     }
 
@@ -1089,6 +1107,18 @@ export default function StreamDetail() {
       {/* Top-Up Flow */}
       <div style={{ marginBottom: "1.5rem", padding: "1rem", background: "var(--color-surface-2, #f3f4f6)", borderRadius: "8px" }}>
         <h2 style={{ fontSize: "1rem", fontWeight: 600, marginBottom: "0.75rem", margin: 0 }}>{t("streamDetail.topUp.title")}</h2>
+        {!hasOnChainStreamId && (
+          <p
+            data-testid="top-up-unavailable-no-chain-id"
+            style={{
+              margin: "0 0 0.75rem",
+              fontSize: "0.875rem",
+              color: "var(--color-text-secondary, #6b7280)",
+            }}
+          >
+            {t("streamDetail.actions.unavailableNoChainId")}
+          </p>
+        )}
         <form
           onSubmit={(event) => {
             event.preventDefault();
@@ -1112,21 +1142,22 @@ export default function StreamDetail() {
                 if (topUpValidationError) setTopUpValidationError(null);
               }}
               placeholder={t("streamDetail.topUp.amountPlaceholder")}
-              disabled={topUpIsBusy}
+              disabled={topUpIsBusy || !hasOnChainStreamId}
               hasError={Boolean(topUpAmountError)}
               aria-label={t("streamDetail.topUp.amountAriaLabel")}
             />
           </InputField>
           <button
             type="submit"
-            disabled={topUpIsBusy || !topUpAmount}
+            disabled={topUpIsBusy || !topUpAmount || !hasOnChainStreamId}
             style={{
               marginTop: "0.5rem",
               padding: "0.5rem 1rem",
               borderRadius: "4px",
               background: "var(--color-text-primary, #111827)",
               color: "var(--color-surface-1, #fff)",
-              cursor: topUpIsBusy ? "not-allowed" : "pointer",
+              cursor:
+                topUpIsBusy || !hasOnChainStreamId ? "not-allowed" : "pointer",
               fontWeight: 500,
             }}
           >
@@ -1266,54 +1297,74 @@ export default function StreamDetail() {
               })}
             </p>
           ) : (
-            <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap" }}>
-              {!isPausedStatus && (
+            <>
+              {!hasOnChainStreamId && (
+                <p
+                  data-testid="stream-controls-unavailable-no-chain-id"
+                  style={{
+                    margin: "0 0 0.75rem",
+                    fontSize: "0.875rem",
+                    color: "var(--color-text-secondary, #6b7280)",
+                  }}
+                >
+                  {t("streamDetail.actions.unavailableNoChainId")}
+                </p>
+              )}
+              <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap" }}>
+                {!isPausedStatus && (
+                  <button
+                    type="button"
+                    data-testid="pause-stream-btn"
+                    onClick={() => openActionModal("pause")}
+                    disabled={txSubmission.isSubmitting || !hasOnChainStreamId}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "0.5rem",
+                      padding: "0.5rem 1rem",
+                      borderRadius: "8px",
+                      border: "1px solid var(--color-warning, #d97706)",
+                      background: "var(--color-surface-1, #fff)",
+                      color: "var(--color-warning, #d97706)",
+                      fontSize: "0.875rem",
+                      fontWeight: 600,
+                      cursor:
+                        txSubmission.isSubmitting || !hasOnChainStreamId
+                          ? "not-allowed"
+                          : "pointer",
+                    }}
+                  >
+                    <Pause size={16} aria-hidden="true" />
+                    <span>{t("streamDetail.actions.pauseBtn")}</span>
+                  </button>
+                )}
                 <button
                   type="button"
-                  data-testid="pause-stream-btn"
-                  onClick={() => openActionModal("pause")}
-                  disabled={txSubmission.isSubmitting}
+                  data-testid="cancel-stream-btn"
+                  onClick={() => openActionModal("cancel")}
+                  disabled={txSubmission.isSubmitting || !hasOnChainStreamId}
                   style={{
                     display: "inline-flex",
                     alignItems: "center",
                     gap: "0.5rem",
                     padding: "0.5rem 1rem",
                     borderRadius: "8px",
-                    border: "1px solid var(--color-warning, #d97706)",
-                    background: "var(--color-surface-1, #fff)",
-                    color: "var(--color-warning, #d97706)",
+                    border: "1px solid var(--color-error, #b91c1c)",
+                    background: "var(--color-error, #b91c1c)",
+                    color: "#fff",
                     fontSize: "0.875rem",
                     fontWeight: 600,
-                    cursor: txSubmission.isSubmitting ? "not-allowed" : "pointer",
+                    cursor:
+                      txSubmission.isSubmitting || !hasOnChainStreamId
+                        ? "not-allowed"
+                        : "pointer",
                   }}
                 >
-                  <Pause size={16} aria-hidden="true" />
-                  <span>{t("streamDetail.actions.pauseBtn")}</span>
+                  <XCircle size={16} aria-hidden="true" />
+                  <span>{t("streamDetail.actions.cancelBtn")}</span>
                 </button>
-              )}
-              <button
-                type="button"
-                data-testid="cancel-stream-btn"
-                onClick={() => openActionModal("cancel")}
-                disabled={txSubmission.isSubmitting}
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: "0.5rem",
-                  padding: "0.5rem 1rem",
-                  borderRadius: "8px",
-                  border: "1px solid var(--color-error, #b91c1c)",
-                  background: "var(--color-error, #b91c1c)",
-                  color: "#fff",
-                  fontSize: "0.875rem",
-                  fontWeight: 600,
-                  cursor: txSubmission.isSubmitting ? "not-allowed" : "pointer",
-                }}
-              >
-                <XCircle size={16} aria-hidden="true" />
-                <span>{t("streamDetail.actions.cancelBtn")}</span>
-              </button>
-            </div>
+              </div>
+            </>
           )}
         </RequireWalletAction>
       </section>

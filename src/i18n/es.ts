@@ -19,6 +19,7 @@ import type { TranslationCatalog } from "./index";
 export const es: Partial<TranslationCatalog> = {
   // Common
   "common.usdcPerDay": "USDC por día",
+  "streamDetail.actions.unavailableNoChainId": "Pausar, cancelar y recargar no está disponible porque este registro de flujo no incluye su ID numérico en la cadena.",
 
   // CreateStreamModal General
   "createStream.title": "Crear flujo",
