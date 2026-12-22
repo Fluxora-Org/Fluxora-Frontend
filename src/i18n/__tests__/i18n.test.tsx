@@ -10,6 +10,13 @@ import {
   escapeHtml,
   useI18n,
 } from "../index";
+import { describe, it, expect, vi } from "vitest";
+import { memo, useState } from "react";
+import { fireEvent, render } from "@testing-library/react";
+
+vi.unmock("../index");
+
+import { I18nProvider, translate, escapeHtml, useI18n } from "../index";
 import { en } from "../en";
 import { es } from "../es";
 
@@ -281,5 +288,65 @@ describe("translate() with regex-metacharacter param keys", () => {
       const result = translate(template, en, "createStream.step3.rateValue", { [paramKey]: paramValue });
       expect(result).toBe(`${paramValue} USDC per day`);
     }
+  });
+});
+
+describe("I18nProvider render stability (#2308)", () => {
+  it("keeps the context value stable across unrelated parent renders and re-renders on locale change", () => {
+    let consumerRenders = 0;
+
+    // memo() isolates the consumer from normal parent→child re-renders, so
+    // any re-render it records must come from a context value change.
+    const Consumer = memo(function Consumer() {
+      const { locale, t } = useI18n();
+      consumerRenders += 1;
+      return (
+        <span data-testid="consumer">
+          {locale}:{t("createStream.title")}
+        </span>
+      );
+    });
+
+    function LocaleSwitcher() {
+      const { changeLocale } = useI18n();
+      return (
+        <button data-testid="switch-locale" onClick={() => changeLocale("zx")}>
+          switch
+        </button>
+      );
+    }
+
+    function Parent() {
+      const [count, setCount] = useState(0);
+      return (
+        <I18nProvider defaultLocale="en">
+          <button
+            data-testid="bump-parent"
+            onClick={() => setCount((value) => value + 1)}
+          >
+            {count}
+          </button>
+          <Consumer />
+          <LocaleSwitcher />
+        </I18nProvider>
+      );
+    }
+
+    const { getByTestId } = render(<Parent />);
+
+    expect(consumerRenders).toBe(1);
+    expect(getByTestId("consumer").textContent).toBe("en:Create stream");
+
+    // Re-rendering an ancestor with unrelated state must not re-render the
+    // consumer, because the provider hands out the same context object.
+    fireEvent.click(getByTestId("bump-parent"));
+    fireEvent.click(getByTestId("bump-parent"));
+    expect(consumerRenders).toBe(1);
+
+    // Changing the locale must re-render consumers and use the new catalog.
+    fireEvent.click(getByTestId("switch-locale"));
+    expect(consumerRenders).toBe(2);
+    expect(getByTestId("consumer").textContent).toContain("zx:");
+    expect(getByTestId("consumer").textContent).not.toContain("Create stream");
   });
 });
