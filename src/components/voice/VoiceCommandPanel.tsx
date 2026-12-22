@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { useVoiceContext } from "./VoiceContext";
 import { VoiceState } from "./voiceTypes";
+import { VOICE_STATUS_TOKENS } from "./voiceStatusTokens";
 import { clsx } from "clsx";
 
 export const VoiceCommandPanel: React.FC = () => {
@@ -43,61 +44,35 @@ export const VoiceCommandPanel: React.FC = () => {
   };
 
   const getStatusBadge = (currentState: VoiceState) => {
+    const tokens = VOICE_STATUS_TOKENS[currentState] ?? VOICE_STATUS_TOKENS.idle;
+
     switch (currentState) {
       case "listening":
-        return {
-          label: "Listening...",
-          color: "bg-cyan-500/20 text-cyan-400 border-cyan-500/40",
-          icon: Mic,
-        };
+        return { label: "Listening...", color: tokens.badge, icon: Mic };
       case "processing":
-        return {
-          label: "Processing...",
-          color: "bg-blue-500/20 text-blue-400 border-blue-500/40",
-          icon: Volume2,
-        };
+        return { label: "Processing...", color: tokens.badge, icon: Volume2 };
       case "command-recognized":
-        return {
-          label: "Recognized",
-          color: "bg-emerald-500/20 text-emerald-400 border-emerald-500/40",
-          icon: CheckCircle2,
-        };
+        return { label: "Recognized", color: tokens.badge, icon: CheckCircle2 };
       case "command-unrecognized":
-        return {
-          label: "Not Recognized",
-          color: "bg-amber-500/20 text-amber-400 border-amber-500/40",
-          icon: AlertTriangle,
-        };
+        return { label: "Not Recognized", color: tokens.badge, icon: AlertTriangle };
       case "command-ambiguous":
         return {
           label: "Needs clarification",
-          color: "bg-orange-500/20 text-orange-400 border-orange-500/40",
+          color: tokens.badge,
           icon: AlertTriangle,
         };
       case "confirming-destructive":
         return {
           label: "Confirmation Required",
-          color: "bg-red-500/20 text-red-400 border-red-500/40",
+          color: tokens.badge,
           icon: ShieldAlert,
         };
       case "permission-denied":
-        return {
-          label: "Mic Denied",
-          color: "bg-red-500/20 text-red-400 border-red-500/40",
-          icon: MicOff,
-        };
+        return { label: "Mic Denied", color: tokens.badge, icon: MicOff };
       case "unsupported-browser":
-        return {
-          label: "Unsupported",
-          color: "bg-gray-500/20 text-gray-400 border-gray-500/40",
-          icon: Info,
-        };
+        return { label: "Unsupported", color: tokens.badge, icon: Info };
       default:
-        return {
-          label: "Idle (Off)",
-          color: "bg-[var(--surface-elevated)] text-[var(--text-muted)] border-[var(--border)]",
-          icon: Mic,
-        };
+        return { label: "Idle (Off)", color: tokens.badge, icon: Mic };
     }
   };
 
@@ -158,10 +133,10 @@ export const VoiceCommandPanel: React.FC = () => {
       <div className="p-4 overflow-y-auto space-y-4 flex-1">
         {/* Unsupported Browser Alert */}
         {!isSupported && (
-          <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs flex gap-2.5 items-start">
+          <div className="p-3 rounded-xl bg-[var(--status-warning-bg)] border border-[var(--status-warning)] text-[var(--status-warning)] text-xs flex gap-2.5 items-start">
             <Info size={16} className="flex-shrink-0 mt-0.5" />
             <div>
-              <p className="font-semibold text-amber-200">
+              <p className="font-semibold text-[var(--status-warning)]">
                 SpeechRecognition Unsupported
               </p>
               <p className="mt-0.5 opacity-90">
@@ -173,10 +148,10 @@ export const VoiceCommandPanel: React.FC = () => {
 
         {/* Permission Denied Alert */}
         {state === "permission-denied" && (
-          <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-red-300 text-xs flex gap-2.5 items-start">
+          <div className="p-3 rounded-xl bg-[var(--status-error-bg)] border border-[var(--status-error)] text-[var(--status-error)] text-xs flex gap-2.5 items-start">
             <MicOff size={16} className="flex-shrink-0 mt-0.5" />
             <div>
-              <p className="font-semibold text-red-200">
+              <p className="font-semibold text-[var(--status-error)]">
                 Microphone Permission Blocked
               </p>
               <p className="mt-0.5 opacity-90">
@@ -187,7 +162,7 @@ export const VoiceCommandPanel: React.FC = () => {
         )}
 
         {state === "command-ambiguous" && (
-          <div className="p-3 rounded-xl bg-orange-500/10 border border-orange-500/30 text-orange-300 text-xs flex gap-2.5 items-start">
+          <div className="p-3 rounded-xl bg-[var(--status-warning-bg)] border border-[var(--status-warning)] text-[var(--status-warning)] text-xs flex gap-2.5 items-start">
             <AlertTriangle size={16} className="flex-shrink-0 mt-0.5" />
             <p>
               {ambiguityPrompt ??
@@ -198,14 +173,14 @@ export const VoiceCommandPanel: React.FC = () => {
 
         {/* Destructive Action Confirmation Step Banner */}
         {state === "confirming-destructive" && pendingDestructiveCommand && (
-          <div className="p-4 rounded-xl bg-red-500/15 border-2 border-red-500/50 text-red-200 space-y-3">
-            <div className="flex items-center gap-2 font-bold text-sm text-red-400">
+          <div className="p-4 rounded-xl bg-[var(--status-error-bg)] border-2 border-[var(--status-error)] text-[var(--status-error)] space-y-3">
+            <div className="flex items-center gap-2 font-bold text-sm text-[var(--status-error)]">
               <ShieldAlert size={18} />
               Confirmation Required
             </div>
-            <p className="text-xs text-red-200/90 leading-relaxed">
+            <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
               Voice command requested destructive action:{" "}
-              <strong className="text-white">
+              <strong className="text-[var(--text-vivid)]">
                 "{pendingDestructiveCommand.phrase}"
               </strong>
               . This will not fire blind.
@@ -214,14 +189,14 @@ export const VoiceCommandPanel: React.FC = () => {
               <button
                 type="button"
                 onClick={confirmDestructiveAction}
-                className="flex-1 py-2 px-3 rounded-lg bg-red-600 hover:bg-red-700 text-white font-bold text-xs shadow-md transition-colors outline-none focus-visible:ring-2 focus-visible:ring-white"
+                className="flex-1 py-2 px-3 rounded-lg bg-[var(--status-error)] hover:bg-[var(--color-danger-hover)] text-[var(--color-text-inverse)] font-bold text-xs shadow-md transition-colors outline-none focus-visible:ring-2 focus-visible:ring-[var(--status-error)]"
               >
                 Say / Click "Confirm"
               </button>
               <button
                 type="button"
                 onClick={cancelDestructiveAction}
-                className="py-2 px-3 rounded-lg bg-gray-700 hover:bg-gray-600 text-gray-200 font-semibold text-xs transition-colors outline-none focus-visible:ring-2 focus-visible:ring-white"
+                className="py-2 px-3 rounded-lg bg-[var(--surface-raised)] hover:bg-[var(--surface-highest)] text-[var(--text-vivid)] font-semibold text-xs transition-colors outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
               >
                 Cancel
               </button>
@@ -235,7 +210,7 @@ export const VoiceCommandPanel: React.FC = () => {
             <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)] flex items-center justify-between">
               <span>Live Transcript</span>
               {recognizedCommand && (
-                <span className="text-emerald-400 font-mono text-[10px]">
+                <span className="text-[var(--status-success)] font-mono text-[10px]">
                   ✓ Matched
                 </span>
               )}
@@ -278,7 +253,7 @@ export const VoiceCommandPanel: React.FC = () => {
                       <div className="flex items-center justify-between font-semibold text-[var(--text-vivid)]">
                         <span>"{cmd.phrase}"</span>
                         {cmd.requiresConfirmation && (
-                          <span className="text-[10px] px-1.5 py-0.2 rounded bg-red-500/20 text-red-400 font-normal">
+                          <span className="text-[10px] px-1.5 py-0.2 rounded bg-[var(--status-error-bg)] text-[var(--status-error)] font-normal">
                             Requires Confirm
                           </span>
                         )}
@@ -319,7 +294,7 @@ export const VoiceCommandPanel: React.FC = () => {
             />
             <button
               type="submit"
-              className="px-3 py-1.5 rounded-lg bg-[var(--color-accent-primary)] hover:bg-[var(--color-accent-primary-dark)] text-white text-xs font-semibold transition-colors flex items-center gap-1 outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+              className="px-3 py-1.5 rounded-lg bg-[var(--color-accent-primary)] hover:bg-[var(--color-accent-primary-dark)] text-[var(--color-cta-primary-text)] text-xs font-semibold transition-colors flex items-center gap-1 outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
             >
               <CornerDownLeft size={14} />
               Speak
@@ -337,8 +312,8 @@ export const VoiceCommandPanel: React.FC = () => {
           className={clsx(
             "px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]",
             state === "listening"
-              ? "bg-red-500 hover:bg-red-600 text-white"
-              : "bg-[var(--color-accent-primary)] hover:bg-[var(--color-accent-primary-dark)] text-white"
+              ? "bg-[var(--status-error)] hover:bg-[var(--color-danger-hover)] text-[var(--color-text-inverse)]"
+              : "bg-[var(--color-accent-primary)] hover:bg-[var(--color-accent-primary-dark)] text-[var(--color-cta-primary-text)]"
           )}
         >
           <Mic size={14} />
