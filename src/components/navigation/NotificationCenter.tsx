@@ -4,6 +4,7 @@ import {
   clearNotificationHistory,
   markAllNotificationsRead,
   markNotificationRead,
+  truncateNotificationReference,
   useNotificationAccountSync,
   useNotificationHistory,
   type NotificationAccountContext,
@@ -14,6 +15,12 @@ import { useTickingNow } from "../../hooks/useTickingNow";
 import { useI18n } from "../../i18n";
 import { formatBadgeCount, useFaviconBadge } from "../../utils/faviconBadge";
 import { getRelativeTime } from "../../lib/timePresentation";
+import {
+  getSafeExternalUrl,
+  SAFE_EXTERNAL_LINK_ATTRIBUTES,
+} from "../../lib/safeExternalUrl";
+import { buildReceiptExplorerUrl } from "../../lib/stellar";
+import { getExpectedStellarNetwork } from "../../lib/stellarNetwork";
 import "./NotificationCenter.css";
 
 
@@ -60,6 +67,48 @@ function NotificationList({
         </li>
       ))}
     </ul>
+  );
+}
+
+const TX_HASH_RE = /^[0-9a-fA-F]{64}$/;
+
+function NotificationReference({
+  reference,
+  network,
+}: {
+  reference: string;
+  network?: string | null;
+}) {
+  const trimmed = reference.trim();
+  if (!TX_HASH_RE.test(trimmed)) {
+    return (
+      <p className="notification-center__reference">{reference}</p>
+    );
+  }
+
+  const explorerUrl = getSafeExternalUrl(
+    buildReceiptExplorerUrl(
+      trimmed,
+      network ?? getExpectedStellarNetwork(),
+    ),
+  );
+  if (!explorerUrl) {
+    return (
+      <p className="notification-center__reference">{reference}</p>
+    );
+  }
+
+  return (
+    <p className="notification-center__reference">
+      <a
+        className="notification-center__reference-link"
+        href={explorerUrl}
+        aria-label={trimmed}
+        {...SAFE_EXTERNAL_LINK_ATTRIBUTES}
+      >
+        {truncateNotificationReference(trimmed)}
+      </a>
+    </p>
   );
 }
 
@@ -182,9 +231,10 @@ export function NotificationCenter({
                   </div>
                   <p className="notification-center__message">{entry.message}</p>
                   {entry.reference && (
-                    <p className="notification-center__reference">
-                      {entry.reference}
-                    </p>
+                    <NotificationReference
+                      reference={entry.reference}
+                      network={network}
+                    />
                   )}
                   {!entry.read && (
                     <button

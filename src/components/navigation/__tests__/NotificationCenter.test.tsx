@@ -3,14 +3,46 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   recordNotification,
   resetNotificationHistoryForTests,
+  type NotificationHistoryEntry,
 } from "../../../lib/notificationHistory";
 import NotificationCenter from "../NotificationCenter";
 
+const notificationOverride = vi.hoisted(() => ({
+  entries: null as readonly NotificationHistoryEntry[] | null,
+}));
+
+vi.mock("../../../lib/notificationHistory", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("../../../lib/notificationHistory")>();
+  return {
+    ...actual,
+    useNotificationHistory: () => {
+      const entries = actual.useNotificationHistory();
+      return notificationOverride.entries ?? entries;
+    },
+  };
+});
+
 const ADDRESS = `G${"C".repeat(55)}`;
+
+function makeEntry(
+  overrides: Partial<NotificationHistoryEntry>,
+): NotificationHistoryEntry {
+  return {
+    id: "override-entry",
+    kind: "transaction-confirmed",
+    variant: "success",
+    message: "Transaction confirmed",
+    timestamp: Date.now(),
+    read: true,
+    ...overrides,
+  };
+}
 
 beforeEach(() => {
   window.localStorage.clear();
   resetNotificationHistoryForTests();
+  notificationOverride.entries = null;
   document.head.querySelectorAll('link[rel~="icon"]').forEach((link) => link.remove());
   const favicon = document.createElement("link");
   favicon.id = "favicon";
@@ -21,6 +53,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+  notificationOverride.entries = null;
 });
 
 describe("NotificationCenter", () => {
@@ -109,6 +142,57 @@ describe("NotificationCenter", () => {
     fireEvent.click(screen.getByRole("button", { name: /notifications/i }));
 
     expect(screen.getByText(`${hash.slice(0, 6)}…${hash.slice(-4)}`)).toBeInTheDocument();
+    expect(screen.queryByRole("link")).toBeNull();
+  });
+
+  it("links a transaction hash reference to the testnet explorer", () => {
+    const hash = "0123456789abcdef".repeat(4);
+    notificationOverride.entries = [makeEntry({ reference: hash })];
+    render(<NotificationCenter network="TESTNET" />);
+    fireEvent.click(screen.getByRole("button", { name: /notifications/i }));
+
+    const link = screen.getByRole("link", { name: hash });
+    expect(link).toHaveAttribute(
+      "href",
+      `https://stellar.expert/explorer/testnet/tx/${hash}`,
+    );
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", "noopener noreferrer");
+    expect(link).toHaveTextContent(`${hash.slice(0, 6)}…${hash.slice(-4)}`);
+  });
+
+  it("links a transaction hash reference to the mainnet explorer", () => {
+    const hash = "fedcba9876543210".repeat(4);
+    notificationOverride.entries = [makeEntry({ reference: hash })];
+    render(<NotificationCenter network="PUBLIC" />);
+    fireEvent.click(screen.getByRole("button", { name: /notifications/i }));
+
+    const link = screen.getByRole("link", { name: hash });
+    expect(link).toHaveAttribute(
+      "href",
+      `https://stellar.expert/explorer/public/tx/${hash}`,
+    );
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", "noopener noreferrer");
+  });
+
+  it("leaves non-hash references as plain text", () => {
+    notificationOverride.entries = [makeEntry({ reference: "order-12345" })];
+    render(<NotificationCenter network="TESTNET" />);
+    fireEvent.click(screen.getByRole("button", { name: /notifications/i }));
+
+    expect(screen.getByText("order-12345")).toBeInTheDocument();
+    expect(screen.queryByRole("link")).toBeNull();
+  });
+
+  it("does not link an already truncated reference", () => {
+    const truncated = `${"a".repeat(6)}…${"a".repeat(4)}`;
+    notificationOverride.entries = [makeEntry({ reference: truncated })];
+    render(<NotificationCenter network="TESTNET" />);
+    fireEvent.click(screen.getByRole("button", { name: /notifications/i }));
+
+    expect(screen.getByText(truncated)).toBeInTheDocument();
+    expect(screen.queryByRole("link")).toBeNull();
   });
 
   it("marks all entries read, resetting badge and favicon", () => {
