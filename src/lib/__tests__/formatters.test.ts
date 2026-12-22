@@ -16,6 +16,9 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import {
   resolveLocale,
+  setFormattingLocale,
+  getFormattingLocale,
+  createDateTimeFormat,
   formatUsdc,
   formatUsdcPerMonth,
   formatNumber,
@@ -366,6 +369,139 @@ describe("formatLocalDate", () => {
 
   it("returns custom fallback for a malformed date string when provided", () => {
     expect(formatLocalDate("not-a-date", {}, "N/A")).toBe("N/A");
+  });
+});
+
+
+
+describe("app-selected formatting locale", () => {
+// ─── Active Formatting Locale ────────────────────────────────────────────────
+
+describe("active formatting locale", () => {
+  afterEach(() => {
+    setFormattingLocale(null);
+    Object.defineProperty(navigator, "language", {
+      value: "en-US",
+      configurable: true,
+    });
+  });
+
+  it("uses the app-selected Spanish locale for number formatting", () => {
+    Object.defineProperty(navigator, "language", {
+      value: "en-US",
+      configurable: true,
+    });
+    setFormattingLocale("es");
+    expect(getFormattingLocale()).toBe("es-ES");
+    const result = formatUsdc(22600);
+    expect(result).toMatch(/22[.\s\u00A0\u202F]?600,00 USDC/);
+  });
+
+  it("uses the app-selected English locale when browser is Spanish", () => {
+    Object.defineProperty(navigator, "language", {
+      value: "es-ES",
+      configurable: true,
+    });
+    setFormattingLocale("en");
+    expect(getFormattingLocale()).toBe("en-US");
+    expect(formatUsdc(22600)).toBe("22,600.00 USDC");
+  });
+
+  it("maps zx to en-US formatting locale", () => {
+    setFormattingLocale("zx");
+    expect(getFormattingLocale()).toBe("en-US");
+  });
+
+  it("falls back to navigator.language when app locale is cleared", () => {
+    Object.defineProperty(navigator, "language", {
+      value: "es-ES",
+      configurable: true,
+    });
+    setFormattingLocale(null);
+    expect(resolveLocale()).toBe("es-ES");
+    expect(formatUsdc(22600)).toMatch(/22[.\s\u00A0\u202F]?600,00 USDC/);
+  });
+
+  it("keeps exact token digits under Spanish formatting", () => {
+    setFormattingLocale("es");
+    const result = formatTokenAmount("90071992547409931234567", 7, "USDC");
+    const digits = result.replace(/\D/g, "");
+    expect(digits).toBe("90071992547409931234567");
+    expect(result).toContain("USDC");
+  });
+});
+      writable: true,
+    });
+  });
+
+  it("stores and clears the active locale", () => {
+    setFormattingLocale("es");
+    expect(getFormattingLocale()).toBe("es");
+    setFormattingLocale(null);
+    expect(getFormattingLocale()).toBeNull();
+  });
+
+  it("formats numbers with Spanish grouping and decimal separators", () => {
+    setFormattingLocale("es");
+    expect(formatNumber(22600)).toBe("22.600");
+    expect(formatNumber(1234.5, 2)).toBe("1.234,5");
+    expect(formatUsdc(22600)).toBe("22.600,00 USDC");
+    expect(formatAssetAmount(1234.567, "XLM", "", 2)).toBe("1.234,57 XLM");
+  });
+
+  it("formats dates using the selected Spanish locale", () => {
+    setFormattingLocale("es");
+    const formatted = createDateTimeFormat({ month: "long" }).format(
+      new Date("2025-06-15T12:00:00Z"),
+    );
+    expect(formatted).toBe("junio");
+  });
+
+  it("keeps every digit exact for token amounts under es", () => {
+    setFormattingLocale("es");
+    expect(formatTokenAmount("9007199254740993", 0, "USDC")).toBe(
+      "9.007.199.254.740.993 USDC",
+    );
+    expect(formatTokenAmount(123456789n, 7, "XLM")).toBe("12,3456789 XLM");
+    expect(formatTokenAmount(-500_000n, 7, "XLM")).toBe("-0,0500000 XLM");
+  });
+
+  it("preserves the navigator region when the language matches", () => {
+    Object.defineProperty(navigator, "language", {
+      value: "es-MX",
+      configurable: true,
+      writable: true,
+    });
+    setFormattingLocale("es");
+    expect(resolveLocale()).toBe("es-MX");
+  });
+
+  it("maps zx to en-US", () => {
+    setFormattingLocale("zx");
+    expect(resolveLocale()).toBe("en-US");
+  });
+
+  it("falls back to navigator.language when locale is cleared", () => {
+    Object.defineProperty(navigator, "language", {
+      value: "de-DE",
+      configurable: true,
+      writable: true,
+    });
+    setFormattingLocale("es");
+    expect(resolveLocale()).toBe("es-ES");
+    setFormattingLocale(null);
+    expect(resolveLocale()).toBe("de-DE");
+    expect(formatNumber(1234.5, 2)).toBe("1.234,5");
+  });
+
+  it("falls back to navigator.language when the set locale is unsupported", () => {
+    Object.defineProperty(navigator, "language", {
+      value: "fr-FR",
+      configurable: true,
+      writable: true,
+    });
+    setFormattingLocale("not-a-valid-locale!");
+    expect(resolveLocale()).toBe("fr-FR");
   });
 });
 

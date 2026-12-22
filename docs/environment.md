@@ -26,8 +26,8 @@ Copy `.env.example` to `.env` or `.env.local` to override these configurations i
 ## Core Variables
 
 ### `VITE_API_URL`
-- **Purpose**: Base URL endpoint for the Fluxora backend REST API services.
-- **Required/Optional**: Optional. If not set (or empty), frontend operations requiring the backend may gracefully fail or fall back to mock data paths (if `VITE_USE_MOCKS` is enabled).
+- **Purpose**: Base origin URL endpoint for the Fluxora backend REST API services. Do **not** include a `/api` suffix — the streams client automatically prefixes backend routes with `/api` (e.g. `${VITE_API_URL}/api/streams`, `${VITE_API_URL}/api/streams/:id`).
+- **Required/Optional**: Optional. Defaults to `http://localhost:3000` (matching the default `Fluxora-Backend` port) when `VITE_USE_MOCKS` is `false`. If `VITE_USE_MOCKS` is enabled, mock data is used instead of contacting the backend.
 
 The frontend checks `${VITE_API_URL}/version` once at startup when live API mode
 is enabled. The endpoint must return a JSON object such as `{ "version": "1.2.0" }`
@@ -35,8 +35,8 @@ or the `X-Fluxora-API-Version` response header. The supported range is `1.x`;
 patch and minor releases are compatible, while a new major version requires a
 coordinated frontend release. An incompatible version shows a reload/update
 notice instead of silently using an unknown API contract.
-- **Format**: A valid absolute URL including the protocol (`http://` or `https://`).
-- **Example**: `https://api.fluxora.example.com`
+- **Format**: A valid absolute origin URL including the protocol (`http://` or `https://`), without a trailing `/api` path segment.
+- **Example**: `https://api.fluxora.example.com` (or `http://localhost:3000` for local development)
 
 ### `VITE_NETWORK`
 - **Purpose**: The expected Stellar network for wallet validation and connection. Used by the wallet state manager to verify that the connected Freighter/Albedo/WalletConnect extension is configured for the matching network.
@@ -58,6 +58,15 @@ notice instead of silently using an unknown API contract.
 - **Required/Optional**: Optional during build, but required at runtime for live on-chain streaming interactions.
 - **Format**: A valid Stellar Contract ID consisting of the character `C` followed by exactly 55 uppercase alphanumeric characters (56 characters total).
 - **Example**: `CBQQXQSQB4GBB5XDPBFWEXTURY5HDG37TIE7YZ3WHP3DXVZQ2E4UHY4Z`
+
+### `VITE_LOG_ENDPOINT`
+- **Purpose**: Optional endpoint that receives sampled, redacted, batched browser log entries from `src/lib/logTransport.ts`. Without it, the transport does not start and log entries stay local.
+- **Required/Optional**: Optional. Defaults to unset (transport disabled).
+- **Behaviour**: `error` entries are always sent. Other levels are sampled (`sampleRate`, default `0.25`), but security-relevant messages are never dropped. Batches flush every 10 s, when 20 entries are queued, and on `pagehide` via `navigator.sendBeacon`.
+- **Redaction**: Stellar addresses, transaction hashes and XDR are hashed with `redactIdentifiers`; URL query strings are stripped; keys named `xdr`, `signedXdr`, `secret`, `pin` and `seed` are dropped; strings are capped at 512 characters.
+- **Format**: Absolute URL. It must use HTTPS in production builds, and HTTP is only accepted for localhost during development.
+- **CSP**: Covered by the existing `connect-src 'self' https:` directive; no CSP change is needed.
+- **Example**: `VITE_LOG_ENDPOINT=https://logs.fluxora.example.com/ingest`
 
 ### `VITE_USE_MOCKS`
 - **Purpose**: Enables local client-side mocks for wallet interactions and API services, which is useful for testing without active RPC/Stellar connections.

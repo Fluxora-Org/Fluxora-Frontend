@@ -7,7 +7,8 @@ import './styles/accessibility.css'; /* Global focus management & a11y */
 import { HelmetProvider } from 'react-helmet-async';
 import { isSupportedBrowser } from './lib/browserSupport';
 import { config, configError, describeConfigForLog } from './lib/config';
-import { logger } from './lib/logger';
+import { addLogSink, logger } from './lib/logger';
+import { initLogTransport } from './lib/logTransport';
 import { initWebVitals } from './lib/webVitals';
 import { registerServiceWorker } from './lib/registerServiceWorker';
 
@@ -22,6 +23,13 @@ if (configError) {
 
 if (import.meta.env.DEV) {
   logger.debug('[Startup] Active configuration', describeConfigForLog(config));
+}
+
+// Ship sampled, redacted log entries to the configured endpoint. When
+// VITE_LOG_ENDPOINT is unset (the default) this is a no-op.
+const logTransport = initLogTransport(config.logEndpoint);
+if (logTransport) {
+  addLogSink((entry) => logTransport.push(entry));
 }
 
 if (!isSupportedBrowser(navigator.userAgent)) {

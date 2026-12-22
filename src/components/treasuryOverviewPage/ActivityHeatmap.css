@@ -55,6 +55,11 @@
   gap: 3px;
 }
 
+.heatmap-grid-row,
+.heatmap-gridcell {
+  display: contents;
+}
+
 /* Cell Style */
 .heatmap-cell {
   position: relative;

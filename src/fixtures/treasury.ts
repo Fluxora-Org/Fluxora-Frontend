@@ -17,20 +17,26 @@ export const treasuryDemoMetrics: Metric[] = [
   {
     icon: metricIcon(Icon, "active streams"),
     label: "Active Streams",
+    labelKey: "treasury.metrics.activeStreams.label",
     value: "12",
     desc: "streams currently accruing",
+    descKey: "treasury.metrics.activeStreams.desc",
   },
   {
     icon: metricIcon(Icon1, "total streaming"),
     label: "Total Streaming",
+    labelKey: "treasury.metrics.totalStreaming.label",
     value: "48,500 USDC",
     desc: "combined deposit in active streams",
+    descKey: "treasury.metrics.totalStreaming.desc",
   },
   {
     icon: metricIcon(Icon2, "withdrawable"),
     label: "Withdrawable",
+    labelKey: "treasury.metrics.withdrawable.label",
     value: "12,200 USDC",
     desc: "available for recipients to withdraw",
+    descKey: "treasury.metrics.withdrawable.desc",
   },
 ];
 

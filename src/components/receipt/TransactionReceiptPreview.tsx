@@ -75,17 +75,38 @@ export const TransactionReceiptPreview: React.FC<TransactionReceiptPreviewProps>
         {/* Status Pill */}
         <div className="flex items-center gap-2">
           {isConfirmed ? (
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">
+            <span
+              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold border"
+              style={{
+                backgroundColor: "var(--status-success-bg)",
+                color: "var(--status-success)",
+                borderColor: "color-mix(in srgb, var(--status-success) 30%, transparent)",
+              }}
+            >
               <CheckCircle2 size={14} />
               On-Chain Confirmed
             </span>
           ) : isFailed ? (
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-red-500/10 text-red-400 border border-red-500/30">
+            <span
+              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold border"
+              style={{
+                backgroundColor: "var(--status-error-bg)",
+                color: "var(--status-error)",
+                borderColor: "color-mix(in srgb, var(--status-error) 30%, transparent)",
+              }}
+            >
               <AlertCircle size={14} />
               Transaction Failed
             </span>
           ) : (
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-amber-500/10 text-amber-500 border border-amber-500/30">
+            <span
+              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold border"
+              style={{
+                backgroundColor: "var(--status-warning-bg)",
+                color: "var(--status-warning)",
+                borderColor: "color-mix(in srgb, var(--status-warning) 30%, transparent)",
+              }}
+            >
               <Clock size={14} className="animate-spin-slow" />
               {data.status === "unknown" ? "Confirmation Unknown" : "Pending Confirmation"}
             </span>
@@ -171,14 +192,28 @@ export const TransactionReceiptPreview: React.FC<TransactionReceiptPreviewProps>
             </div>
           </div>
         ) : isFailed ? (
-          <div className="p-2.5 rounded-lg bg-red-500/10 border border-red-500/20 text-red-400 text-xs">
+          <div
+            className="p-2.5 rounded-lg border text-xs"
+            style={{
+              backgroundColor: "var(--status-error-bg)",
+              borderColor: "color-mix(in srgb, var(--status-error) 25%, transparent)",
+              color: "var(--status-error)",
+            }}
+          >
             <p className="font-semibold">Transaction was not confirmed</p>
             <p className="text-[11px] opacity-90">
               Stellar reported a failed transaction. No successful receipt is available.
             </p>
           </div>
         ) : (
-          <div className="p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/20 text-amber-400 text-xs">
+          <div
+            className="p-2.5 rounded-lg border text-xs"
+            style={{
+              backgroundColor: "var(--status-warning-bg)",
+              borderColor: "color-mix(in srgb, var(--status-warning) 25%, transparent)",
+              color: "var(--status-warning)",
+            }}
+          >
             <p className="font-semibold">
               {data.status === "unknown" ? "Confirmation unavailable" : "Pending RPC Confirmation"}
             </p>
@@ -193,7 +228,14 @@ export const TransactionReceiptPreview: React.FC<TransactionReceiptPreviewProps>
 
       {/* Error state alert */}
       {errorMsg && (
-        <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-red-400 text-xs flex items-center gap-2">
+        <div
+          className="p-3 rounded-xl border text-xs flex items-center gap-2"
+          style={{
+            backgroundColor: "var(--status-error-bg)",
+            borderColor: "color-mix(in srgb, var(--status-error) 30%, transparent)",
+            color: "var(--status-error)",
+          }}
+        >
           <AlertCircle size={16} className="flex-shrink-0" />
           <span>{errorMsg}</span>
         </div>
@@ -210,9 +252,10 @@ export const TransactionReceiptPreview: React.FC<TransactionReceiptPreviewProps>
           className={clsx(
             "w-full sm:w-auto px-5 py-2.5 rounded-xl font-bold text-xs shadow-md transition-all flex items-center justify-center gap-2 outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]",
             downloadState === "success"
-              ? "bg-emerald-600 text-white"
-              : "bg-[var(--color-accent-primary)] hover:bg-[var(--color-accent-primary-dark)] text-white"
+              ? "text-[var(--color-text-inverse)]"
+              : "bg-[var(--color-accent-primary)] hover:bg-[var(--color-accent-primary-dark)] text-[var(--color-text-inverse)]"
           )}
+          style={downloadState === "success" ? { backgroundColor: "var(--status-success)" } : undefined}
         >
           {downloadState === "generating" ? (
             <>
