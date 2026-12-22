@@ -147,6 +147,80 @@ describe("NotificationCenter", () => {
     );
   });
 
+  // ── Focus management (issue #2286) ──────────────────────────────────────
+
+  it("closes the panel when focus moves outside (Tab-out)", () => {
+    recordNotification({ message: "Event", variant: "success" });
+    render(
+      <div>
+        <NotificationCenter />
+        <button type="button">Outside</button>
+      </div>,
+    );
+    const trigger = screen.getByRole("button", { name: /notifications/i });
+    fireEvent.click(trigger);
+    expect(screen.getByRole("region", { name: /notification history/i })).toBeInTheDocument();
+
+    const outside = screen.getByRole("button", { name: "Outside" });
+    // Simulate focus leaving the notification-center root to the outside button.
+    fireEvent.blur(trigger, { relatedTarget: outside });
+
+    expect(screen.queryByRole("region", { name: /notification history/i })).toBeNull();
+  });
+
+  it("keeps the panel open when Shift+Tab moves focus back to the trigger (focus stays inside)", () => {
+    recordNotification({ message: "Event", variant: "success" });
+    render(<NotificationCenter />);
+    const trigger = screen.getByRole("button", { name: /notifications/i });
+    fireEvent.click(trigger);
+
+    // Simulate focus moving from an element inside the panel back to the trigger
+    // (Shift+Tab path): relatedTarget is the trigger, which is inside rootRef.
+    const markAllBtn = screen.getByRole("button", { name: /mark all as read/i });
+    fireEvent.blur(markAllBtn, { relatedTarget: trigger });
+
+    expect(screen.getByRole("region", { name: /notification history/i })).toBeInTheDocument();
+  });
+
+  it("focuses the trigger after Clear history so focus never lands on <body>", () => {
+    recordNotification({ message: "Event", variant: "success" });
+    render(<NotificationCenter />);
+    fireEvent.click(screen.getByRole("button", { name: /notifications/i }));
+
+    const clearBtn = screen.getByRole("button", { name: /clear history/i });
+    fireEvent.click(clearBtn);
+
+    const trigger = screen.getByRole("button", { name: "Notifications" });
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it("focuses the panel heading after marking the last unread entry read", () => {
+    recordNotification({ message: "Only event", variant: "success" });
+    render(<NotificationCenter />);
+    fireEvent.click(screen.getByRole("button", { name: /notifications/i }));
+
+    fireEvent.click(screen.getByRole("button", { name: /mark "only event" as read/i }));
+
+    // Panel stays open; heading receives programmatic focus.
+    expect(screen.getByRole("region", { name: /notification history/i })).toBeInTheDocument();
+    const heading = screen.getByRole("heading", { name: "Notifications" });
+    expect(document.activeElement).toBe(heading);
+  });
+
+  it("does not move focus to heading when a non-last unread entry is marked read", () => {
+    recordNotification({ message: "First", variant: "success" });
+    recordNotification({ message: "Second", variant: "success" });
+    render(<NotificationCenter />);
+    fireEvent.click(screen.getByRole("button", { name: /notifications/i }));
+
+    // Mark the second entry (shown first due to newest-first order) as read
+    fireEvent.click(screen.getByRole("button", { name: /mark "second" as read/i }));
+
+    const heading = screen.getByRole("heading", { name: "Notifications" });
+    // Still one unread remaining — heading should NOT have been focused.
+    expect(document.activeElement).not.toBe(heading);
+  });
+
   it("closes and clears history when the account switches", () => {
     const { rerender } = render(
       <NotificationCenter address={ADDRESS} network="TESTNET" connected />,
