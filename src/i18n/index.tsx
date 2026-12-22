@@ -10,6 +10,7 @@ import {
 } from "../lib/browserStorage";
 
 export { LOCALE_STORAGE_KEY } from "../lib/browserStorage";
+import { setFormattingLocale } from "../lib/formatters";
 
 /**
  * Supported locales in the application.
@@ -215,6 +216,13 @@ export function I18nProvider({ children, defaultLocale = "en" }: I18nProviderPro
       locale,
       getBrowserStorage("localStorage"),
     );
+    // Keep number/date formatting in sync with the selected app locale.
+    setFormattingLocale(locale);
+    try {
+      window.localStorage?.setItem(LOCALE_STORAGE_KEY, locale);
+    } catch {
+      // Storage may be blocked — the choice still applies for this session.
+    }
   }, [locale]);
 
   // Sync the locale when another tab changes it. Invalid values and the
