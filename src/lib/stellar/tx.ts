@@ -16,6 +16,8 @@ import { transactionConfig } from "../transactionConfig";
  * Custom error class for wrapping and mapping Stellar/Soroban errors.
  */
 export class TransactionError extends Error {
+  readonly txHash?: string;
+
   constructor(
     public type: "rejected" | "network_mismatch" | "simulation" | "rpc" | "timeout" | "contract" | "unknown",
     message: string,
@@ -23,11 +25,57 @@ export class TransactionError extends Error {
       category?: ContractErrorCategory;
       code?: string;
       retryable?: boolean;
+      txHash?: string;
     } = {},
   ) {
     super(message);
     this.name = "TransactionError";
+    this.txHash = details.txHash;
   }
+}
+
+export interface InvocationOptions {
+  signal?: AbortSignal;
+}
+
+function createAbortError(): DOMException {
+  return new DOMException("Transaction cancelled.", "AbortError");
+}
+
+function throwIfAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) {
+    throw createAbortError();
+  }
+}
+
+function throwIfAbortedAfterSubmit(signal: AbortSignal | undefined, hash: string): void {
+  if (signal?.aborted) {
+    throw new TransactionError(
+      "timeout",
+      "Transaction status is unknown because confirmation was cancelled. Check your explorer.",
+      { retryable: false, txHash: hash },
+    );
+  }
+}
+
+function sleepWithAbort(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(createAbortError());
+      return;
+    }
+
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(createAbortError());
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
 }
 
 export type ContractErrorCategory = "authorization" | "balance" | "validation" | "state" | "unknown";
@@ -317,11 +365,14 @@ async function waitForTransaction(
   server: SorobanRpc.Server,
   hash: string,
   maxRetries = transactionConfig.confirmationMaxRetries ?? 15,
-  delayMs = transactionConfig.confirmationDelayMs ?? 1500
+  delayMs = transactionConfig.confirmationDelayMs ?? 1500,
+  signal?: AbortSignal
 ): Promise<SorobanRpc.Api.GetTransactionResponse> {
   for (let i = 0; i < maxRetries; i++) {
+    throwIfAbortedAfterSubmit(signal, hash);
     try {
       const res = await server.getTransaction(hash);
+      throwIfAbortedAfterSubmit(signal, hash);
       if (res.status === SorobanRpc.Api.GetTransactionStatus.SUCCESS) {
         return { ...res, txHash: res.txHash || hash };
       }
@@ -338,7 +389,12 @@ async function waitForTransaction(
       if (err instanceof TransactionError) throw err;
       // Network or RPC server errors can be retried during polling
     }
-    await new Promise((resolve) => setTimeout(resolve, delayMs));
+    try {
+      await sleepWithAbort(delayMs, signal);
+    } catch (err) {
+      throwIfAbortedAfterSubmit(signal, hash);
+      throw err;
+    }
   }
   throw new TransactionError("timeout", "Transaction confirmation timed out. Please check your explorer.");
 }
@@ -374,10 +430,15 @@ export async function getTransactionStatus(
  */
 async function executeInvocation(
   functionName: string,
-  args: xdr.ScVal[]
+  args: xdr.ScVal[],
+  options?: InvocationOptions
 ): Promise<SorobanRpc.Api.GetTransactionResponse> {
+  const signal = options?.signal;
+  throwIfAborted(signal);
+
   // 1. Perform network validation
   await validateNetwork();
+  throwIfAborted(signal);
 
   const appConfig = createConfig(import.meta.env);
   const rpcUrl = appConfig.rpcUrl;
@@ -462,6 +523,7 @@ async function executeInvocation(
   const assembledTx = SorobanRpc.assembleTransaction(tx, sim).build();
 
   // 5. Sign transaction with the active wallet provider (Freighter or Albedo)
+  throwIfAborted(signal);
   let signedXdr: string;
   try {
     signedXdr = await wallet.signTransaction(assembledTx.toXDR(), {
@@ -469,8 +531,10 @@ async function executeInvocation(
       address: senderAddress,
     });
   } catch (err: unknown) {
+    if (signal?.aborted) throw createAbortError();
     throw mapWalletSigningError(err, wallet.name);
   }
+  throwIfAborted(signal);
 
   // 6. Submit transaction to RPC
   let submitResponse;
@@ -490,7 +554,14 @@ async function executeInvocation(
   }
 
   // 7. Poll for confirmation status
-  return await waitForTransaction(server, submitResponse.hash);
+  throwIfAbortedAfterSubmit(signal, submitResponse.hash);
+  return await waitForTransaction(
+    server,
+    submitResponse.hash,
+    undefined,
+    undefined,
+    signal,
+  );
 }
 
 /**
@@ -509,7 +580,8 @@ export async function createStream(
   amount: string,
   startTime: number,
   endTime: number,
-  cliffTime?: number
+  cliffTime?: number,
+  options?: InvocationOptions
 ): Promise<SorobanRpc.Api.GetTransactionResponse> {
   let cliff = cliffTime ?? startTime;
   if (cliff < startTime) {
@@ -526,7 +598,7 @@ export async function createStream(
     encodeU64(endTime),
     encodeU64(cliff),
   ];
-  return await executeInvocation("create_stream", args);
+  return await executeInvocation("create_stream", args, options);
 }
 
 /**
@@ -539,14 +611,15 @@ export async function createStream(
 export async function withdraw(
   recipient: string,
   streamId: string,
-  amount: string
+  amount: string,
+  options?: InvocationOptions
 ): Promise<SorobanRpc.Api.GetTransactionResponse> {
   const args = [
     encodeAddress(recipient),
     encodeU64(streamId),
     encodeU64(amount),
   ];
-  return await executeInvocation("withdraw", args);
+  return await executeInvocation("withdraw", args, options);
 }
 
 /**
@@ -559,7 +632,8 @@ export async function withdraw(
 export async function topUpStream(
   sender: string,
   streamId: string,
-  amount: string
+  amount: string,
+  options?: InvocationOptions
 ): Promise<SorobanRpc.Api.GetTransactionResponse> {
   if (!sender) {
     throw new TransactionError("rejected", "A connected sender address is required for a top-up.");
@@ -568,7 +642,7 @@ export async function topUpStream(
     encodeU64(streamId),
     encodeI128(amount),
   ];
-  return await executeInvocation("top_up", args);
+  return await executeInvocation("top_up", args, options);
 }
 
 /**
@@ -579,13 +653,14 @@ export async function topUpStream(
  */
 export async function pauseStream(
   sender: string,
-  streamId: string
+  streamId: string,
+  options?: InvocationOptions
 ): Promise<SorobanRpc.Api.GetTransactionResponse> {
   const args = [
     encodeAddress(sender),
     encodeU64(streamId),
   ];
-  return await executeInvocation("pause_stream", args);
+  return await executeInvocation("pause_stream", args, options);
 }
 
 /**
@@ -596,11 +671,12 @@ export async function pauseStream(
  */
 export async function cancelStream(
   sender: string,
-  streamId: string
+  streamId: string,
+  options?: InvocationOptions
 ): Promise<SorobanRpc.Api.GetTransactionResponse> {
   const args = [
     encodeAddress(sender),
     encodeU64(streamId),
   ];
-  return await executeInvocation("cancel_stream", args);
+  return await executeInvocation("cancel_stream", args, options);
 }

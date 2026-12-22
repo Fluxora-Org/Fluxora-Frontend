@@ -54,7 +54,6 @@ export default defineConfig({
       "src/components/presence/__tests__/PresenceBadge.test.tsx",
       "src/components/Streams/__tests__/StreamCreatedModal.test.tsx",
       "src/components/Streams/StreamCreatedModal.keyboard.test.tsx",
-      "src/components/Streams/StreamsListPanel.test.tsx",
       "src/components/Streams/StreamCreatedModal.keyboard.test.tsx",
       "src/components/StreamsLoading.layoutShift.test.tsx",
       "src/hooks/__tests__/useOnlineStatus.test.tsx",

@@ -16,12 +16,17 @@ export type TxStatus =
 export type TransactionResolvedOutcome = "confirmed" | "failed" | "timeout";
 
 export interface TransactionSubmissionOptions {
-  submit: (idempotencyKey: string) => Promise<{ txHash: string }>;
+  submit: (
+    idempotencyKey: string,
+    signal?: AbortSignal,
+  ) => Promise<{ txHash: string }>;
   getStatus?: (hash: string) => Promise<"pending" | "confirmed" | "failed">;
   pollIntervalMs?: number;
   maxAttempts?: number;
   backoffFactor?: number;
   params?: Record<string, unknown>;
+  /** Aborts in-flight submission/polling when the wallet account changes. */
+  accountContextVersion?: number;
   /**
    * Called exactly once when the transaction reaches a terminal state
    * (confirmed, failed, or timeout).  The callback receives the outcome and
@@ -61,6 +66,7 @@ export function useTransactionSubmission(
     maxAttempts = transactionPollingConfig.maxAttempts,
     backoffFactor = transactionPollingConfig.backoffFactor,
     params = {},
+    accountContextVersion,
     onResolved,
   } = options;
 
@@ -76,6 +82,8 @@ export function useTransactionSubmission(
   const submitInFlightRef = useRef(false);
   const mountedRef = useRef(true);
   const resumingRef = useRef(false);
+  const controllerRef = useRef<AbortController | null>(null);
+  const accountContextVersionRef = useRef(accountContextVersion);
 
   const clearTimer = useCallback(() => {
     if (timerRef.current !== null) {
@@ -90,6 +98,8 @@ export function useTransactionSubmission(
 
   const reset = useCallback(() => {
     clearTimer();
+    controllerRef.current?.abort();
+    controllerRef.current = null;
     clearPendingTx();
     if (mountedRef.current) {
       setStatus("idle");
@@ -102,12 +112,15 @@ export function useTransactionSubmission(
   const poll = useCallback(
     (hash: string, attempt: number) => {
       const runPoll = async (currentAttempt: number) => {
+        const signal = controllerRef.current?.signal;
+        if (signal?.aborted) return;
         if (mountedRef.current) {
           setAttempts(currentAttempt);
         }
 
         try {
           const nextStatus = await getStatus(hash);
+          if (signal?.aborted) return;
 
           if (nextStatus === "confirmed") {
             if (mountedRef.current) {
@@ -141,6 +154,7 @@ export function useTransactionSubmission(
             return;
           }
 
+          if (signal?.aborted) return;
           const delay = Math.round(
             pollIntervalMs * Math.pow(backoffFactor, currentAttempt - 1),
           );
@@ -148,6 +162,7 @@ export function useTransactionSubmission(
             void runPoll(currentAttempt + 1);
           }, delay);
         } catch (caughtError) {
+          if (signal?.aborted) return;
           if (mountedRef.current) {
             setStatus("failed");
             setError(
@@ -181,7 +196,9 @@ export function useTransactionSubmission(
     }
 
     try {
+      const signal = controllerRef.current?.signal;
       const onChainStatus = await getStatus(pending.txHash);
+      if (signal?.aborted) return false;
       if (onChainStatus === "confirmed") {
         if (mountedRef.current) {
           setStatus("confirmed");
@@ -218,6 +235,9 @@ export function useTransactionSubmission(
   useEffect(() => {
     mountedRef.current = true;
     resumingRef.current = true;
+    if (!controllerRef.current || controllerRef.current.signal.aborted) {
+      controllerRef.current = new AbortController();
+    }
 
     void reconcileAndResume().finally(() => {
       resumingRef.current = false;
@@ -225,10 +245,21 @@ export function useTransactionSubmission(
 
     return () => {
       mountedRef.current = false;
+      controllerRef.current?.abort();
+      controllerRef.current = null;
       clearTimer();
       stopTracking();
     };
   }, [clearTimer, reconcileAndResume, stopTracking]);
+
+  useEffect(() => {
+    if (accountContextVersionRef.current === accountContextVersion) return;
+    accountContextVersionRef.current = accountContextVersion;
+    controllerRef.current?.abort();
+    controllerRef.current = null;
+    clearTimer();
+    stopTracking();
+  }, [accountContextVersion, clearTimer, stopTracking]);
 
   const doSubmit = useCallback(async () => {
     if (submitInFlightRef.current) {
@@ -236,6 +267,9 @@ export function useTransactionSubmission(
     }
 
     submitInFlightRef.current = true;
+    controllerRef.current?.abort();
+    const controller = new AbortController();
+    controllerRef.current = controller;
 
     const pending = loadPendingTx();
     if (pending?.txHash) {
@@ -254,7 +288,11 @@ export function useTransactionSubmission(
     const key = savePendingTx(params);
 
     try {
-      const response = await submit(key);
+      const response = await submit(key, controller.signal);
+      if (controller.signal.aborted) {
+        submitInFlightRef.current = false;
+        return;
+      }
       const hash =
         typeof response === "object" &&
         response !== null &&
@@ -273,6 +311,14 @@ export function useTransactionSubmission(
       }
     } catch (err) {
       submitInFlightRef.current = false;
+      if (
+        controller.signal.aborted ||
+        (err instanceof Error && err.name === "AbortError")
+      ) {
+        clearPendingTx();
+        stopTracking();
+        return;
+      }
       clearPendingTx();
       const message =
         err instanceof Error ? err.message : "Transaction submission failed.";
@@ -285,7 +331,7 @@ export function useTransactionSubmission(
       // @ts-expect-error ES2022 ErrorOptions ({ cause }) is supported at runtime; tsconfig lib is ES2020.
       throw new Error(message, { cause: err });
     }
-  }, [clearPendingTx, params, poll, reconcileAndResume, submit]);
+  }, [clearPendingTx, params, poll, reconcileAndResume, stopTracking, submit]);
 
   return {
     status,

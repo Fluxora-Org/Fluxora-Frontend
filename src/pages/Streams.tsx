@@ -1413,8 +1413,6 @@ export default function Streams() {
             itemsPerPage={itemsPerPage}
             totalItems={visibleStreams.length}
             paginatedStreams={paginatedStreams}
-            effectiveExpandedId={effectiveExpandedId}
-            selectedStreamId={selectedStreamId}
             selectedStreamIds={selectedBulkStreamIds}
             selectedStreams={selectedBulkStreams}
             selectableFilteredCount={selectableFilteredCount}

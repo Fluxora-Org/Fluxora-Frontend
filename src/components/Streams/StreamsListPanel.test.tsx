@@ -17,11 +17,32 @@
 
 import { cleanup, render, screen, fireEvent } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { StreamsListPanel } from "./StreamsListPanel";
-import type { StreamsListPanelProps } from "./StreamsListPanel";
+import {
+  StreamsListPanel as StreamsListPanelBase,
+  type StreamsListPanelProps,
+} from "./StreamsListPanel";
 import type { StreamRecord } from "../../data/streamRecords";
 import type { StatusFilter } from "../../pages/useStreamsData";
 import { streamsSessionWriteStatus } from "../../lib/streamsSessionRecovery";
+import { I18nProvider, LOCALE_STORAGE_KEY, type Locale } from "../../i18n";
+
+vi.unmock("../../i18n");
+vi.unmock("../../i18n/index");
+
+function StreamsListPanel(
+  props: StreamsListPanelProps & { locale?: Locale },
+) {
+  const { locale = "en", ...panelProps } = props;
+  return (
+    <I18nProvider defaultLocale={locale}>
+      <StreamsListPanelBase {...panelProps} />
+    </I18nProvider>
+  );
+}
+
+beforeEach(() => {
+  window.localStorage.removeItem(LOCALE_STORAGE_KEY);
+});
 
 // ─── Fixture builder ──────────────────────────────────────────────────────────
 
@@ -92,8 +113,6 @@ function buildProps(
     itemsPerPage: 10,
     totalItems: 0,
     paginatedStreams: [],
-    effectiveExpandedId: undefined,
-    selectedStreamId: "",
     selectedStreamIds: new Set(),
     selectedStreams: [],
     selectableFilteredCount: 0,
@@ -304,12 +323,10 @@ describe("StreamsListPanel — pagination", () => {
         })}
       />,
     );
-    // Pagination renders page number buttons labeled "1", "2", "3"
-    // and Previous/Next nav buttons. Any of these confirm the component mounted.
     expect(screen.getByTestId("pagination-container")).toBeInTheDocument();
-    // "2" page button
-    const pageBtns = screen.getAllByRole("button", { name: /^[0-9]+$/ });
-    expect(pageBtns.some((b) => b.textContent === "2")).toBe(true);
+    expect(
+      screen.getByRole("button", { name: "Go to page 2" }),
+    ).toBeInTheDocument();
   });
 
   it("calls onPageChange when a page button is clicked", () => {
@@ -330,10 +347,7 @@ describe("StreamsListPanel — pagination", () => {
       />,
     );
 
-    // Click the "2" page number button
-    const pageBtns = screen.getAllByRole("button", { name: /^[0-9]+$/ });
-    const page2Btn = pageBtns.find((b) => b.textContent === "2")!;
-    fireEvent.click(page2Btn);
+    fireEvent.click(screen.getByRole("button", { name: "Go to page 2" }));
     expect(onPageChange).toHaveBeenCalledWith(2);
 
     vi.restoreAllMocks();
@@ -504,5 +518,137 @@ describe("StreamsListPanel — bulk selection and actions", () => {
       screen.getByRole("button", { name: "Retry failed streams only" }),
     );
     expect(onRetryBulkFailures).toHaveBeenCalledOnce();
+  });
+
+  it("renders bulk controls in Spanish", () => {
+    window.localStorage.setItem(LOCALE_STORAGE_KEY, "es");
+    const stream = makeStream({ id: "STR-A", name: "Stream A" });
+    render(
+      <StreamsListPanel
+        locale="es"
+        {...buildProps({
+          paginatedStreams: [stream],
+          selectedStreamIds: new Set(["STR-A"]),
+          selectedStreams: [stream],
+          selectableFilteredCount: 2,
+          bulkResults: [
+            {
+              streamId: "STR-A",
+              streamName: "Stream A",
+              action: "pause",
+              status: "success",
+            },
+          ],
+        })}
+      />,
+    );
+
+    expect(
+      screen.getByRole("group", { name: "Filtrar flujos por estado" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("checkbox", { name: "Seleccionar página actual" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", {
+        name: "Seleccionar los 2 flujos filtrados accionables",
+      }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("1 seleccionado")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Pausar 1 activo" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Cancelar 1" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Borrar selección" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("checkbox", { name: "Seleccionar Stream A" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "Resultados de pausa masiva" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Correcto/)).toBeInTheDocument();
+  });
+
+  it("uses singular plural forms for single-count bulk labels", () => {
+    const stream = makeStream({ id: "STR-A" });
+    render(
+      <StreamsListPanel
+        {...buildProps({
+          paginatedStreams: [stream],
+          selectedStreamIds: new Set(["STR-A"]),
+          selectedStreams: [stream],
+          selectableFilteredCount: 1,
+        })}
+      />,
+    );
+
+    expect(
+      screen.getByRole("button", {
+        name: "Select all 1 actionable filtered stream",
+      }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("1 selected")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Pause 1 active" }),
+    ).toBeInTheDocument();
+  });
+});
+
+describe("StreamsListPanel — reduced motion pagination scroll", () => {
+  const originalMatchMedia = window.matchMedia;
+
+  afterEach(() => {
+    window.matchMedia = originalMatchMedia;
+    vi.restoreAllMocks();
+  });
+
+  function renderPagedPanel() {
+    const streams = Array.from({ length: 10 }, () => makeStream());
+    return render(
+      <StreamsListPanel
+        {...buildProps({
+          totalItems: 25,
+          itemsPerPage: 10,
+          currentPage: 1,
+          paginatedStreams: streams,
+        })}
+      />,
+    );
+  }
+
+  function clickPageTwo() {
+    fireEvent.click(screen.getByRole("button", { name: "Go to page 2" }));
+  }
+
+  it("scrolls smoothly when reduced motion is not preferred", () => {
+    const scrollTo = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+    window.matchMedia = vi.fn().mockReturnValue({
+      matches: false,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }) as unknown as typeof window.matchMedia;
+
+    renderPagedPanel();
+    clickPageTwo();
+
+    expect(scrollTo).toHaveBeenCalledWith({ top: 0, behavior: "smooth" });
+  });
+
+  it("uses instant scrolling when reduced motion is preferred", () => {
+    const scrollTo = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+    window.matchMedia = vi.fn().mockReturnValue({
+      matches: true,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }) as unknown as typeof window.matchMedia;
+
+    renderPagedPanel();
+    clickPageTwo();
+
+    expect(scrollTo).toHaveBeenCalledWith({ top: 0, behavior: "auto" });
   });
 });
