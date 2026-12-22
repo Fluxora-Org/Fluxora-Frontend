@@ -1,4 +1,12 @@
-import { createContext, useContext, useEffect, useState, ReactNode } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  ReactNode,
+} from "react";
 import { en } from "./en";
 import { es } from "./es";
 import { createPseudoLocale } from "./zx";
@@ -94,6 +102,42 @@ export const SELECTABLE_LOCALES: ReadonlyArray<{ code: Locale; label: string }> 
 ];
 
 const SUPPORTED_LOCALES: ReadonlySet<Locale> = new Set<Locale>(["en", "es", "zx"]);
+
+/**
+ * Spanish overrides merged over English. Both catalogs are static module
+ * constants, so the merged catalog is built once at module load instead of on
+ * every provider render.
+ */
+const SPANISH_CATALOG: TranslationCatalog = { ...en, ...es } as TranslationCatalog;
+
+/**
+ * Lazily built pseudo-locale catalog. `en` never changes at runtime, so the
+ * ~546 transformed strings are computed at most once per page load and then
+ * reused by every provider render.
+ */
+let pseudoCatalog: TranslationCatalog | null = null;
+
+function getPseudoCatalog(): TranslationCatalog {
+  if (!pseudoCatalog) {
+    pseudoCatalog = createPseudoLocale(en);
+  }
+  return pseudoCatalog;
+}
+
+/**
+ * Returns the catalog for a locale. The result is referentially stable for a
+ * given locale, which is what keeps the context value stable.
+ */
+function getCatalog(locale: Locale): TranslationCatalog {
+  switch (locale) {
+    case "zx":
+      return getPseudoCatalog();
+    case "es":
+      return SPANISH_CATALOG;
+    default:
+      return en;
+  }
+}
 
 /** localStorage key used to persist the user-selected locale. */
 export const LOCALE_STORAGE_KEY = "fluxora:locale";
@@ -211,32 +255,30 @@ export function I18nProvider({ children, defaultLocale = "en" }: I18nProviderPro
     }
   }, [locale]);
 
-  // Active catalog selection
-  const catalog: TranslationCatalog = (() => {
-    switch (locale) {
-      case "zx":
-        return createPseudoLocale(en);
-      case "es":
-        return { ...en, ...es } as TranslationCatalog;
-      default:
-        return en;
-    }
-  })();
+  // Active catalog selection. Memoised so the pseudo-locale transform / Spanish
+  // spread runs only when the locale actually changes.
+  const catalog = useMemo<TranslationCatalog>(() => getCatalog(locale), [locale]);
 
-  const t = (key: TranslationKey | PluralizableKey, params?: TranslationParams): string => {
-    return translate(catalog, en, key, params);
-  };
+  const t = useCallback(
+    (key: TranslationKey | PluralizableKey, params?: TranslationParams): string => {
+      return translate(catalog, en, key, params);
+    },
+    [catalog],
+  );
 
-  const changeLocale = (newLocale: Locale) => {
+  const changeLocale = useCallback((newLocale: Locale) => {
     if (!isLocale(newLocale)) return;
     setLocale(newLocale);
-  };
+  }, []);
 
-  return (
-    <I18nContext.Provider value={{ locale, t, changeLocale }}>
-      {children}
-    </I18nContext.Provider>
+  // Stable identity until the locale changes, so `useI18n()` consumers do not
+  // re-render when an unrelated ancestor re-renders.
+  const value = useMemo<I18nContextType>(
+    () => ({ locale, t, changeLocale }),
+    [locale, t, changeLocale],
   );
+
+  return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
 }
 
 /**
