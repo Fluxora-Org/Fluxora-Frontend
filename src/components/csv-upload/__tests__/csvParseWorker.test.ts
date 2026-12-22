@@ -142,7 +142,7 @@ describe('createCsvParseWorkerHandler (worker boundary)', () => {
   it('posts a result message for a parse request', async () => {
     const posts: CsvWorkerResponse[] = [];
     const handler = createCsvParseWorkerHandler((r) => posts.push(r));
-    const csv = makeCsv([`${VALID_ADDR},100,10,30`]);
+    const csv = makeCsv([`${VALID_ADDR},300,10,30`]);
 
     await handler(makeParseEvent('req-1', csv));
 
@@ -210,6 +210,29 @@ describe('createCsvParseWorkerHandler (worker boundary)', () => {
     await handler({ data: { type: 'nope' } } as unknown as MessageEvent<CsvWorkerRequest>);
 
     expect(posts).toHaveLength(0);
+  });
+});
+
+describe('cross-field deposit check in worker path', () => {
+  it('flags an underfunded row (deposit < rate × duration) as needs-fix via the worker', async () => {
+    // deposit 10, rate 100, duration 30 → required 3000 → underfunded
+    const csv = makeCsv([`${VALID_ADDR},10,100,30`]);
+    const result = await parseCsvChunked(csv, undefined, () => false);
+    expect(result).not.toBeNull();
+    expect(result!.rows).toHaveLength(1);
+    expect(result!.rows[0].status).toBe('needs-fix');
+    expect(result!.rows[0].fieldErrors.deposit_amount).toMatch(/3,000\.00 USDC/);
+  });
+
+  it('worker and sync parser agree on underfunded row status', async () => {
+    const csv = makeCsv([
+      `${VALID_ADDR},10,100,30`,   // underfunded
+      `${VALID_ADDR_2},3000,100,30`, // exact match, valid
+    ]);
+    const chunked = await parseCsvChunked(csv, undefined, () => false);
+    const direct = parseAndValidateCsv(csv);
+    expect(chunked).not.toBeNull();
+    expect(normalizeRows(chunked!.rows)).toEqual(normalizeRows(direct.rows));
   });
 });
 

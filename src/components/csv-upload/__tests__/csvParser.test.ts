@@ -134,7 +134,7 @@ describe('normaliseLineEndings', () => {
 describe('validateRow', () => {
   const baseRow = {
     recipient: VALID_ADDR,
-    depositAmount: '100',
+    depositAmount: '300',
     accrualRatePerDay: '10',
     durationDays: '30',
   };
@@ -192,11 +192,11 @@ describe('validateRow', () => {
       expect(result.fieldErrors.deposit_amount).toBeUndefined();
     });
     it('accepts a deposit with exactly 7 decimal places', () => {
-      const result = validateRow({ ...baseRow, depositAmount: '1.1234567' });
+      const result = validateRow({ ...baseRow, depositAmount: '300.1234567' });
       expect(result.fieldErrors.deposit_amount).toBeUndefined();
     });
     it('flags a deposit with more than 7 decimal places', () => {
-      const result = validateRow({ ...baseRow, depositAmount: '1.12345678' });
+      const result = validateRow({ ...baseRow, depositAmount: '300.12345678' });
       expect(result.fieldErrors.deposit_amount).toBe('Deposit may have at most 7 decimal places');
     });
   });
@@ -272,6 +272,81 @@ describe('validateRow', () => {
     });
     expect(result.isValid).toBe(false);
     expect(Object.keys(result.fieldErrors)).toHaveLength(4);
+  });
+
+  describe('deposit covers rate × duration (cross-field check)', () => {
+    it('accepts an exact-match deposit (deposit === rate × duration)', () => {
+      // 100 × 30 = 3000
+      const result = validateRow({ ...baseRow, depositAmount: '3000', accrualRatePerDay: '100', durationDays: '30' });
+      expect(result.isValid).toBe(true);
+      expect(result.fieldErrors.deposit_amount).toBeUndefined();
+    });
+
+    it('accepts a deposit above the requirement (buffer is allowed)', () => {
+      // 100 × 30 = 3000, deposit 3001 is fine
+      const result = validateRow({ ...baseRow, depositAmount: '3001', accrualRatePerDay: '100', durationDays: '30' });
+      expect(result.isValid).toBe(true);
+      expect(result.fieldErrors.deposit_amount).toBeUndefined();
+    });
+
+    it('flags a deposit one unit short of the required amount', () => {
+      // 100 × 30 = 3000, deposit 2999.99 is too low
+      const result = validateRow({ ...baseRow, depositAmount: '2999.99', accrualRatePerDay: '100', durationDays: '30' });
+      expect(result.isValid).toBe(false);
+      expect(result.fieldErrors.deposit_amount).toMatch(/Deposit must be at least 3,000\.00 USDC/);
+    });
+
+    it('flags the scenario from the issue: deposit 10, rate 100, duration 30', () => {
+      const result = validateRow({ ...baseRow, depositAmount: '10', accrualRatePerDay: '100', durationDays: '30' });
+      expect(result.isValid).toBe(false);
+      expect(result.fieldErrors.deposit_amount).toMatch(/Deposit must be at least 3,000\.00 USDC/);
+    });
+
+    it('handles large values without precision loss', () => {
+      // 1000 × 3650 = 3,650,000 — within the 10,000,000 deposit cap
+      const result = validateRow({ ...baseRow, depositAmount: '3650000', accrualRatePerDay: '1000', durationDays: '3650' });
+      expect(result.isValid).toBe(true);
+      expect(result.fieldErrors.deposit_amount).toBeUndefined();
+    });
+
+    it('flags large underfunded values without precision loss', () => {
+      // 1000 × 3650 = 3,650,000; deposit 3649999.99 is short
+      const result = validateRow({ ...baseRow, depositAmount: '3649999.99', accrualRatePerDay: '1000', durationDays: '3650' });
+      expect(result.isValid).toBe(false);
+      expect(result.fieldErrors.deposit_amount).toMatch(/3,650,000\.00 USDC/);
+    });
+
+    it('skips the cross-field check when deposit field has an individual error', () => {
+      // deposit 0 → individual error fires, cross-field should NOT also fire
+      const result = validateRow({ ...baseRow, depositAmount: '0', accrualRatePerDay: '100', durationDays: '30' });
+      expect(result.fieldErrors.deposit_amount).toBe('Deposit must be a positive number');
+    });
+
+    it('skips the cross-field check when rate field has an individual error', () => {
+      const result = validateRow({ ...baseRow, depositAmount: '10', accrualRatePerDay: '0', durationDays: '30' });
+      expect(result.fieldErrors.accrual_rate_per_day).toBeTruthy();
+      // deposit_amount should NOT carry a cross-field error
+      expect(result.fieldErrors.deposit_amount).toBeUndefined();
+    });
+
+    it('skips the cross-field check when duration field has an individual error', () => {
+      const result = validateRow({ ...baseRow, depositAmount: '10', accrualRatePerDay: '100', durationDays: '0' });
+      expect(result.fieldErrors.duration_days).toBeTruthy();
+      expect(result.fieldErrors.deposit_amount).toBeUndefined();
+    });
+
+    it('error message includes the phrase "rate × duration"', () => {
+      const result = validateRow({ ...baseRow, depositAmount: '10', accrualRatePerDay: '100', durationDays: '30' });
+      expect(result.fieldErrors.deposit_amount).toMatch(/rate × duration/);
+    });
+
+    it('passes parseAndValidateCsv underfunded row as needs-fix', () => {
+      const header = 'recipient,deposit_amount,accrual_rate_per_day,duration_days\n';
+      const csv = `${header}${VALID_ADDR},10,100,30`;
+      const result = parseAndValidateCsv(csv);
+      expect(result.rows[0].status).toBe('needs-fix');
+      expect(result.rows[0].fieldErrors.deposit_amount).toMatch(/3,000\.00 USDC/);
+    });
   });
 });
 
@@ -422,12 +497,12 @@ describe('parseAndValidateCsv', () => {
   const header = 'recipient,deposit_amount,accrual_rate_per_day,duration_days\n';
 
   it('parses a valid CSV string into validated rows', () => {
-    const csv = `${header}${VALID_ADDR},100,10,30`;
+    const csv = `${header}${VALID_ADDR},300,10,30`;
     const result = parseAndValidateCsv(csv);
     expect(result.rows).toHaveLength(1);
     expect(result.rows[0]).toMatchObject({
       recipient: VALID_ADDR,
-      depositAmount: '100',
+      depositAmount: '300',
       accrualRatePerDay: '10',
       durationDays: '30',
       status: 'valid',
@@ -436,14 +511,14 @@ describe('parseAndValidateCsv', () => {
   });
 
   it('marks rows with invalid values as needs-fix', () => {
-    const csv = `${header}${INVALID_ADDR},100,10,30`;
+    const csv = `${header}${INVALID_ADDR},300,10,30`;
     const result = parseAndValidateCsv(csv);
     expect(result.rows[0].status).toBe('needs-fix');
     expect(result.rows[0].fieldErrors.recipient).toBe('Invalid Stellar address');
   });
 
   it('marks duplicate recipients as duplicate-recipient', () => {
-    const csv = `${header}${VALID_ADDR},100,10,30\n${VALID_ADDR},200,20,60`;
+    const csv = `${header}${VALID_ADDR},300,10,30\n${VALID_ADDR},300,10,30`;
     const result = parseAndValidateCsv(csv);
     expect(result.rows[0].status).toBe('duplicate-recipient');
     expect(result.rows[1].status).toBe('duplicate-recipient');
