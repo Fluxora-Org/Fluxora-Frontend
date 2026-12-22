@@ -2,13 +2,15 @@ import React, { useCallback, useEffect, useState } from 'react';
 import type { CanonicalHeader, ColumnMapping } from './types';
 import { CANONICAL_HEADERS, REQUIRED_CANONICAL_HEADERS } from './types';
 import { ValidationMessage } from '../ValidationMessage';
+import { useI18n } from '../../i18n';
+import type { TranslationKey } from '../../i18n';
 
-/** Human-readable labels for each canonical field. */
-const FIELD_LABELS: Record<CanonicalHeader, string> = {
-  recipient: 'Recipient address',
-  deposit_amount: 'Deposit amount (USDC)',
-  accrual_rate_per_day: 'Rate (USDC/day)',
-  duration_days: 'Duration (days)',
+/** Catalog keys for each canonical field label. */
+const FIELD_LABEL_KEYS: Record<CanonicalHeader, TranslationKey> = {
+  recipient: 'csvUpload.mapping.fieldRecipient',
+  deposit_amount: 'csvUpload.mapping.fieldDeposit',
+  accrual_rate_per_day: 'csvUpload.mapping.fieldRate',
+  duration_days: 'csvUpload.mapping.fieldDuration',
 };
 
 export interface ColumnMappingStepProps {
@@ -35,6 +37,7 @@ const ColumnMappingStep: React.FC<ColumnMappingStepProps> = ({
   initialMapping,
   onMappingConfirmed,
 }) => {
+  const { t } = useI18n();
   const [mapping, setMapping] = useState<Partial<ColumnMapping>>(initialMapping);
   const [touched, setTouched] = useState<Partial<Record<CanonicalHeader, boolean>>>({});
   const [submitted, setSubmitted] = useState(false);
@@ -64,17 +67,21 @@ const ColumnMappingStep: React.FC<ColumnMappingStepProps> = ({
     (field: CanonicalHeader): string | undefined => {
       if (!touched[field] && !submitted) return undefined;
       const isRequired = REQUIRED_CANONICAL_HEADERS.includes(field);
-      if (isRequired && !mapping[field]) return `${FIELD_LABELS[field]} is required`;
+      if (isRequired && !mapping[field]) {
+        return t('csvUpload.mapping.errorRequired', {
+          field: t(FIELD_LABEL_KEYS[field]),
+        });
+      }
       // Check duplicate (this field's value appears in another field too)
       if (!mapping[field]) return undefined;
       const val = mapping[field]!;
       const otherUsages = CANONICAL_HEADERS.filter(
         (c) => c !== field && mapping[c] === val,
       );
-      if (otherUsages.length > 0) return 'Each column can only be used once.';
+      if (otherUsages.length > 0) return t('csvUpload.mapping.errorDuplicate');
       return undefined;
     },
-    [mapping, touched, submitted],
+    [mapping, touched, submitted, t],
   );
 
   const isComplete =
@@ -100,10 +107,16 @@ const ColumnMappingStep: React.FC<ColumnMappingStepProps> = ({
         aria-labelledby="column-mapping-heading"
         className="column-mapping-group"
       >
-        <h3 id="column-mapping-heading" className="sr-only">Map your CSV columns</h3>
+        <h3 id="column-mapping-heading" className="sr-only">
+          {t('csvUpload.mapping.title')}
+        </h3>
         <div className="column-mapping-table-header">
-          <span className="column-mapping-col-label">Field</span>
-          <span className="column-mapping-col-select">Your CSV column</span>
+          <span className="column-mapping-col-label">
+            {t('csvUpload.mapping.colField')}
+          </span>
+          <span className="column-mapping-col-select">
+            {t('csvUpload.mapping.colSelect')}
+          </span>
         </div>
 
         {CANONICAL_HEADERS.map((canonical) => {
@@ -117,7 +130,7 @@ const ColumnMappingStep: React.FC<ColumnMappingStepProps> = ({
                 id={labelId}
                 className="column-mapping-field-label"
               >
-                {FIELD_LABELS[canonical]}
+                {t(FIELD_LABEL_KEYS[canonical])}
                 {REQUIRED_CANONICAL_HEADERS.includes(canonical) && (
                   <span className="required" aria-hidden="true"> *</span>
                 )}
@@ -147,7 +160,9 @@ const ColumnMappingStep: React.FC<ColumnMappingStepProps> = ({
                       fieldError ? `${selectId}-error` : undefined
                     }
                   >
-                    <option value="">-- Select column --</option>
+                    <option value="">
+                      {t('csvUpload.mapping.selectPlaceholder')}
+                    </option>
                     {detectedHeaders.map((header) => (
                       <option key={header} value={header}>
                         {header}
@@ -171,7 +186,7 @@ const ColumnMappingStep: React.FC<ColumnMappingStepProps> = ({
         {hasDuplicates && submitted && (
           <ValidationMessage
             id="column-mapping-duplicate-error"
-            message="Each column can only be used once. Please select a unique column for each field."
+            message={t('csvUpload.mapping.errorDuplicateGroup')}
             type="error"
           />
         )}
@@ -184,7 +199,7 @@ const ColumnMappingStep: React.FC<ColumnMappingStepProps> = ({
         disabled={!isComplete}
         aria-disabled={!isComplete}
       >
-        Apply mapping
+        {t('csvUpload.mapping.applyBtn')}
         <svg
           width="16"
           height="16"

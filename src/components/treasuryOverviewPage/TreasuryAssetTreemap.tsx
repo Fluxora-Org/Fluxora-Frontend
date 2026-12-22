@@ -18,10 +18,9 @@
  * - Transitions are disabled when the user prefers reduced motion.
  */
 
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { usePrefersReducedMotion } from "../../hooks/usePrefersReducedMotion";
-import { mediaDown } from "../../lib/breakpoints";
-import { DemoDataBadge } from "./DemoBanner";
+import TreasuryChartShell from "./TreasuryChartShell";
 import type { MetricToken } from "./Metric";
 import { buildAssetAllocation, type AllocationTile } from "./assetAllocation";
 import { squarify, type TreemapTile } from "./treemapLayout";
@@ -38,9 +37,8 @@ export interface TreasuryAssetTreemapProps {
   showTitle?: boolean;
 }
 
-type ViewMode = "treemap" | "table";
-
 export const TREEMAP_VIEW_STORAGE_KEY = "fluxora:treasury:treemap-view";
+const TREEMAP_VIEWS = ["treemap", "table"] as const;
 
 /** Layout coordinate space (16:9); tiles are rendered as percentages of it. */
 const LAYOUT_WIDTH = 160;
@@ -48,42 +46,6 @@ const LAYOUT_HEIGHT = 90;
 
 /** Tiles whose top edge is within this fraction of the top flip the tooltip below. */
 const TOOLTIP_FLIP_THRESHOLD = 0.2;
-
-function readStoredView(): ViewMode {
-  try {
-    return localStorage.getItem(TREEMAP_VIEW_STORAGE_KEY) === "table" ? "table" : "treemap";
-  } catch {
-    return "treemap";
-  }
-}
-
-function storeView(view: ViewMode): void {
-  try {
-    localStorage.setItem(TREEMAP_VIEW_STORAGE_KEY, view);
-  } catch {
-    // Storage can be unavailable (private mode, quota); the toggle still works.
-  }
-}
-
-function useIsBelowMd(): boolean {
-  const query = mediaDown("md");
-  const [matches, setMatches] = useState(() =>
-    typeof window !== "undefined" && typeof window.matchMedia === "function"
-      ? window.matchMedia(query).matches
-      : false,
-  );
-
-  useEffect(() => {
-    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return undefined;
-    const mql = window.matchMedia(query);
-    const handler = () => setMatches(mql.matches);
-    handler();
-    mql.addEventListener?.("change", handler);
-    return () => mql.removeEventListener?.("change", handler);
-  }, [query]);
-
-  return matches;
-}
 
 /** "74.64" (bps 7464) as a CSS percentage, built without float arithmetic. */
 function bpsToCssPercent(bps: bigint): string {
@@ -123,8 +85,6 @@ export default function TreasuryAssetTreemap({
   showTitle = true,
 }: TreasuryAssetTreemapProps) {
   const reducedMotion = usePrefersReducedMotion();
-  const isBelowMd = useIsBelowMd();
-  const [preferredView, setPreferredView] = useState<ViewMode>(readStoredView);
   const [activeId, setActiveId] = useState<string | null>(null);
   const tileRefs = useRef<(HTMLDivElement | null)[]>([]);
 
@@ -148,79 +108,7 @@ export default function TreasuryAssetTreemap({
   }, [tiles]);
 
   const summary = useMemo(() => buildSummary(tiles, assetCount), [tiles, assetCount]);
-  const view: ViewMode = isBelowMd ? "table" : preferredView;
   const motionClass = reducedMotion ? " treemap--reduced-motion" : "";
-
-  const header = (toggle: boolean) => (
-    <div className="treemap-header">
-      <div className="treemap-header-title">
-        {showTitle && (
-          <h3 id={titleId} className="treemap-title">
-            Asset allocation
-          </h3>
-        )}
-        {isDemoMode && <DemoDataBadge />}
-      </div>
-      {toggle && !isBelowMd && (
-        <button
-          type="button"
-          className="ui-secondary-control text-xs treemap-toggle"
-          aria-pressed={view === "table"}
-          aria-controls={tableId}
-          onClick={() => {
-            const next: ViewMode = view === "table" ? "treemap" : "table";
-            setPreferredView(next);
-            storeView(next);
-          }}
-        >
-          {view === "table" ? "View as treemap" : "View as table"}
-        </button>
-      )}
-    </div>
-  );
-
-  if (error) {
-    return (
-      <div className={`treasury-asset-treemap${motionClass}`} data-state="error">
-        {header(false)}
-        <div className="treemap-message">
-          <p role="alert" className="treemap-error-text">
-            {error}
-          </p>
-          {onRetry && (
-            <button type="button" className="ui-secondary-control text-xs" onClick={onRetry}>
-              Retry
-            </button>
-          )}
-        </div>
-      </div>
-    );
-  }
-
-  if (loading) {
-    return (
-      <div className={`treasury-asset-treemap${motionClass}`} data-state="loading" aria-busy="true">
-        {header(false)}
-        <div className="treemap-canvas treemap-skeleton" aria-hidden="true">
-          <div className="treemap-skeleton-block treemap-skeleton-block--a" />
-          <div className="treemap-skeleton-block treemap-skeleton-block--b" />
-          <div className="treemap-skeleton-block treemap-skeleton-block--c" />
-        </div>
-        <span role="status" className="sr-only">
-          Loading asset allocation...
-        </span>
-      </div>
-    );
-  }
-
-  if (assetCount === 0) {
-    return (
-      <div className={`treasury-asset-treemap${motionClass}`} data-state="empty">
-        {header(false)}
-        <p className="treemap-message treemap-empty">No asset balances to visualise yet.</p>
-      </div>
-    );
-  }
 
   const focusTile = (index: number) => {
     const count = layout.length;
@@ -261,118 +149,148 @@ export default function TreasuryAssetTreemap({
   const isSingle = assetCount === 1;
 
   return (
-    <div
-      className={`treasury-asset-treemap${motionClass}`}
-      data-state={isSingle ? "single" : "multi"}
-      data-view={view}
-    >
-      {header(true)}
-      <p id={summaryId} className="sr-only">
-        {summary}
-      </p>
-
-      {view === "treemap" && (
-        <div className="treemap-canvas">
-          <div
-            role="list"
-            aria-label="Asset allocation treemap"
-            aria-describedby={summaryId}
-            className="treemap-tiles"
-            onMouseLeave={() => setActiveId(null)}
-          >
-            {layout.map(({ rect, tile }, index) => (
-              <div
-                key={tile.id}
-                ref={(el) => {
-                  tileRefs.current[index] = el;
-                }}
-                role="listitem"
-                tabIndex={0}
-                aria-label={tileAriaLabel(tile)}
-                data-tile-id={tile.id}
-                className={`treemap-tile ${fillClass(tile)}${activeId === tile.id ? " is-active" : ""}`}
-                style={{
-                  left: pct(rect.x, LAYOUT_WIDTH),
-                  top: pct(rect.y, LAYOUT_HEIGHT),
-                  width: pct(rect.width, LAYOUT_WIDTH),
-                  height: pct(rect.height, LAYOUT_HEIGHT),
-                }}
-                onMouseEnter={() => setActiveId(tile.id)}
-                onFocus={() => setActiveId(tile.id)}
-                onBlur={() => setActiveId((current) => (current === tile.id ? null : current))}
-                onKeyDown={(event) => onTileKeyDown(event, index)}
-              >
-                <div className="treemap-tile-label" aria-hidden="true">
-                  <span className="treemap-tile-name">{tile.label}</span>
-                  <span className="treemap-tile-detail">
-                    <span className="treemap-tile-share">{tile.formattedShare}%</span>
-                    <span className="treemap-tile-amount"> · {tile.formattedAmount}</span>
-                  </span>
-                  {isSingle && (
-                    <span className="treemap-tile-hint">No breakdown available — only one asset</span>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-
-          {activeEntry && (
-            <div
-              className={`treemap-tooltip${
-                activeEntry.rect.y / LAYOUT_HEIGHT < TOOLTIP_FLIP_THRESHOLD ? " treemap-tooltip--below" : ""
-              }`}
-              aria-hidden="true"
-              style={{
-                left: pct(activeEntry.rect.x + activeEntry.rect.width / 2, LAYOUT_WIDTH),
-                top:
-                  activeEntry.rect.y / LAYOUT_HEIGHT < TOOLTIP_FLIP_THRESHOLD
-                    ? pct(activeEntry.rect.y + activeEntry.rect.height, LAYOUT_HEIGHT)
-                    : pct(activeEntry.rect.y, LAYOUT_HEIGHT),
-              }}
-            >
-              {activeEntry.tile.label}: {activeEntry.tile.formattedAmount} ({activeEntry.tile.formattedShare}%)
-            </div>
-          )}
+    <TreasuryChartShell
+      title="Asset allocation"
+      showTitle={showTitle}
+      titleId={titleId}
+      isDemoMode={isDemoMode}
+      loading={loading}
+      loadingLabel="Loading asset allocation..."
+      loadingFallback={
+        <div className="treemap-canvas treemap-skeleton" aria-hidden="true">
+          <div className="treemap-skeleton-block treemap-skeleton-block--a" />
+          <div className="treemap-skeleton-block treemap-skeleton-block--b" />
+          <div className="treemap-skeleton-block treemap-skeleton-block--c" />
         </div>
-      )}
-
-      <div className="treemap-table-wrapper" hidden={view !== "table"}>
-        <table id={tableId} role="table" className="treemap-table">
-          <caption className="sr-only">
-            Treasury asset allocation: asset, amount and share of treasury, largest first.
-          </caption>
-          <thead>
-            <tr>
-              <th scope="col">Asset</th>
-              <th scope="col">Amount</th>
-              <th scope="col">Share</th>
-            </tr>
-          </thead>
-          <tbody>
-            {tiles.map((tile) => (
-              <tr key={tile.id}>
-                <th scope="row">
-                  <span className={`treemap-swatch ${fillClass(tile)}`} aria-hidden="true" />
-                  {tile.label}
-                  {tile.isOther && <span className="treemap-table-sub">{tile.assets.join(", ")}</span>}
-                </th>
-                <td>{tile.formattedAmount}</td>
-                <td>
-                  <span className="treemap-share-cell">
-                    <span className="treemap-share-value">{tile.formattedShare}%</span>
-                    <span className="treemap-share-track" aria-hidden="true">
-                      <span
-                        className={`treemap-share-bar ${fillClass(tile)}`}
-                        style={{ width: bpsToCssPercent(tile.shareBps) }}
-                      />
+      }
+      error={error}
+      onRetry={onRetry}
+      isEmpty={assetCount === 0}
+      emptyText="No asset balances to visualise yet."
+      storageKey={TREEMAP_VIEW_STORAGE_KEY}
+      views={TREEMAP_VIEWS}
+      forceTableBelow="md"
+      tableId={tableId}
+      className={`treasury-asset-treemap${motionClass}`}
+      headerClassName="treemap-header"
+      titleGroupClassName="treemap-header-title"
+      titleClassName="treemap-title"
+      toggleClassName="treemap-toggle"
+      errorContainerClassName="treemap-message"
+      errorTextClassName="treemap-error-text"
+      emptyClassName="treemap-message treemap-empty"
+      containerProps={{ "data-state": isSingle ? "single" : "multi" }}
+      renderViews={{
+        treemap: () => (
+          <div className="treemap-canvas">
+            <div
+              role="list"
+              aria-label="Asset allocation treemap"
+              aria-describedby={summaryId}
+              className="treemap-tiles"
+              onMouseLeave={() => setActiveId(null)}
+            >
+              {layout.map(({ rect, tile }, index) => (
+                <div
+                  key={tile.id}
+                  ref={(el) => {
+                    tileRefs.current[index] = el;
+                  }}
+                  role="listitem"
+                  tabIndex={0}
+                  aria-label={tileAriaLabel(tile)}
+                  data-tile-id={tile.id}
+                  className={`treemap-tile ${fillClass(tile)}${activeId === tile.id ? " is-active" : ""}`}
+                  style={{
+                    left: pct(rect.x, LAYOUT_WIDTH),
+                    top: pct(rect.y, LAYOUT_HEIGHT),
+                    width: pct(rect.width, LAYOUT_WIDTH),
+                    height: pct(rect.height, LAYOUT_HEIGHT),
+                  }}
+                  onMouseEnter={() => setActiveId(tile.id)}
+                  onFocus={() => setActiveId(tile.id)}
+                  onBlur={() => setActiveId((current) => (current === tile.id ? null : current))}
+                  onKeyDown={(event) => onTileKeyDown(event, index)}
+                >
+                  <div className="treemap-tile-label" aria-hidden="true">
+                    <span className="treemap-tile-name">{tile.label}</span>
+                    <span className="treemap-tile-detail">
+                      <span className="treemap-tile-share">{tile.formattedShare}%</span>
+                      <span className="treemap-tile-amount"> · {tile.formattedAmount}</span>
                     </span>
-                  </span>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </div>
+                    {isSingle && (
+                      <span className="treemap-tile-hint">No breakdown available — only one asset</span>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {activeEntry && (
+              <div
+                className={`treemap-tooltip${
+                  activeEntry.rect.y / LAYOUT_HEIGHT < TOOLTIP_FLIP_THRESHOLD ? " treemap-tooltip--below" : ""
+                }`}
+                aria-hidden="true"
+                style={{
+                  left: pct(activeEntry.rect.x + activeEntry.rect.width / 2, LAYOUT_WIDTH),
+                  top:
+                    activeEntry.rect.y / LAYOUT_HEIGHT < TOOLTIP_FLIP_THRESHOLD
+                      ? pct(activeEntry.rect.y + activeEntry.rect.height, LAYOUT_HEIGHT)
+                      : pct(activeEntry.rect.y, LAYOUT_HEIGHT),
+                }}
+              >
+                {activeEntry.tile.label}: {activeEntry.tile.formattedAmount} ({activeEntry.tile.formattedShare}%)
+              </div>
+            )}
+          </div>
+        ),
+      }}
+      afterView={(view) => (
+        <>
+          <p id={summaryId} className="sr-only">
+            {summary}
+          </p>
+
+          <div className="treemap-table-wrapper" hidden={view !== "table"}>
+            <table id={tableId} role="table" className="treemap-table">
+              <caption className="sr-only">
+                Treasury asset allocation: asset, amount and share of treasury, largest first.
+              </caption>
+              <thead>
+                <tr>
+                  <th scope="col">Asset</th>
+                  <th scope="col">Amount</th>
+                  <th scope="col">Share</th>
+                </tr>
+              </thead>
+              <tbody>
+                {tiles.map((tile) => (
+                  <tr key={tile.id}>
+                    <th scope="row">
+                      <span className={`treemap-swatch ${fillClass(tile)}`} aria-hidden="true" />
+                      {tile.label}
+                      {tile.isOther && <span className="treemap-table-sub">{tile.assets.join(", ")}</span>}
+                    </th>
+                    <td>{tile.formattedAmount}</td>
+                    <td>
+                      <span className="treemap-share-cell">
+                        <span className="treemap-share-value">{tile.formattedShare}%</span>
+                        <span className="treemap-share-track" aria-hidden="true">
+                          <span
+                            className={`treemap-share-bar ${fillClass(tile)}`}
+                            style={{ width: bpsToCssPercent(tile.shareBps) }}
+                          />
+                        </span>
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+    />
   );
 }

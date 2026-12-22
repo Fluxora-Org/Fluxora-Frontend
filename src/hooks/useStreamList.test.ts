@@ -4,35 +4,45 @@
  * Issue #1631: Assert stream list pagination does not drop or duplicate entries
  *
  * Pagination over data that changes beneath it repeats or omits rows unless
- * the ordering is total and the cursor is stable. These tests pin the contract:
+ * the ordering is total and the cursor is stable. These tests pin the contract
+ * now that the list is served page-by-page from `streamsService.getStreamsPage`:
  *
- *   1. Page boundaries neither skip nor repeat a stream (cursor-seek reads).
+ *   1. Page boundaries neither skip nor repeat a stream (cursor-seek reads),
+ *      driven through the Load more control.
  *   2. Refetching preserves the user's position (on-screen rows update in
  *      place; rows the server dropped disappear only when the rebuild ends).
  *   3. An error mid-pagination is recoverable (the cursor never advances on
- *      failure, so `retry` resumes the exact read that failed).
+ *      failure, so `retry` resumes the exact read that failed) and a reused
+ *      cursor rejected with HTTP 400 (scope mismatch) restarts from page 1.
  *   4. A property test (fast-check) asserts the no-drop / no-repeat invariant
  *      over arbitrary datasets, page sizes, and churn between reads.
- *   5. Stale-request cancellation (regression tests kept from the earlier
- *      suite, corrected: they referenced an undefined `filtersA` fixture).
+ *   5. Stale-request cancellation across context changes.
  */
 
 import { act, renderHook, waitFor } from "@testing-library/react";
 import fc from "fast-check";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { mergePage, useStreamList } from "./useStreamList";
-import { fetchStreams, type StreamFilters } from "../api/streams";
+import {
+  mergePage,
+  useStreamList,
+  type StreamListQuery,
+} from "./useStreamList";
+import {
+  getStreamsPage,
+  StreamsServiceError,
+  type StreamsPage,
+} from "../lib/api/streamsService";
 import type { StreamRecord } from "../data/streamRecords";
 
-vi.mock("../api/streams", () => ({ fetchStreams: vi.fn() }));
+vi.mock("../lib/api/streamsService", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("../lib/api/streamsService")>();
+  return { ...actual, getStreamsPage: vi.fn() };
+});
 
-const mockFetchStreams = vi.mocked(fetchStreams);
+const mockGetStreamsPage = vi.mocked(getStreamsPage);
 
-const baseFilters: StreamFilters = {
-  statusFilter: "All",
-  searchQuery: "",
-  sort: "name",
-};
+const baseQuery: StreamListQuery = { limit: 2 };
 
 /** Minimal valid StreamRecord fixture. */
 function stream(
@@ -67,31 +77,35 @@ function stream(
   };
 }
 
-interface PagePayload {
-  streams: StreamRecord[];
-  nextCursor: string | null;
+/** Build a `StreamsPage` from a list and the backend's next cursor. */
+function page(
+  streams: StreamRecord[],
+  nextCursor: string | null,
+  total?: number,
+): StreamsPage {
+  return { streams, hasMore: nextCursor !== null, nextCursor, total };
 }
 
 interface Deferred {
-  promise: Promise<PagePayload>;
-  resolve: (v: PagePayload) => void;
+  promise: Promise<StreamsPage>;
+  resolve: (v: StreamsPage) => void;
   reject: (e: Error) => void;
 }
 
 function defer(): Deferred {
   let resolve!: Deferred["resolve"];
   let reject!: Deferred["reject"];
-  const promise = new Promise<PagePayload>((res, rej) => {
+  const promise = new Promise<StreamsPage>((res, rej) => {
     resolve = res;
     reject = rej;
   });
   return { promise, resolve, reject };
 }
 
-/** Every fetchStreams call gets a manually-resolvable page. */
+/** Every getStreamsPage call gets a manually-resolvable page. */
 function queueDeferredPages(): Deferred[] {
   const deferreds: Deferred[] = [];
-  mockFetchStreams.mockImplementation(() => {
+  mockGetStreamsPage.mockImplementation(() => {
     const d = defer();
     deferreds.push(d);
     return d.promise;
@@ -99,47 +113,55 @@ function queueDeferredPages(): Deferred[] {
   return deferreds;
 }
 
-/** Let React flush effects until the n-th fetchStreams call is registered. */
+/** Let React flush effects until the n-th getStreamsPage call is registered. */
 async function awaitCall(count: number) {
   await act(async () => {
-    await waitFor(() => expect(mockFetchStreams).toHaveBeenCalledTimes(count));
+    await waitFor(() => expect(mockGetStreamsPage).toHaveBeenCalledTimes(count));
   });
 }
 
 function callCursors(): (string | null | undefined)[] {
-  return mockFetchStreams.mock.calls.map((call) => call[2]);
+  return mockGetStreamsPage.mock.calls.map((call) => call[0]?.cursor);
 }
 
 const idsOf = (streams: StreamRecord[]) => streams.map((s) => s.id);
 
 beforeEach(() => {
-  mockFetchStreams.mockReset();
+  mockGetStreamsPage.mockReset();
 });
 
 // ─── 1. Page boundaries: no skips, no repeats ────────────────────────────────
 
 describe("useStreamList — pagination does not skip or repeat entries", () => {
-  it("drains pages sequentially, forwarding the exact cursor chain", async () => {
+  it("appends pages sequentially through Load more, forwarding the exact cursor chain", async () => {
     const d = queueDeferredPages();
-    const { result } = renderHook(() => useStreamList(baseFilters));
+    const { result } = renderHook(() => useStreamList(baseQuery));
 
     await awaitCall(1);
     await act(async () => {
-      d[0].resolve({ streams: [stream("s1"), stream("s2")], nextCursor: "c2" });
+      d[0].resolve(page([stream("s1"), stream("s2")], "c2"));
     });
+    expect(result.current.loading).toBe(false);
+    expect(result.current.loadingMore).toBe(false);
+    expect(result.current.hasMore).toBe(true);
 
+    act(() => {
+      result.current.loadMore();
+    });
     await awaitCall(2);
     expect(result.current.loading).toBe(false);
     expect(result.current.loadingMore).toBe(true);
-    expect(result.current.hasMore).toBe(true);
 
     await act(async () => {
-      d[1].resolve({ streams: [stream("s3")], nextCursor: "c3" });
+      d[1].resolve(page([stream("s3")], "c3"));
     });
 
+    act(() => {
+      result.current.loadMore();
+    });
     await awaitCall(3);
     await act(async () => {
-      d[2].resolve({ streams: [stream("s4")], nextCursor: null });
+      d[2].resolve(page([stream("s4")], null));
     });
 
     expect(idsOf(result.current.streams)).toEqual(["s1", "s2", "s3", "s4"]);
@@ -150,18 +172,52 @@ describe("useStreamList — pagination does not skip or repeat entries", () => {
     expect(result.current.error).toBe(null);
   });
 
-  it("collapses a boundary row the server repeats across consecutive pages", async () => {
+  it("reports page loads through onPageLoaded", async () => {
     const d = queueDeferredPages();
-    const { result } = renderHook(() => useStreamList(baseFilters));
+    const onPageLoaded = vi.fn();
+    const { result } = renderHook(() =>
+      useStreamList(baseQuery, { onPageLoaded }),
+    );
 
     await awaitCall(1);
     await act(async () => {
-      d[0].resolve({ streams: [stream("s1"), stream("s2")], nextCursor: "c2" });
+      d[0].resolve(page([stream("s1"), stream("s2")], "c2", 3));
+    });
+    expect(onPageLoaded).toHaveBeenLastCalledWith({
+      pageSize: 2,
+      firstPage: true,
+      total: 3,
+    });
+
+    act(() => {
+      result.current.loadMore();
+    });
+    await awaitCall(2);
+    await act(async () => {
+      d[1].resolve(page([stream("s3")], null, 3));
+    });
+    expect(onPageLoaded).toHaveBeenLastCalledWith({
+      pageSize: 1,
+      firstPage: false,
+      total: 3,
+    });
+  });
+
+  it("collapses a boundary row the server repeats across consecutive pages", async () => {
+    const d = queueDeferredPages();
+    const { result } = renderHook(() => useStreamList(baseQuery));
+
+    await awaitCall(1);
+    await act(async () => {
+      d[0].resolve(page([stream("s1"), stream("s2")], "c2"));
+    });
+    act(() => {
+      result.current.loadMore();
     });
     await awaitCall(2);
     await act(async () => {
       // Defensive: server re-sends the boundary row s2 on the next page.
-      d[1].resolve({ streams: [stream("s2"), stream("s3")], nextCursor: null });
+      d[1].resolve(page([stream("s2"), stream("s3")], null));
     });
 
     expect(idsOf(result.current.streams)).toEqual(["s1", "s2", "s3"]);
@@ -173,16 +229,19 @@ describe("useStreamList — pagination does not skip or repeat entries", () => {
 describe("useStreamList — refetching preserves the user's position", () => {
   it("updates on-screen rows in place and drops deleted rows only when the rebuild completes", async () => {
     const d = queueDeferredPages();
-    const { result } = renderHook(() => useStreamList(baseFilters));
+    const { result } = renderHook(() => useStreamList(baseQuery));
 
     // Initial data: s1..s4 across two pages.
     await awaitCall(1);
     await act(async () => {
-      d[0].resolve({ streams: [stream("s1"), stream("s2")], nextCursor: "c2" });
+      d[0].resolve(page([stream("s1"), stream("s2")], "c2"));
+    });
+    act(() => {
+      result.current.loadMore();
     });
     await awaitCall(2);
     await act(async () => {
-      d[1].resolve({ streams: [stream("s3"), stream("s4")], nextCursor: null });
+      d[1].resolve(page([stream("s3"), stream("s4")], null));
     });
     expect(idsOf(result.current.streams)).toEqual(["s1", "s2", "s3", "s4"]);
 
@@ -193,10 +252,12 @@ describe("useStreamList — refetching preserves the user's position", () => {
 
     await awaitCall(3);
     await act(async () => {
-      d[2].resolve({
-        streams: [stream("s1"), stream("s2", { name: "Stream s2 (renamed)" })],
-        nextCursor: "c2b",
-      });
+      d[2].resolve(
+        page(
+          [stream("s1"), stream("s2", { name: "Stream s2 (renamed)" })],
+          "c2b",
+        ),
+      );
     });
 
     // Mid-rebuild: the user keeps seeing the full old list, with page-1 rows
@@ -206,12 +267,13 @@ describe("useStreamList — refetching preserves the user's position", () => {
     expect(result.current.loading).toBe(false);
     expect(result.current.loadingMore).toBe(true);
 
+    // A refetch rebuilds the whole list, so its remaining pages are drained
+    // automatically (unlike normal growth, which waits for Load more).
     await awaitCall(4);
     await act(async () => {
-      d[3].resolve({
-        streams: [stream("s4", { progress: 90 }), stream("s5")],
-        nextCursor: null,
-      });
+      d[3].resolve(
+        page([stream("s4", { progress: 90 }), stream("s5")], null),
+      );
     });
 
     // Rebuild complete: s3 (deleted server-side) is gone; s4 kept its
@@ -231,13 +293,16 @@ describe("useStreamList — refetching preserves the user's position", () => {
 describe("useStreamList — errors mid-pagination are recoverable", () => {
   it("retries the failed page with the same cursor and completes without skips", async () => {
     const d = queueDeferredPages();
-    const { result } = renderHook(() => useStreamList(baseFilters));
+    const { result } = renderHook(() => useStreamList(baseQuery));
 
     await awaitCall(1);
     await act(async () => {
-      d[0].resolve({ streams: [stream("s1"), stream("s2")], nextCursor: "c2" });
+      d[0].resolve(page([stream("s1"), stream("s2")], "c2"));
     });
 
+    act(() => {
+      result.current.loadMore();
+    });
     await awaitCall(2);
     await act(async () => {
       d[1].reject(new Error("network down"));
@@ -254,7 +319,7 @@ describe("useStreamList — errors mid-pagination are recoverable", () => {
 
     await awaitCall(3);
     await act(async () => {
-      d[2].resolve({ streams: [stream("s3"), stream("s4")], nextCursor: null });
+      d[2].resolve(page([stream("s3"), stream("s4")], null));
     });
 
     expect(idsOf(result.current.streams)).toEqual(["s1", "s2", "s3", "s4"]);
@@ -265,7 +330,7 @@ describe("useStreamList — errors mid-pagination are recoverable", () => {
 
   it("recovers from a first-page error by retrying page 1", async () => {
     const d = queueDeferredPages();
-    const { result } = renderHook(() => useStreamList(baseFilters));
+    const { result } = renderHook(() => useStreamList(baseQuery));
 
     await awaitCall(1);
     await act(async () => {
@@ -281,7 +346,7 @@ describe("useStreamList — errors mid-pagination are recoverable", () => {
 
     await awaitCall(2);
     await act(async () => {
-      d[1].resolve({ streams: [stream("s1")], nextCursor: null });
+      d[1].resolve(page([stream("s1")], null));
     });
 
     expect(idsOf(result.current.streams)).toEqual(["s1"]);
@@ -291,15 +356,18 @@ describe("useStreamList — errors mid-pagination are recoverable", () => {
 
   it("keeps the mid-rebuild list intact when a refetch page fails, and retry completes it", async () => {
     const d = queueDeferredPages();
-    const { result } = renderHook(() => useStreamList(baseFilters));
+    const { result } = renderHook(() => useStreamList(baseQuery));
 
     await awaitCall(1);
     await act(async () => {
-      d[0].resolve({ streams: [stream("s1"), stream("s2")], nextCursor: "c2" });
+      d[0].resolve(page([stream("s1"), stream("s2")], "c2"));
+    });
+    act(() => {
+      result.current.loadMore();
     });
     await awaitCall(2);
     await act(async () => {
-      d[1].resolve({ streams: [stream("s3"), stream("s4")], nextCursor: null });
+      d[1].resolve(page([stream("s3"), stream("s4")], null));
     });
 
     act(() => {
@@ -308,7 +376,7 @@ describe("useStreamList — errors mid-pagination are recoverable", () => {
 
     await awaitCall(3);
     await act(async () => {
-      d[2].resolve({ streams: [stream("s1")], nextCursor: "c2b" });
+      d[2].resolve(page([stream("s1")], "c2b"));
     });
 
     await awaitCall(4);
@@ -326,10 +394,7 @@ describe("useStreamList — errors mid-pagination are recoverable", () => {
 
     await awaitCall(5);
     await act(async () => {
-      d[4].resolve({
-        streams: [stream("s2"), stream("s4")],
-        nextCursor: null,
-      });
+      d[4].resolve(page([stream("s2"), stream("s4")], null));
     });
 
     // s3 was deleted server-side and is now dropped; s4 survives.
@@ -337,84 +402,130 @@ describe("useStreamList — errors mid-pagination are recoverable", () => {
     expect(result.current.error).toBe(null);
     expect(callCursors().slice(2)).toEqual([null, "c2b", "c2b"]);
   });
+
+  it("restarts from page 1 when a reused cursor is rejected with HTTP 400", async () => {
+    const d = queueDeferredPages();
+    const { result } = renderHook(() => useStreamList(baseQuery));
+
+    await awaitCall(1);
+    await act(async () => {
+      d[0].resolve(page([stream("s1"), stream("s2")], "c2"));
+    });
+
+    act(() => {
+      result.current.loadMore();
+    });
+    await awaitCall(2);
+    await act(async () => {
+      // Scope mismatch: the cursor no longer matches the requested filters.
+      d[1].reject(new StreamsServiceError("cursor mismatch", "http", 400));
+    });
+
+    // The rejection is treated as a restart, never surfaced as an error, and
+    // the whole list is re-read from page 1 with a null cursor.
+    await awaitCall(3);
+    expect(callCursors()).toEqual([null, "c2", null]);
+    expect(result.current.error).toBe(null);
+
+    await act(async () => {
+      d[2].resolve(page([stream("s1")], null));
+    });
+
+    expect(idsOf(result.current.streams)).toEqual(["s1"]);
+    expect(result.current.error).toBe(null);
+    expect(result.current.hasMore).toBe(false);
+  });
 });
 
-// ─── 4. Stale-request cancellation (regression, corrected fixtures) ──────────
+// ─── 4. Stale-request cancellation ───────────────────────────────────────────
 
 describe("useStreamList — stale-request cancellation", () => {
-  it("keeps the latest filter response and ignores out-of-order resolutions", async () => {
+  it("keeps the latest context response and ignores out-of-order resolutions", async () => {
     const d = queueDeferredPages();
     const { result, rerender } = renderHook(
-      ({ filters }: { filters: StreamFilters }) => useStreamList(filters),
-      { initialProps: baseFilters },
+      ({ query }: { query: StreamListQuery }) => useStreamList(query),
+      { initialProps: { query: baseQuery } },
     );
 
     await awaitCall(1);
-    rerender({ filters: { ...baseFilters, searchQuery: "Beta" } });
+    rerender({ query: { ...baseQuery, status: "paused" } });
     await awaitCall(2);
 
     await act(async () => {
-      d[1].resolve({ streams: [stream("beta-1")], nextCursor: null });
+      d[1].resolve(page([stream("paused-1")], null));
     });
-    expect(idsOf(result.current.streams)).toEqual(["beta-1"]);
+    expect(idsOf(result.current.streams)).toEqual(["paused-1"]);
     expect(result.current.loading).toBe(false);
     expect(result.current.error).toBe(null);
 
     await act(async () => {
-      d[0].resolve({ streams: [stream("alpha-1")], nextCursor: null });
+      d[0].resolve(page([stream("active-1")], null));
     });
-    expect(idsOf(result.current.streams)).toEqual(["beta-1"]);
+    expect(idsOf(result.current.streams)).toEqual(["paused-1"]);
     expect(result.current.error).toBe(null);
   });
 
   it("does not surface aborted requests as user errors", async () => {
     const d = queueDeferredPages();
     const { result, rerender } = renderHook(
-      ({ filters }: { filters: StreamFilters }) => useStreamList(filters),
-      { initialProps: baseFilters },
+      ({ query }: { query: StreamListQuery }) => useStreamList(query),
+      { initialProps: { query: baseQuery } },
     );
 
     await awaitCall(1);
-    rerender({ filters: { ...baseFilters, searchQuery: "Beta" } });
+    rerender({ query: { ...baseQuery, status: "paused" } });
     await awaitCall(2);
 
     await act(async () => {
-      d[1].resolve({ streams: [stream("beta-1")], nextCursor: null });
+      d[1].resolve(page([stream("paused-1")], null));
     });
     await act(async () => {
       d[0].reject(new DOMException("Aborted", "AbortError"));
     });
 
-    expect(idsOf(result.current.streams)).toEqual(["beta-1"]);
+    expect(idsOf(result.current.streams)).toEqual(["paused-1"]);
     expect(result.current.error).toBe(null);
+  });
+
+  it("aborts an in-flight page request on unmount", async () => {
+    const d = queueDeferredPages();
+    const { unmount } = renderHook(() => useStreamList(baseQuery));
+
+    await awaitCall(1);
+    const signal = mockGetStreamsPage.mock.calls[0]![1]!.signal as AbortSignal;
+    expect(signal.aborted).toBe(false);
+
+    unmount();
+
+    expect(signal.aborted).toBe(true);
+    await act(async () => {
+      d[0].resolve(page([stream("s1")], null));
+    });
   });
 
   it("resets pagination on filter change and never forwards a stale cursor", async () => {
     const d = queueDeferredPages();
     const { result, rerender } = renderHook(
-      ({ filters }: { filters: StreamFilters }) => useStreamList(filters),
-      { initialProps: baseFilters },
+      ({ query }: { query: StreamListQuery }) => useStreamList(query),
+      { initialProps: { query: baseQuery } },
     );
 
     await awaitCall(1);
-    rerender({ filters: { ...baseFilters, statusFilter: "Paused" } });
+    rerender({ query: { ...baseQuery, status: "paused" } });
     await awaitCall(2);
 
-    // The stale filter-A page resolves with a cursor — it must be ignored
+    // The stale context's page resolves with a cursor — it must be ignored
     // entirely: no rows appear and the cursor must not trigger page 2.
     await act(async () => {
-      d[0].resolve({
-        streams: [stream("alpha-1")],
-        nextCursor: "stale-c2",
-      });
+      d[0].resolve(page([stream("active-1")], "stale-c2"));
     });
 
     await act(async () => {
-      d[1].resolve({ streams: [stream("paused-1")], nextCursor: null });
+      d[1].resolve(page([stream("paused-1")], null));
     });
 
     expect(idsOf(result.current.streams)).toEqual(["paused-1"]);
-    expect(mockFetchStreams).toHaveBeenCalledTimes(2);
+    expect(mockGetStreamsPage).toHaveBeenCalledTimes(2);
     expect(callCursors()).toEqual([null, null]);
     expect(result.current.hasMore).toBe(false);
   });

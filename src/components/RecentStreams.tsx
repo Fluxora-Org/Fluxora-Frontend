@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useI18n } from '../i18n';
 
@@ -20,6 +20,7 @@ import {
   getSafeExternalUrl,
   SAFE_EXTERNAL_LINK_ATTRIBUTES,
 } from '../lib/safeExternalUrl';
+import { logger } from '../lib/logger';
 
 interface RecentStreamsProps {
   streams: Stream[];
@@ -46,35 +47,39 @@ export default function RecentStreams({
 }: RecentStreamsProps) {
   const { t } = useI18n();
   const [announcement, setAnnouncement] = useState('');
-  const safeStreams = streams.filter((stream): stream is Stream => {
-    if (!stream || typeof stream !== 'object') {
-      console.error('Skipping malformed RecentStreams entry:', stream);
-      return false;
-    }
+  const safeStreams = useMemo(
+    () =>
+      streams.filter((stream): stream is Stream => {
+        if (!stream || typeof stream !== 'object') {
+          logger.warn('Skipping malformed RecentStreams entry:', stream);
+          return false;
+        }
 
-    const candidate = stream as Partial<Stream>;
-    const isValidStatus =
-      candidate.status === 'Active' ||
-      candidate.status === 'Paused' ||
-      candidate.status === 'Completed';
+        const candidate = stream as Partial<Stream>;
+        const isValidStatus =
+          candidate.status === 'Active' ||
+          candidate.status === 'Paused' ||
+          candidate.status === 'Completed';
 
-    if (
-      typeof candidate.id !== 'string' ||
-      candidate.id.trim() === '' ||
-      typeof candidate.name !== 'string' ||
-      candidate.name.trim() === '' ||
-      typeof candidate.recipient !== 'string' ||
-      candidate.recipient.trim() === '' ||
-      typeof candidate.rate !== 'string' ||
-      candidate.rate.trim() === '' ||
-      !isValidStatus
-    ) {
-      console.error('Skipping malformed RecentStreams entry:', stream);
-      return false;
-    }
+        if (
+          typeof candidate.id !== 'string' ||
+          candidate.id.trim() === '' ||
+          typeof candidate.name !== 'string' ||
+          candidate.name.trim() === '' ||
+          typeof candidate.recipient !== 'string' ||
+          candidate.recipient.trim() === '' ||
+          typeof candidate.rate !== 'string' ||
+          candidate.rate.trim() === '' ||
+          !isValidStatus
+        ) {
+          logger.warn('Skipping malformed RecentStreams entry:', stream);
+          return false;
+        }
 
-    return true;
-  });
+        return true;
+      }),
+    [streams],
+  );
 
   useEffect(() => {
     if (safeStreams.length > 0) {

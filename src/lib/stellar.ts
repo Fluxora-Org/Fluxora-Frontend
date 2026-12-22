@@ -99,3 +99,34 @@ export function stellarExplorerUrl(address: string, network?: string | null) {
     address,
   )}`;
 }
+
+/**
+ * Maps a network value (code or label) to a stellar.expert path segment.
+ */
+export function resolveReceiptExplorerSegment(
+  network?: string | null,
+): string {
+  const normalized = normalizeStellarNetwork(network);
+  if (normalized) return getNetworkExplorerPath(normalized);
+
+  const label = network?.trim().toLowerCase() ?? "";
+  if (label.includes("public") || label.includes("mainnet")) {
+    return getNetworkExplorerPath("PUBLIC");
+  }
+  if (label.includes("test")) {
+    return getNetworkExplorerPath("TESTNET");
+  }
+
+  return getNetworkExplorerPath(getExpectedStellarNetwork());
+}
+
+/**
+ * Builds a complete stellar.expert transaction explorer URL.
+ */
+export function buildReceiptExplorerUrl(
+  txHash: string,
+  network?: string | null,
+): string {
+  const segment = resolveReceiptExplorerSegment(network);
+  return `https://stellar.expert/explorer/${segment}/tx/${encodeURIComponent(txHash)}`;
+}
