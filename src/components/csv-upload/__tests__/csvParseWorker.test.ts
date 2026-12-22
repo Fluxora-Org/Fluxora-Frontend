@@ -59,6 +59,29 @@ describe('parseCsvChunked', () => {
     expect(normalizeRows(chunked!.rows)).toEqual(normalizeRows(direct.rows));
   });
 
+  it.each(['\n', '\r\n'])('matches sync rows and counts logical records in progress with %j input', async (newline) => {
+    const csv = [HEADER.trimEnd(), '"not ""an""', '', 'address",100,10,30', `${VALID_ADDR},200,20,60`].join(newline);
+    const onProgress = vi.fn();
+    const chunked = await parseCsvChunked(csv, undefined, () => false, onProgress);
+    const direct = parseAndValidateCsv(csv);
+
+    expect(chunked?.parseError).toBeUndefined();
+    expect(chunked?.rows).toMatchObject([
+      { rowNumber: 1, recipient: 'not "an"\n\naddress' },
+      { rowNumber: 2, recipient: VALID_ADDR },
+    ]);
+    expect(normalizeRows(chunked!.rows)).toEqual(normalizeRows(direct.rows));
+    expect(onProgress).toHaveBeenLastCalledWith({ processedRows: 2, totalRows: 2, percent: 100 });
+  });
+
+  it('matches the sync error location for an unclosed quote after a multiline record', async () => {
+    const csv = makeCsv(['"not\nan address",100,10,30', `${VALID_ADDR},"200\n20,60`]);
+    const chunked = await parseCsvChunked(csv, undefined, () => false);
+
+    expect(chunked?.parseError).toBe('Row 2: column 2: unclosed quote');
+    expect(chunked).toEqual(parseAndValidateCsv(csv));
+  });
+
   it('preserves error rows and their order identically to the synchronous parser', async () => {
     const csv = makeCsv([
       `${INVALID_ADDR},100,10,30`, // invalid recipient
