@@ -151,15 +151,15 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
     isPending || (requireExplicitConfirmation && !explicitlyConfirmed);
 
   const confirmButtonClass = destructive
-    ? "flex-1 py-3 px-4 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-sm shadow-lg transition-all outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-red-600 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-red-600"
+    ? "flex-1 py-3 px-4 rounded-xl bg-[var(--status-error)] hover:opacity-90 text-[var(--color-cta-primary-text)] font-bold text-sm shadow-lg transition-all outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[var(--status-error)] disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:opacity-50"
     : "flex-1 py-3 px-4 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white font-bold text-sm shadow-lg transition-all outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[var(--accent)] disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-[var(--accent)]";
 
   const statusColor = isError
-    ? "text-red-600 bg-red-50 border-red-200"
+    ? "text-[var(--status-error)] bg-[var(--status-error-bg)] border-[var(--status-error)]"
     : isSuccess
-      ? "text-green-600 bg-green-50 border-green-200"
+      ? "text-[var(--status-success)] bg-[var(--status-success-bg)] border-[var(--status-success)]"
       : isPending
-        ? "text-gray-600 bg-gray-50 border-gray-200"
+        ? "text-[var(--text-secondary)] bg-[var(--surface-sunken)] border-[var(--border-neutral)]"
         : "";
 
   const renderActions = () => {
@@ -241,7 +241,7 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
         {/* Header Icon */}
         <div className="flex items-start justify-between">
           <div
-            className={`w-12 h-12 rounded-xl bg-[var(--surface-sunken)] border border-[var(--border-neutral)] flex items-center justify-center ${isSuccess ? "text-green-600" : isError ? "text-red-600" : destructive ? "text-red-600" : "text-[var(--text-vivid)]"}`}
+            className={`w-12 h-12 rounded-xl bg-[var(--surface-sunken)] border border-[var(--border-neutral)] flex items-center justify-center ${isSuccess ? "text-[var(--status-success)]" : isError || destructive ? "text-[var(--status-error)]" : "text-[var(--text-vivid)]"}`}
           >
             {renderStatusIcon()}
           </div>

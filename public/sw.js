@@ -22,7 +22,7 @@
  *   `waiting -> SKIP_WAITING` message handshake in registerServiceWorker.
  */
 
-const CACHE_VERSION = 'v1';
+const CACHE_VERSION = 'v2';
 const SHELL_CACHE = `fluxora-shell-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `fluxora-runtime-${CACHE_VERSION}`;
 
@@ -31,7 +31,8 @@ const SHELL_URLS = [
   '/index.html',
   '/offline.html',
   '/manifest.webmanifest',
-  '/src/public/Icon.svg',
+  '/Icon.svg',
+  '/icons/icon-192.png',
 ];
 
 self.addEventListener('install', (event) => {
@@ -82,9 +83,14 @@ self.addEventListener('fetch', (event) => {
   if (req.mode === 'navigate') {
     event.respondWith(
       fetch(req)
-        .then((res) => {
-          const copy = res.clone();
-          caches.open(SHELL_CACHE).then((cache) => cache.put('/index.html', copy));
+        .then(async (res) => {
+          // Only a successful same-origin document may replace the offline
+          // shell; error pages must never become the cached app shell.
+          if (res.ok && res.type === 'basic') {
+            const copy = res.clone();
+            const cache = await caches.open(SHELL_CACHE);
+            await cache.put('/index.html', copy);
+          }
           return res;
         })
         .catch(async () => {

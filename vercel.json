@@ -8,7 +8,7 @@
   ],
   "headers": [
     {
-      "source": "/(.*)",
+      "source": "/((?!embed/streams/).*)",
       "headers": [
         {
           "key": "Content-Security-Policy",

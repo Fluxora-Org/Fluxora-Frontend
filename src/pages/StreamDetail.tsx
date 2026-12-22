@@ -473,15 +473,20 @@ export default function StreamDetail() {
     };
   }, [streamId, isCompareMode]);
 
+  const streamRef = useRef<StreamRecord | null | undefined>(stream);
+  streamRef.current = stream;
+  const streamRecordId = stream?.id;
+  const onChainStreamId = stream?.onChainStreamId;
+
   // Best-effort, read-only verification. It never delays the API-backed page.
   useEffect(() => {
-    if (!stream || isCompareMode) {
+    const currentStream = streamRef.current;
+    if (!currentStream || !streamRecordId || isCompareMode) {
       setVerification({ status: "unavailable", reason: "No single stream is available to verify." });
       return;
     }
 
-    let cancelled = false;
-    if (!stream.onChainStreamId) {
+    if (!onChainStreamId) {
       setVerification({
         status: "unavailable",
         reason: "The API record does not include the numeric on-chain stream ID required by get_stream.",
@@ -489,8 +494,11 @@ export default function StreamDetail() {
       return;
     }
 
+    let cancelled = false;
+    const controller = new AbortController();
+
     setVerification({ status: "verifying" });
-    verifyStreamOnChain(stream)
+    verifyStreamOnChain(currentStream, { signal: controller.signal })
       .then((result) => {
         if (!cancelled) setVerification(result);
       })
@@ -505,8 +513,9 @@ export default function StreamDetail() {
 
     return () => {
       cancelled = true;
+      controller.abort();
     };
-  }, [stream, isCompareMode]);
+  }, [streamRecordId, onChainStreamId, isCompareMode]);
 
   // Track local scroll position to broadcast cursorY
   useEffect(() => {
