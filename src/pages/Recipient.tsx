@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef, useCallback } from "react";
+import { useEffect, useState, useRef, useCallback, useMemo } from "react";
 import RecipientEmptyState from "../components/RecipientEmptyState";
 import { MetaTags } from "../components/MetaTags";
 import ConnectWalletModal from "../components/ConnectWalletModal";
@@ -21,6 +21,8 @@ import {
   type ReceiptData,
 } from "../utils/receiptGenerator";
 import { config, readDemoModeFlag } from "../lib/config";
+import { config } from "../lib/config";
+import { toRecipientStream } from "../lib/recipientStreamMapper";
 import {
   Shield,
   Fingerprint,
@@ -46,6 +48,11 @@ import { useI18n } from "../i18n";
 const USDC_SCALE = 10_000_000;
 const USDC_DECIMALS = 7;
 const DEMO_BALANCE = 22600.0;
+const DEMO_INCOMING_STREAMS: Stream[] = [
+  { id: "1", sender: "Treasury", amount: "12000", status: "active" },
+  { id: "2", sender: "Payroll", amount: "8600", status: "active" },
+];
+
 const MAX_U64 = 18_446_744_073_709_551_615n;
 const RECIPIENT_PAGE_TITLE = "Fluxora — Recipient portal";
 const ALERTS_STORAGE_KEY = "fluxora.stream-alerts.enabled";
@@ -274,16 +281,12 @@ export default function Recipient() {
     };
   }, []);
 
-  const fetchIncomingStreams = useCallback(
-    async (_cursor: string | null): Promise<{ streams: Stream[]; nextCursor: string | null }> => ({
-      streams: [
-        { id: "1", sender: "Treasury", amount: "12000", status: "active" },
-        { id: "2", sender: "Payroll", amount: "8600", status: "active" },
-      ],
-      nextCursor: null,
-    }),
-    [],
-  );
+  const incomingStreams = useMemo<Stream[]>(() => {
+    if (liveStreams.length > 0) {
+      return liveStreams.map(toRecipientStream);
+    }
+    return config.demoMode ? DEMO_INCOMING_STREAMS : [];
+  }, [liveStreams]);
 
   const demoWithdrawStream: WithdrawStreamCandidate = {
     id: "1",
@@ -1548,7 +1551,13 @@ export default function Recipient() {
           </div>
         </div>
         <div className="mt-6">
-          <RecipientStreams fetchStreamsFn={fetchIncomingStreams} />
+          <RecipientStreams
+            recipientId={wallet.address ?? undefined}
+            streams={incomingStreams}
+            isLoading={pageLoading}
+            error={streamsError}
+            onRetry={handlePageRefetch}
+          />
         </div>
       </section>
 
