@@ -149,9 +149,18 @@ export function stripBom(text: string): string {
 /**
  * Parses a numeric CSV value by stripping thousands-separator commas first.
  * Returns NaN for empty, whitespace-only, or non-numeric input.
+ *
+ * Only accepts well-formed decimal numbers (optional thousands separators in
+ * the right places). Trailing characters, multiple dots, and misplaced commas
+ * are rejected so malformed CSV cells don't silently coerce to a number.
  */
 export function parseCsvNumber(value: string): number {
-  return parseFloat(value.replace(/,/g, ''));
+  const trimmed = value.trim();
+  if (trimmed === '') return NaN;
+  // Accept plain decimals or properly grouped thousands with optional decimal.
+  const strictNumberPattern = /^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?$/;
+  if (!strictNumberPattern.test(trimmed)) return NaN;
+  return Number(trimmed.replace(/,/g, ''));
 }
 
 /**
