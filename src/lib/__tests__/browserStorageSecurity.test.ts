@@ -4,23 +4,11 @@ import { writeStreamsSession } from "../streamsSessionRecovery";
 import { enqueueAction } from "../offlineActionQueue";
 import { connectWorkspace, disconnectWorkspace } from "../shareWorkspaces";
 import {
+  PREFERENCE_STORAGE_KEYS,
   clearAccountBrowserStorage,
 } from "../browserStorage";
 
-const PREFERENCE_ALLOWLIST = new Set([
-  "theme",
-  "easy-read-font",
-  "theme:custom",
-  "fluxora:treasury:heatmap-view",
-  "fluxora:treasury:sankey-view",
-  "fluxora:treasury:widget-layout",
-  "fluxora.stream-alerts.enabled",
-  "toast-sound",
-  "FLUXORA_SHORTCUTS_DISABLED",
-  "pwa-banner-dismissed",
-  "fluxora_onboarding_progress",
-  "fluxora_onboarding_dismissed",
-]);
+const PREFERENCE_ALLOWLIST = new Set(PREFERENCE_STORAGE_KEYS);
 
 afterEach(() => {
   disconnectWorkspace("slack");

@@ -51,6 +51,8 @@ import { useI18n } from "../i18n";
 import { MAX_LOADING_RETRIES } from "../components/Skeleton";
 import type { SessionRecoveryBannerState } from "../components/SessionRecoveryBanner";
 import { shouldShowZeroAccrualBanner } from "../lib/zeroAccrualBannerCondition";
+import { useStreamSubscription } from "../lib/realtime/useStreamSubscription";
+import { getSnapshot as getOptimisticSnapshot } from "../lib/optimisticTransactions";
 
 // ─── Constants (duplicated here so hook is self-contained) ───────────────────
 export type StatusFilter = "All" | StreamStatus;
@@ -164,7 +166,7 @@ export interface StreamsDataResult {
 // ────────────────────────────────────────────────────────────────────────────
 
 export function useStreamsData(): StreamsDataResult {
-  const { announcement, alertAnnouncement, announce } = useLiveAnnouncer();
+  const { announcement, alertAnnouncement, announce, announceStatus } = useLiveAnnouncer();
   const { t } = useI18n();
   const wallet = useWallet();
   const walletAddress = wallet.address?.trim() ?? "";
@@ -178,8 +180,96 @@ export function useStreamsData(): StreamsDataResult {
     retryCount,
   } = useTreasury();
 
+  // ── Real-time overlay: merge WebSocket updates into the server list ─────────
+  // We keep a Map<id, StreamRecord> of WS-delivered updates. On each render we
+  // merge them onto top of the server list (server records are authoritative
+  // for fields the WS did not send; a WS update replaces an existing row).
+  // Optimistic rows from useOptimisticStreams are always applied last so they
+  // win over both server and WS state.
+  const realtimeOverlayRef = useRef<Map<string, StreamRecord>>(new Map());
+
+  // Bump a tick counter to force re-renders when WS updates arrive.
+  const [realtimeTick, setRealtimeTick] = useState(0);
+
+  // The treasury filter covers the sender side (all streams owned by this
+  // wallet's treasury). No filter = subscribe to all updates the backend
+  // authorises for the connected token.
+  const wsFilter = walletAddress
+    ? undefined // treasury context: backend authorises by token, no filter param needed
+    : null;
+
+  // We use a stable recipient_address filter here as a no-op when wallet is
+  // connected — the backend filters by token anyway. We only need to pass the
+  // wallet address so the hook enables itself.
+  const streamsWsFilter = walletAddress
+    ? { recipient_address: walletAddress }
+    : null;
+
+  const handleRealtimeUpdate = useCallback((incoming: StreamRecord) => {
+    // Stale-frame guard: if there is a pending optimistic operation for this
+    // stream, do not let the WS overwrite it. The optimistic overlay applied
+    // below will produce the correct merged result once the server confirms.
+    const { pending } = getOptimisticSnapshot();
+    const hasPending = pending.some(
+      (op) =>
+        (op.data.id === incoming.id || op.data.streamId === incoming.id) &&
+        op.status === "pending",
+    );
+    if (hasPending) return;
+
+    realtimeOverlayRef.current.set(incoming.id, incoming);
+    setRealtimeTick((t) => t + 1);
+  }, []);
+
+  useStreamSubscription({
+    filter: streamsWsFilter,
+    onUpdate: handleRealtimeUpdate,
+    announce: announceStatus,
+    accountContextVersion: wallet.accountContextVersion,
+    enabled: Boolean(walletAddress),
+  });
+
+  // Reset the overlay whenever the server delivers fresh data (after a full
+  // refetch the overlay is redundant and may be stale).
+  const prevServerStreamsRef = useRef(serverStreams);
+  useEffect(() => {
+    if (prevServerStreamsRef.current !== serverStreams && serverStreams.length > 0) {
+      prevServerStreamsRef.current = serverStreams;
+      // Prune overlay entries that are now reflected in the server response.
+      const serverIds = new Set(serverStreams.map((s) => s.id));
+      for (const id of realtimeOverlayRef.current.keys()) {
+        if (serverIds.has(id)) {
+          realtimeOverlayRef.current.delete(id);
+        }
+      }
+      setRealtimeTick((t) => t + 1);
+    }
+  }, [serverStreams]);
+
+  // Also reset the overlay on account change.
+  useEffect(() => {
+    realtimeOverlayRef.current.clear();
+    setRealtimeTick((t) => t + 1);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wallet.accountContextVersion]);
+
+  // Merge WS overlay onto server list: WS rows replace matching server rows;
+  // new WS rows (not yet in server list) are appended.
+  const mergedServerStreams = useMemo(() => {
+    if (realtimeOverlayRef.current.size === 0) return serverStreams;
+    const result = serverStreams.map((s) => realtimeOverlayRef.current.get(s.id) ?? s);
+    for (const [id, record] of realtimeOverlayRef.current) {
+      if (!serverStreams.some((s) => s.id === id)) {
+        result.push(record);
+      }
+    }
+    return result;
+    // realtimeTick forces recalculation when the overlay changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [serverStreams, realtimeTick]);
+
   const { streams, pendingCount, rolledBackCount } = useOptimisticStreams({
-    streams: serverStreams,
+    streams: mergedServerStreams,
   });
 
   // ── Reconcile stale optimistic rows on first mount ─────────────────────────
