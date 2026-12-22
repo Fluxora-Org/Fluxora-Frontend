@@ -1,30 +1,38 @@
 import { useRef } from "react";
 import { Sun, Moon, Zap, Monitor } from "lucide-react";
 import { useTheme, type ThemePreference } from "../../theme/ThemeProvider";
+import { useI18n } from "../../i18n";
 
 export default function ThemeSegmentedControl() {
   const { theme, themePreference, setThemePreference } = useTheme();
+  const { t } = useI18n();
 
   // Every built-in theme is offered as an explicit choice, with `auto` as the
   // distinct system-preference mode. Keeping the active theme represented here
   // means the control always agrees with the DOM `data-theme` after a reload or
   // a bootstrap-applied theme.
   const options: { value: ThemePreference; label: string; icon: typeof Sun }[] = [
-    { value: "light", label: "Light", icon: Sun },
-    { value: "dark", label: "Dark", icon: Moon },
-    { value: "cyberpunk", label: "Cyberpunk", icon: Zap },
-    { value: "auto", label: "Auto", icon: Monitor },
+    { value: "light", label: t("theme.light"), icon: Sun },
+    { value: "dark", label: t("theme.dark"), icon: Moon },
+    { value: "cyberpunk", label: t("theme.cyberpunk"), icon: Zap },
+    { value: "auto", label: t("theme.auto"), icon: Monitor },
   ];
 
   const buttonRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, index: number) => {
-    let nextIndex = index;
+    let nextIndex: number;
     if (e.key === "ArrowRight" || e.key === "ArrowDown") {
       nextIndex = (index + 1) % options.length;
       e.preventDefault();
     } else if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
       nextIndex = (index - 1 + options.length) % options.length;
+      e.preventDefault();
+    } else if (e.key === "Home") {
+      nextIndex = 0;
+      e.preventDefault();
+    } else if (e.key === "End") {
+      nextIndex = options.length - 1;
       e.preventDefault();
     } else {
       return;
@@ -32,11 +40,9 @@ export default function ThemeSegmentedControl() {
 
     const nextValue = options[nextIndex].value;
     setThemePreference(nextValue);
-
-    // Wait for state transition to complete, then focus
-    setTimeout(() => {
-      buttonRefs.current[nextIndex]?.focus();
-    }, 0);
+    // Roomy radios are always mounted, so focus can move in the same tick as
+    // the selection without waiting for a state transition.
+    buttonRefs.current[nextIndex]?.focus();
   };
 
   return (
@@ -49,7 +55,7 @@ export default function ThemeSegmentedControl() {
         const Icon = opt.icon;
         const isSelected = themePreference === opt.value;
         const ariaLabel =
-          opt.value === "auto" ? `Auto (currently ${theme})` : opt.label;
+          opt.value === "auto" ? `${t("theme.auto")} (currently ${theme})` : opt.label;
 
         return (
           <button

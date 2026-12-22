@@ -5,11 +5,6 @@ import { HelmetProvider } from "react-helmet-async";
 import StreamDetail, { getStreamStatusPresentation } from "../StreamDetail";
 import * as streamsService from "../../lib/api/streamsService";
 import type { StreamRecord, StreamStatus } from "../../data/streamRecords";
-// The test setup globally mocks the i18n module; unmock it so the page renders
-// through the real provider and the zx pseudo-locale assertions below are
-// meaningful (see src/i18n/__tests__/missingTranslationFallback.test.tsx).
-vi.unmock("../../i18n");
-vi.unmock("../../i18n/index");
 import { I18nProvider } from "../../i18n";
 
 const baseStream: StreamRecord = {
@@ -142,26 +137,47 @@ describe("StreamDetail status presentation", () => {
     expect(screen.queryByTestId("stream-status")).not.toBeInTheDocument();
   });
 
-  // TODO(ci): re-enable — vi.unmock of the globally mocked i18n module does not take effect for StreamDetail, so the zx pseudo-locale is not applied
-  it.skip("renders catalog copy pseudo-localized when the page is shown under the zx locale (#2112)", async () => {
-    vi.spyOn(streamsService, "getStreamById").mockResolvedValue({
+  it("renders catalog copy pseudo-localized when the page is shown under the zx locale (#2112)", async () => {
+    vi.doUnmock("../../i18n");
+    vi.doUnmock("../../i18n/index");
+    vi.resetModules();
+
+    const [
+      { default: RealStreamDetail },
+      {
+        I18nProvider: RealI18nProvider,
+        LOCALE_STORAGE_KEY,
+      },
+      realStreamsService,
+    ] = await Promise.all([
+      import("../StreamDetail"),
+      import("../../i18n"),
+      import("../../lib/api/streamsService"),
+    ]);
+
+    window.localStorage.setItem(LOCALE_STORAGE_KEY, "zx");
+    vi.spyOn(realStreamsService, "getStreamById").mockResolvedValue({
       ...baseStream,
       status: "Active" as StreamStatus,
     });
 
     render(
-      <I18nProvider defaultLocale="zx">
+      <RealI18nProvider defaultLocale="zx">
         <HelmetProvider>
           <MemoryRouter initialEntries={["/app/streams/STR-1640"]}>
             <Routes>
-              <Route path="/app/streams/:streamId" element={<StreamDetail />} />
+              <Route
+                path="/app/streams/:streamId"
+                element={<RealStreamDetail />}
+              />
             </Routes>
           </MemoryRouter>
         </HelmetProvider>
-      </I18nProvider>,
+      </RealI18nProvider>,
     );
 
     const region = await screen.findByTestId("stream-status");
+    expect(document.documentElement.lang).toBe("zx");
 
     // The sr-only status heading is catalog copy: under zx it must carry the
     // pseudo-locale markers instead of the bare English string.
