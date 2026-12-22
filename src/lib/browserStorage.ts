@@ -104,6 +104,9 @@ export function clearAccountBrowserStorage(): void {
     "fluxora_optimistic_operations",
     "fluxora.recent-created-streams",
     "fluxora_address_book",
+    // Legacy keys from the pre-WebAuthn local security gate. The gate now
+    // keeps credential and PIN-verifier state in memory only; these keys are
+    // still cleared so old plaintext PINs are purged from existing browsers.
     "fluxora_backup_pin",
     "fluxora_biometric_enrolled",
     "fluxora_security_gate_enabled",
