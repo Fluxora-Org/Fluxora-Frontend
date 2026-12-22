@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import StreamRow from "./StreamRow";
 import { Stream } from "./Stream";
 import { DemoDataBadge } from "./DemoBanner";
+import { useI18n } from "../../i18n";
 import "./StreamsTable.css";
 
 export type SortColumn = "stream" | "recipient" | "rate" | "status";
@@ -18,6 +19,7 @@ interface Props {
 }
 
 export default function StreamsTable({ streams, onCompare, isDemoMode }: Props) {
+  const { t } = useI18n();
   /** IDs selected for comparison. Capped at 2. */
   const [compareIds, setCompareIds] = useState<string[]>([]);
   const [sortColumn, setSortColumn] = useState<SortColumn | null>(null);
@@ -163,7 +165,7 @@ export default function StreamsTable({ streams, onCompare, isDemoMode }: Props) 
       {compareIds.length > 0 && (
         <div
           role="region"
-          aria-label="Compare selection"
+          aria-label={t("treasury.streamsTable.compareRegionAria")}
           aria-live="polite"
           style={{
             display: "flex",
@@ -187,8 +189,8 @@ export default function StreamsTable({ streams, onCompare, isDemoMode }: Props) 
             }}
           >
             {compareIds.length === 1
-              ? "1 stream selected — select one more to compare"
-              : "2 streams selected"}
+              ? t("treasury.streamsTable.oneSelected")
+              : t("treasury.streamsTable.twoSelected")}
           </span>
 
           <button
@@ -218,12 +220,12 @@ export default function StreamsTable({ streams, onCompare, isDemoMode }: Props) 
               transition: "background 0.15s, color 0.15s",
             }}
           >
-            ⇔ Compare streams
+            {t("treasury.streamsTable.compareBtn")}
           </button>
 
           <button
             type="button"
-            aria-label="Clear compare selection"
+            aria-label={t("treasury.streamsTable.clearCompareAria")}
             onClick={() => setCompareIds([])}
             style={{
               display: "inline-flex",
@@ -238,7 +240,7 @@ export default function StreamsTable({ streams, onCompare, isDemoMode }: Props) 
               cursor: "pointer",
             }}
           >
-            ✕ Clear
+            {t("treasury.streamsTable.clearBtn")}
           </button>
         </div>
       )}
@@ -265,7 +267,7 @@ export default function StreamsTable({ streams, onCompare, isDemoMode }: Props) 
         <table
           className="w-full text-left border-collapse"
           role="grid"
-          aria-label="Active streams"
+          aria-label={t("treasury.streamsTable.tableAria")}
           aria-rowcount={sortedStreams.length}
           aria-multiselectable="true"
         >
@@ -281,7 +283,7 @@ export default function StreamsTable({ streams, onCompare, isDemoMode }: Props) 
             >
               {/* Checkbox column header */}
               <th scope="col" className="py-4 px-3" style={{ width: "2.5rem" }}>
-                <span className="sr-only">Select for compare</span>
+                <span className="sr-only">{t("treasury.streamsTable.selectForCompareSr")}</span>
               </th>
               <th
                 scope="col"
@@ -293,7 +295,7 @@ export default function StreamsTable({ streams, onCompare, isDemoMode }: Props) 
                   onClick={() => handleHeaderClick("stream")}
                   className="flex items-center gap-1 font-semibold focus:outline-none hover:underline"
                 >
-                  STREAM
+                  {t("treasury.streamsTable.colStream")}
                   {sortColumn === "stream" && (
                     <span aria-hidden="true">
                       {sortDirection === "asc" ? " ▲" : " ▼"}
@@ -311,7 +313,7 @@ export default function StreamsTable({ streams, onCompare, isDemoMode }: Props) 
                   onClick={() => handleHeaderClick("recipient")}
                   className="flex items-center gap-1 font-semibold focus:outline-none hover:underline"
                 >
-                  RECIPIENT
+                  {t("treasury.streamsTable.colRecipient")}
                   {sortColumn === "recipient" && (
                     <span aria-hidden="true">
                       {sortDirection === "asc" ? " ▲" : " ▼"}
@@ -329,7 +331,7 @@ export default function StreamsTable({ streams, onCompare, isDemoMode }: Props) 
                   onClick={() => handleHeaderClick("rate")}
                   className="flex items-center gap-1 font-semibold focus:outline-none hover:underline"
                 >
-                  RATE
+                  {t("treasury.streamsTable.colRate")}
                   {sortColumn === "rate" && (
                     <span aria-hidden="true">
                       {sortDirection === "asc" ? " ▲" : " ▼"}
@@ -347,7 +349,7 @@ export default function StreamsTable({ streams, onCompare, isDemoMode }: Props) 
                   onClick={() => handleHeaderClick("status")}
                   className="flex items-center gap-1 font-semibold focus:outline-none hover:underline"
                 >
-                  STATUS
+                  {t("treasury.streamsTable.colStatus")}
                   {sortColumn === "status" && (
                     <span aria-hidden="true">
                       {sortDirection === "asc" ? " ▲" : " ▼"}
@@ -356,7 +358,7 @@ export default function StreamsTable({ streams, onCompare, isDemoMode }: Props) 
                 </button>
               </th>
               <th scope="col" className="py-4 px-3">
-                ACTION
+                {t("treasury.streamsTable.colAction")}
               </th>
             </tr>
           </thead>
@@ -380,7 +382,7 @@ export default function StreamsTable({ streams, onCompare, isDemoMode }: Props) 
             ) : (
               <tr>
                 <td colSpan={6} className="py-4 px-3" style={{ color: "var(--color-text-muted)" }}>
-                  No recent streams available.
+                  {t("treasury.streamsTable.empty")}
                 </td>
               </tr>
             )}

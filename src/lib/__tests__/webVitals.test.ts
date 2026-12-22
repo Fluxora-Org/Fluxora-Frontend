@@ -1,6 +1,16 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { resetLogSink, setLogSink, type LogEntry } from "../logger";
-import { initWebVitals } from "../webVitals";
+import { initWebVitals, ROUTE_PATTERNS } from "../webVitals";
+
+function metricsFrom(logs: LogEntry[]) {
+  return logs.map(({ metric, context }) => ({
+    name: metric?.name,
+    value: metric?.value,
+    route: (context as { route?: string } | undefined)?.route,
+  }));
+}
 
 type Entry = PerformanceEntry & {
   duration?: number;
@@ -107,17 +117,12 @@ describe("web vitals", () => {
     document.dispatchEvent(new Event("visibilitychange"));
     document.dispatchEvent(new Event("visibilitychange"));
 
-    expect(logs.map(({ message }) => message)).toEqual([
-      "Web vital",
-      "Web vital",
-      "Web vital",
-    ]);
-    expect(logs.map(({ context }) => context)).toMatchObject([
+    expect(metricsFrom(logs)).toMatchObject([
       { name: "LCP", value: 1200, route: "/app/streams/:streamId" },
       { name: "CLS", route: "/app/streams/:streamId" },
       { name: "INP", value: 120, route: "/app/streams/:streamId" },
     ]);
-    expect((logs[1].context as { value: number }).value).toBeCloseTo(0.3);
+    expect(logs[1].metric?.value).toBeCloseTo(0.3);
     expect(JSON.stringify(logs)).not.toContain("GABC123");
     expect(JSON.stringify(logs)).not.toContain("GSECRET");
     expect(
@@ -149,11 +154,73 @@ describe("web vitals", () => {
     });
     document.dispatchEvent(new Event("visibilitychange"));
 
-    expect(logs.map(({ context }) => context)).toContainEqual({
+    expect(metricsFrom(logs)).toContainEqual({
       name: "CLS",
       value: 0,
       route: "/",
     });
+  });
+
+  it("attributes metrics to the route active when each entry arrives", () => {
+    const logs: LogEntry[] = [];
+    setLogSink((log) => logs.push(log));
+    vi.stubGlobal("PerformanceObserver", FakePerformanceObserver);
+    vi.spyOn(Math, "random").mockReturnValue(0);
+    window.history.replaceState({}, "", "/app/streams/GABC123");
+
+    initWebVitals();
+
+    const [lcpObserver, clsObserver, eventObserver] =
+      FakePerformanceObserver.instances;
+
+    lcpObserver.emit([entry("largest-contentful-paint", { startTime: 1200 })]);
+    clsObserver.emit([
+      entry("layout-shift", {
+        startTime: 100,
+        value: 0.1,
+        hadRecentInput: false,
+      }),
+    ]);
+    eventObserver.emit([entry("event", { interactionId: 1, duration: 80 })]);
+
+    window.history.replaceState({}, "", "/app/treasurypage");
+    lcpObserver.emit([entry("largest-contentful-paint", { startTime: 1500 })]);
+    clsObserver.emit([
+      entry("layout-shift", {
+        startTime: 2000,
+        value: 0.2,
+        hadRecentInput: false,
+      }),
+    ]);
+    eventObserver.emit([entry("event", { interactionId: 2, duration: 160 })]);
+
+    window.history.replaceState({}, "", "/app/recipient");
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      value: "hidden",
+    });
+    document.dispatchEvent(new Event("visibilitychange"));
+
+    expect(metricsFrom(logs)).toEqual([
+      { name: "LCP", value: 1500, route: "/app/treasurypage" },
+      { name: "CLS", value: 0.1, route: "/app/streams/:streamId" },
+      { name: "CLS", value: 0.2, route: "/app/treasurypage" },
+      { name: "INP", value: 80, route: "/app/streams/:streamId" },
+      { name: "INP", value: 160, route: "/app/treasurypage" },
+    ]);
+  });
+
+  it("keeps ROUTE_PATTERNS in sync with App.tsx routes", () => {
+    const appSource = readFileSync(
+      resolve(process.cwd(), "src/App.tsx"),
+      "utf8",
+    );
+    const appRoutes = [...appSource.matchAll(/path="([^"]+)"/g)]
+      .map(([, path]) => path)
+      .filter((path) => path !== "*")
+      .map((path) => (path.startsWith("/") ? path : `/app/${path}`));
+
+    expect([...new Set(appRoutes)].sort()).toEqual([...ROUTE_PATTERNS].sort());
   });
 
   it("is a no-op when PerformanceObserver is unavailable", () => {

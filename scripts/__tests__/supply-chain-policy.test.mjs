@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -10,6 +13,75 @@ import {
   meetsOrExceeds,
   severityRank,
 } from "../supply-chain-policy.mjs";
+
+// ---------------------------------------------------------------------------
+// Helpers for the package.json duplicate-key guard
+// ---------------------------------------------------------------------------
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const PKG_PATH = join(__dirname, "..", "..", "package.json");
+
+/**
+ * Parse a JSON object's keys using a regex-based scanner that records every
+ * key occurrence in order. Returns the list of duplicate keys found within a
+ * named top-level section (e.g. "dependencies", "devDependencies").
+ *
+ * This deliberately does NOT use JSON.parse so that the raw text — including
+ * any duplicate keys that JSON.parse would silently drop — is inspected.
+ */
+function findDuplicateKeysInSection(jsonText, sectionName) {
+  // Locate the section object by scanning for `"sectionName": {`
+  const sectionRe = new RegExp(`"${sectionName}"\\s*:\\s*\\{`, "g");
+  const sectionMatch = sectionRe.exec(jsonText);
+  if (!sectionMatch) return [];
+
+  // Walk forward character-by-character to extract the section's raw content.
+  let depth = 0;
+  let start = -1;
+  let end = -1;
+  for (let i = sectionMatch.index; i < jsonText.length; i++) {
+    if (jsonText[i] === "{") {
+      if (depth === 0) start = i;
+      depth++;
+    } else if (jsonText[i] === "}") {
+      depth--;
+      if (depth === 0) {
+        end = i;
+        break;
+      }
+    }
+  }
+  if (start === -1 || end === -1) return [];
+
+  const sectionText = jsonText.slice(start, end + 1);
+
+  // Extract every key from the section. Keys are quoted strings immediately
+  // followed by optional whitespace and a colon. We only want top-level keys
+  // (depth 1 relative to the section), so we track nesting while scanning.
+  const keys = [];
+  let d = 0;
+  const keyRe = /"((?:[^"\\]|\\.)*)"\s*:/g;
+  let m;
+  while ((m = keyRe.exec(sectionText)) !== null) {
+    // Count nesting from the start of sectionText up to this match position.
+    const before = sectionText.slice(0, m.index);
+    d = 0;
+    for (const ch of before) {
+      if (ch === "{") d++;
+      else if (ch === "}") d--;
+    }
+    // Only collect keys directly inside the section object (depth === 1).
+    if (d === 1) keys.push(m[1]);
+  }
+
+  const seen = new Set();
+  const duplicates = new Set();
+  for (const key of keys) {
+    if (seen.has(key)) duplicates.add(key);
+    seen.add(key);
+  }
+  return [...duplicates];
+}
 
 describe("severityRank / meetsOrExceeds", () => {
   it("ranks severities in the documented order", () => {
@@ -157,5 +229,69 @@ describe("SEVERITY_ORDER", () => {
       "high",
       "critical",
     ]);
+  });
+});
+
+describe("package.json duplicate-key guard", () => {
+  const pkgText = readFileSync(PKG_PATH, "utf8");
+
+  it("has no duplicate keys in dependencies", () => {
+    const dups = findDuplicateKeysInSection(pkgText, "dependencies");
+    expect(dups).toEqual([]);
+  });
+
+  it("has no duplicate keys in devDependencies", () => {
+    const dups = findDuplicateKeysInSection(pkgText, "devDependencies");
+    expect(dups).toEqual([]);
+  });
+
+  it("@testing-library/dom is not in production dependencies", () => {
+    const parsed = JSON.parse(pkgText);
+    expect(parsed.dependencies).not.toHaveProperty("@testing-library/dom");
+  });
+
+  it("@testing-library/dom is in devDependencies", () => {
+    const parsed = JSON.parse(pkgText);
+    expect(parsed.devDependencies).toHaveProperty("@testing-library/dom");
+  });
+
+  it("react-helmet-async appears exactly once in dependencies", () => {
+    // JSON.parse silently deduplicates, so count raw occurrences in the
+    // dependencies section text to catch any regression.
+    const sectionRe = /"dependencies"\s*:\s*\{/g;
+    const match = sectionRe.exec(pkgText);
+    if (!match) throw new Error("dependencies section not found");
+    // Find where the section closes.
+    let depth = 0;
+    let start = -1;
+    let end = -1;
+    for (let i = match.index; i < pkgText.length; i++) {
+      if (pkgText[i] === "{") {
+        if (depth === 0) start = i;
+        depth++;
+      } else if (pkgText[i] === "}") {
+        depth--;
+        if (depth === 0) {
+          end = i;
+          break;
+        }
+      }
+    }
+    const section = pkgText.slice(start, end + 1);
+    const occurrences = (section.match(/"react-helmet-async"/g) ?? []).length;
+    expect(occurrences).toBe(1);
+  });
+
+  it("findDuplicateKeysInSection detects injected duplicates (self-test)", () => {
+    const fake = JSON.stringify({
+      dependencies: { a: "1", b: "2" },
+      devDependencies: {},
+    });
+    // Manually inject a duplicate key into the string.
+    const withDup = fake.replace(
+      '"dependencies":{"a":"1","b":"2"}',
+      '"dependencies":{"a":"1","b":"2","a":"3"}',
+    );
+    expect(findDuplicateKeysInSection(withDup, "dependencies")).toEqual(["a"]);
   });
 });
