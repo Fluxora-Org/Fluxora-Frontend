@@ -11,7 +11,8 @@ import ZeroAccrualBanner from "../components/ZeroAccrualBanner";
 import { useWallet } from "../components/wallet-connect/Walletcontext";
 import { useOnlineStatus } from "../hooks/useOnlineStatus";
 import { useToast } from "../components/toast/ToastProvider";
-import { formatAssetAmount } from "../lib/formatters";
+import { amountToSmallestUnits, formatAssetAmount } from "../lib/formatters";
+import { useTransactionSubmission } from "../hooks/useTransactionSubmission";
 import type { StreamRecord } from "../data/streamRecords";
 import { withdraw, TransactionError } from "../lib/stellar/tx";
 import { getTransactionErrorKey } from "../lib/stellar/errorMessages";
@@ -53,9 +54,7 @@ import {
 
 // (Removed top-level timeoutRef and useEffect; will be added inside component)
 
-// Demo balances used as a UI fallback when the service returns no recipient
-// streams (no live backend yet, or no seeded match for the connected address).
-const USDC_SCALE = 10_000_000;
+// Demo balances must never be submitted to the contract.
 const USDC_DECIMALS = 7;
 const DEMO_BALANCE = 22600.0;
 const DEMO_INCOMING_STREAMS: Stream[] = [
@@ -77,7 +76,7 @@ function getBrowserNotificationPermission(): NotificationPermissionState {
 
 type WithdrawStreamCandidate = Pick<
   StreamRecord,
-  "id" | "status" | "withdrawableAmount"
+  "id" | "onChainStreamId" | "status" | "withdrawableAmount" | "withdrawableAmountRaw"
 > & {
   isPinned?: boolean;
 };
@@ -97,8 +96,7 @@ export function isValidWithdrawStreamId(
 
 /**
  * Selects the recipient stream that should back the next withdrawal.
- * Live recipient data takes precedence; the demo fallback is only used when
- * no backend stream is available yet.
+ * Pinned eligible streams take precedence. API IDs are never contract IDs.
  */
 export function selectWithdrawStream(
   streams: WithdrawStreamCandidate[],
@@ -106,8 +104,8 @@ export function selectWithdrawStream(
   const activeWithdrawableStreams = streams.filter(
     (stream) =>
       stream.status === "Active" &&
-      stream.withdrawableAmount > 0 &&
-      isValidWithdrawStreamId(stream.id),
+      getWithdrawAmount(stream.withdrawableAmountRaw) !== null &&
+      isValidWithdrawStreamId(stream.onChainStreamId),
   );
 
   return (
@@ -117,12 +115,12 @@ export function selectWithdrawStream(
   );
 }
 
-/** Converts the displayed USDC balance to the 7-decimal on-chain amount. */
-export function getWithdrawAmount(balance: number): string | null {
-  if (!Number.isFinite(balance) || balance <= 0) return null;
-
-  const scaledAmount = Math.floor(balance * USDC_SCALE);
-  return scaledAmount > 0 ? scaledAmount.toString() : null;
+/** Converts only an exact API decimal into the contract's positive u64 amount. */
+export function getWithdrawAmount(exact: string | undefined): string | null {
+  if (!exact || !/^\d+(?:\.\d{1,7})?$/.test(exact.trim())) return null;
+  const scaledAmount = amountToSmallestUnits(exact, USDC_DECIMALS).toString();
+  const value = BigInt(scaledAmount);
+  return value > 0n && value <= MAX_U64 ? scaledAmount : null;
 }
 
 export function getRecipientPageTitle(
@@ -287,9 +285,11 @@ export default function Recipient() {
   }, [liveStreams]);
 
   const demoWithdrawStream: WithdrawStreamCandidate = {
-    id: "1",
+    id: "demo",
+    onChainStreamId: "1",
     status: "Active",
     withdrawableAmount: DEMO_BALANCE,
+    withdrawableAmountRaw: "22600",
   };
 
   const isDemoMode = readDemoModeFlag() || config.demoMode;
@@ -299,14 +299,56 @@ export default function Recipient() {
       : isDemoMode && !streamsError
         ? [demoWithdrawStream]
         : []
+      : config.demoMode ? [demoWithdrawStream] : []
     : [];
   const pendingWithdrawalCount = withdrawStreamCandidates.filter(
     (stream) =>
       stream.status === "Active" &&
-      stream.withdrawableAmount > 0 &&
-      isValidWithdrawStreamId(stream.id),
+      getWithdrawAmount(stream.withdrawableAmountRaw) !== null &&
+      isValidWithdrawStreamId(stream.onChainStreamId),
   ).length;
   const selectedWithdrawStream = selectWithdrawStream(withdrawStreamCandidates);
+  const withdrawalPayload = useRef<ReceiptData | null>(null);
+  const withdrawalInFlight = useRef(false);
+  const withdrawalSubmission = useTransactionSubmission({
+    params: { action: "withdraw", streamId: selectedWithdrawStream?.onChainStreamId },
+    submit: async () => {
+      const streamId = selectedWithdrawStream?.onChainStreamId;
+      const amount = getWithdrawAmount(selectedWithdrawStream?.withdrawableAmountRaw);
+      if (config.demoMode || !wallet.address || !isValidWithdrawStreamId(streamId) || !amount) {
+        throw new Error("No stream with an on-chain ID and exact withdrawal amount is available.");
+      }
+      withdrawalPayload.current = {
+        streamId,
+        type: "Withdrawal",
+        sender: "Treasury Smart Contract",
+        recipient: wallet.address,
+        amount: formatReceiptAmount(amount, USDC_DECIMALS, "USDC"),
+        timestamp: new Date().toISOString(),
+        status: "pending",
+        network: config.networkLabel,
+      };
+      const response = await withdraw(wallet.address, streamId, amount);
+      if (!response.txHash) throw new Error("Withdrawal response did not include a transaction hash.");
+      return { txHash: response.txHash };
+    },
+    onResolved: (outcome, txHash) => {
+      withdrawalInFlight.current = false;
+      const payload = withdrawalPayload.current;
+      if (!payload || payload.recipient !== wallet.address) return;
+      setReceiptData({ ...payload, txHash, status: outcome === "timeout" ? "pending" : outcome });
+      setShowReceiptModal(true);
+      setTxState(outcome === "confirmed" ? "confirmed" : "error");
+      if (outcome === "confirmed") {
+        addToast("Withdrawal completed successfully on-chain!", "success", {
+          timeout: 0, persist: { kind: "withdraw", reference: txHash },
+        });
+        void handlePageRefetch();
+      } else {
+        setErrorMsg(outcome === "timeout" ? "Withdrawal confirmation timed out." : "Withdrawal failed on-chain.");
+      }
+    },
+  });
 
   const networkMismatch = wallet.connected && wallet.isNetworkMismatch;
 
@@ -373,12 +415,11 @@ export default function Recipient() {
   // Zero-accrual: connected + streams exist + no withdrawable balance yet
   const isZeroAccrual = walletConnected && hasStreams && balance === 0;
 
-  const isPending = txState === "signing" || txState === "submitting";
+  const isPending = txState === "signing" || txState === "submitting" || withdrawalSubmission.isSubmitting;
   const disabled =
     !isOnline ||
     !walletConnected ||
     !wallet.address ||
-    balance === 0 ||
     networkMismatch ||
     isPending ||
     !selectedWithdrawStream;
@@ -417,25 +458,31 @@ export default function Recipient() {
       setTxState("confirmed");
       const newReceipt: ReceiptData = {
         streamId: streamId || "1",
+  const executeOnChainWithdraw = async () => {
+    if (disabled || withdrawalInFlight.current) return;
+    const amount = getWithdrawAmount(selectedWithdrawStream?.withdrawableAmountRaw);
+    if (!amount || !selectedWithdrawStream || !wallet.address) return;
+    if (config.demoMode) {
+      setReceiptData({
+        streamId: selectedWithdrawStream.id,
         type: "Withdrawal",
-        sender: "Treasury Smart Contract",
-        recipient: recipientAddr,
-        amount: formatReceiptAmount(amountStr, USDC_DECIMALS, "USDC"),
+        sender: "Demo Treasury",
+        recipient: wallet.address,
+        amount: formatReceiptAmount(amount, USDC_DECIMALS, "USDC"),
         timestamp: new Date().toISOString(),
-        txHash: typeof txRes === "string" ? txRes : null,
-        status: typeof txRes === "string" ? "confirmed" : "pending",
-        network: config.networkLabel,
-      };
-      setReceiptData(newReceipt);
-      setShowReceiptModal(true);
-      addToast("Withdrawal completed successfully on-chain!", "success", {
-        timeout: 0,
-        persist: {
-          kind: "withdraw",
-          reference: typeof txRes === "string" ? txRes : undefined,
-        },
+        txHash: null,
+        status: "confirmed",
+        network: "Demo",
       });
-      timerRef.current = setTimeout(() => setTxState("idle"), 5000);
+      setShowReceiptModal(true);
+      setTxState("confirmed");
+      addToast("Demo withdrawal simulated. No transaction was submitted.", "success");
+      return;
+    }
+    withdrawalInFlight.current = true;
+    setTxState("submitting");
+    try {
+      await withdrawalSubmission.submit();
     } catch (err: unknown) {
       let message = t("txError.unknown");
       if (typeof TransactionError === "function" && err instanceof TransactionError) {
@@ -449,6 +496,11 @@ export default function Recipient() {
         timeout: 0,
         persist: { kind: "transaction-failed" },
       });
+      withdrawalInFlight.current = false;
+      const message = err instanceof Error ? err.message : "Withdrawal failed.";
+      setTxState("error");
+      setErrorMsg(message);
+      addToast(message, "error", { timeout: 0, persist: { kind: "transaction-failed" } });
     }
   };
 
@@ -463,7 +515,9 @@ export default function Recipient() {
       case "error":
         return "Withdrawal Failed - Retry";
       default:
-        return `Withdraw ${formatAssetAmount(balance, "USDC")}`;
+        return selectedWithdrawStream
+          ? `Withdraw ${formatReceiptAmount(getWithdrawAmount(selectedWithdrawStream.withdrawableAmountRaw)!, USDC_DECIMALS, "USDC")}`
+          : "No stream available for withdrawal";
     }
   };
 
@@ -626,6 +680,207 @@ export default function Recipient() {
                   t("recipient.security.enrollment.titleConfirmPin")}
                 {enrollmentStep === "success" &&
                   t("recipient.security.enrollment.titleSuccess")}
+      {/* ── Printable Monthly Summary ── */}
+      <p role="status">
+        {selectedWithdrawStream
+          ? `Withdrawal from stream ${selectedWithdrawStream.id}.`
+          : "No eligible stream: withdrawals require an on-chain stream ID and an exact positive amount."}
+      </p>
+      {hasLiveStreams && <RecipientMonthlySummary streams={liveStreams} />}
+
+      <section
+        className="recipient-alerts-panel"
+        aria-labelledby="stream-alerts-title"
+      >
+        <div>
+          <p className="recipient-alerts-eyebrow">{t("recipient.alerts.eyebrow")}</p>
+          <h2 id="stream-alerts-title">{t("recipient.alerts.title")}</h2>
+          <p>
+            Get a browser notification when a cliff passes, a stream is fully
+            accrued, or a new stream arrives.
+          </p>
+        </div>
+        {alertsEnabled && notificationPermission === "granted" ? (
+          <button
+            type="button"
+            className="recipient-alerts-toggle"
+            onClick={() => setStoredAlertsEnabled(false)}
+            aria-pressed="true"
+          >
+            Alerts on · Turn off
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="recipient-alerts-toggle"
+            onClick={openNotificationPriming}
+          >
+            Notify me
+          </button>
+        )}
+        {notificationState === "permission-denied-recovery-hint" && (
+          <p className="recipient-alerts-recovery" role="status">
+            Permission is blocked by your browser. Allow notifications for
+            Fluxora in site settings, then choose Notify me again.
+          </p>
+        )}
+      </section>
+
+      {isPrimingNotifications && (
+        <div
+          className="recipient-alerts-backdrop"
+          role="presentation"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget)
+              setIsPrimingNotifications(false);
+          }}
+        >
+          <section
+            className="recipient-alerts-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="notification-priming-title"
+            aria-describedby="notification-priming-description"
+          >
+            <p className="recipient-alerts-eyebrow">
+              Before browser permission
+            </p>
+            <h2 id="notification-priming-title">
+              Keep stream milestones in view
+            </h2>
+            <p id="notification-priming-description">
+              Fluxora will notify you only when one of these happens:
+            </p>
+            <ul>
+              <li>A stream cliff passes</li>
+              <li>A stream becomes fully accrued</li>
+              <li>You receive a new stream</li>
+            </ul>
+            <div
+              className="recipient-alerts-preview"
+              aria-label="Example notification"
+            >
+              <img
+                src={notificationPreview.icon}
+                alt=""
+                width="24"
+                height="24"
+              />
+              <span>
+                <strong>{notificationPreview.title}</strong>
+                <small>{notificationPreview.body}</small>
+              </span>
+            </div>
+            <p className="recipient-alerts-note">
+              You can turn Fluxora alerts off here later. Browser permission can
+              be changed in your site settings.
+            </p>
+            <div className="recipient-alerts-actions">
+              <button
+                type="button"
+                className="recipient-alerts-secondary"
+                onClick={() => setIsPrimingNotifications(false)}
+              >
+                Not now
+              </button>
+              <button
+                type="button"
+                className="recipient-alerts-primary"
+                onClick={() => void enableNotifications()}
+              >
+                Allow stream alerts
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {/* ── Local Security Gate Settings ── */}
+      <section
+        className="security-gate-section"
+        aria-labelledby="security-gate-title"
+      >
+        <div className="security-gate-card">
+          <div className="security-gate-card__header">
+            <div className="security-gate-icon-container">
+              <Shield className="security-gate-icon" aria-hidden="true" />
+            </div>
+            <div>
+              <h2 id="security-gate-title">Local Security Gate</h2>
+              <p className="security-gate-description">
+                Add an optional biometric or PIN confirmation step before each
+                withdrawal. This is a local UX gate only and does not replace
+                your wallet's cryptographic signing prompt.
+              </p>
+            </div>
+          </div>
+          <div className="security-gate-card__actions">
+            <div className="security-gate-status">
+              <span className="security-status-label">Status:</span>
+              <span
+                className={`security-status-badge ${isSecurityGateEnabled ? "security-status-badge--active" : "security-status-badge--inactive"}`}
+                aria-live="polite"
+                role="status"
+                aria-label={`Local Security Gate status: ${isSecurityGateEnabled ? "Active" : "Disabled"}`}
+              >
+                {isSecurityGateEnabled ? "Active" : "Disabled"}
+              </span>
+            </div>
+            <button
+              type="button"
+              className={`streams-primary-button security-gate-toggle-btn ${isSecurityGateEnabled ? "danger" : ""}`}
+              onClick={handleToggleSecurityGate}
+            >
+              {isSecurityGateEnabled ? "Disable" : "Enable"}
+            </button>
+            {isSecurityGateEnabled && (
+              <button
+                type="button"
+                className="security-gate-pin-btn"
+                onClick={handleUpdatePIN}
+                aria-label="Update backup PIN"
+              >
+                <Key size={14} aria-hidden="true" /> Update PIN
+              </button>
+            )}
+          </div>
+        </div>
+      </section>
+
+      {/* ── Enrollment Modal ── */}
+      {isEnrollmentModalOpen && (
+        <div
+          className="security-modal-overlay"
+          role="presentation"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setIsEnrollmentModalOpen(false);
+          }}
+        >
+          <div
+            className="security-modal"
+            ref={enrollmentModalRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="enrollment-modal-title"
+          >
+            <button
+              type="button"
+              className="security-modal__close-btn"
+              onClick={() => setIsEnrollmentModalOpen(false)}
+              aria-label="Close enrollment dialog"
+            >
+              <X size={18} />
+            </button>
+
+            <div className="security-modal__header">
+              <span className="security-modal__badge">
+                {enrollmentStep === "success" ? "Complete" : "Setup"}
+              </span>
+              <h2 id="enrollment-modal-title">
+                {enrollmentStep === "check-support" && "Setup Security Gate"}
+                {enrollmentStep === "set-pin" && "Set Security PIN"}
+                {enrollmentStep === "confirm-pin" && "Confirm Security PIN"}
+                {enrollmentStep === "success" && "Setup Complete!"}
               </h2>
             </div>
 
