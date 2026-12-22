@@ -44,8 +44,10 @@ class MemoryStorage implements Storage {
 }
 
 const NOW = 1_700_000_000_000;
-const ACCOUNT_ALICE = "GALICE7777777777777777777777777777777777777777777777777ALICE";
-const ACCOUNT_BOB = "GBOBBOB8888888888888888888888888888888888888888888888888BOB";
+const ACCOUNT_ALICE =
+  "GALICE7777777777777777777777777777777777777777777777777ALICE";
+const ACCOUNT_BOB =
+  "GBOBBOB8888888888888888888888888888888888888888888888888BOB";
 
 const MEANINGFUL_DRAFT: StreamDraftSnapshot = {
   step: 1,
@@ -132,7 +134,6 @@ describe("streamsSessionRecovery", () => {
       expect(storage.length).toBe(0);
       expect(readStreamsSession(NOW, ACCOUNT_ALICE, storage)).not.toBeNull();
     });
-
   });
 
   describe("expiry", () => {
@@ -145,7 +146,9 @@ describe("streamsSessionRecovery", () => {
       );
 
       const justUnder = NOW + STREAMS_SESSION_MAX_AGE_MS - 1;
-      expect(readStreamsSession(justUnder, ACCOUNT_ALICE, storage)).not.toBeNull();
+      expect(
+        readStreamsSession(justUnder, ACCOUNT_ALICE, storage),
+      ).not.toBeNull();
     });
 
     it("discards a snapshot older than the max age", () => {
@@ -252,12 +255,15 @@ describe("streamsSessionRecovery", () => {
 
     it("discards a legacy browser-storage snapshot instead of trusting it", () => {
       const aliceKey = `${STREAMS_SESSION_STORAGE_KEY_PREFIX}_${ACCOUNT_ALICE}`;
-      storage.setItem(aliceKey, JSON.stringify({
-        savedAt: NOW,
-        accountAddress: ACCOUNT_BOB,
-        filters: DEFAULT_STREAMS_FILTERS,
-        draft: MEANINGFUL_DRAFT,
-      }));
+      storage.setItem(
+        aliceKey,
+        JSON.stringify({
+          savedAt: NOW,
+          accountAddress: ACCOUNT_BOB,
+          filters: DEFAULT_STREAMS_FILTERS,
+          draft: MEANINGFUL_DRAFT,
+        }),
+      );
 
       expect(readStreamsSession(NOW, ACCOUNT_ALICE, storage)).toBeNull();
       expect(storage.getItem(aliceKey)).toBeNull();
@@ -287,13 +293,19 @@ describe("streamsSessionRecovery", () => {
 
     it("keeps account snapshots separate without creating browser-storage keys", () => {
       writeStreamsSession(
-        { filters: { ...DEFAULT_STREAMS_FILTERS, searchQuery: "alice" }, draft: null },
+        {
+          filters: { ...DEFAULT_STREAMS_FILTERS, searchQuery: "alice" },
+          draft: null,
+        },
         NOW,
         ACCOUNT_ALICE,
         storage,
       );
       writeStreamsSession(
-        { filters: { ...DEFAULT_STREAMS_FILTERS, searchQuery: "bob" }, draft: null },
+        {
+          filters: { ...DEFAULT_STREAMS_FILTERS, searchQuery: "bob" },
+          draft: null,
+        },
         NOW,
         ACCOUNT_BOB,
         storage,
@@ -305,20 +317,27 @@ describe("streamsSessionRecovery", () => {
       expect(aliceKey).not.toBe(bobKey);
       expect(storage.getItem(aliceKey)).toBeNull();
       expect(storage.getItem(bobKey)).toBeNull();
-      expect(readStreamsSession(NOW, ACCOUNT_ALICE, storage)?.filters.searchQuery).toBe("alice");
-      expect(readStreamsSession(NOW, ACCOUNT_BOB, storage)?.filters.searchQuery).toBe("bob");
+      expect(
+        readStreamsSession(NOW, ACCOUNT_ALICE, storage)?.filters.searchQuery,
+      ).toBe("alice");
+      expect(
+        readStreamsSession(NOW, ACCOUNT_BOB, storage)?.filters.searchQuery,
+      ).toBe("bob");
     });
   });
 
   describe("malformed data", () => {
     it("discards legacy browser-storage records without reading them", () => {
       const key = `${STREAMS_SESSION_STORAGE_KEY_PREFIX}_${ACCOUNT_ALICE}`;
-      storage.setItem(key, JSON.stringify({
-        savedAt: NOW,
-        accountAddress: ACCOUNT_ALICE,
-        filters: DEFAULT_STREAMS_FILTERS,
-        draft: MEANINGFUL_DRAFT,
-      }));
+      storage.setItem(
+        key,
+        JSON.stringify({
+          savedAt: NOW,
+          accountAddress: ACCOUNT_ALICE,
+          filters: DEFAULT_STREAMS_FILTERS,
+          draft: MEANINGFUL_DRAFT,
+        }),
+      );
 
       expect(readStreamsSession(NOW, ACCOUNT_ALICE, storage)).toBeNull();
       expect(storage.getItem(key)).toBeNull();
@@ -326,13 +345,22 @@ describe("streamsSessionRecovery", () => {
 
     it("falls back to defaults for malformed individual filter fields", () => {
       writeStreamsSession(
-        { filters: { statusFilter: 42, searchQuery: null, currentPage: "two" } as never, draft: null },
+        {
+          filters: {
+            statusFilter: 42,
+            searchQuery: null,
+            currentPage: "two",
+          } as never,
+          draft: null,
+        },
         NOW,
         ACCOUNT_ALICE,
         storage,
       );
 
-      expect(readStreamsSession(NOW, ACCOUNT_ALICE, storage)?.filters).toEqual(DEFAULT_STREAMS_FILTERS);
+      expect(readStreamsSession(NOW, ACCOUNT_ALICE, storage)?.filters).toEqual(
+        DEFAULT_STREAMS_FILTERS,
+      );
     });
 
     it("drops a malformed draft rather than throwing", () => {
@@ -348,13 +376,18 @@ describe("streamsSessionRecovery", () => {
 
     it("clamps an out-of-range draft step to 1", () => {
       writeStreamsSession(
-        { filters: DEFAULT_STREAMS_FILTERS, draft: { ...MEANINGFUL_DRAFT, step: 3 } as never },
+        {
+          filters: DEFAULT_STREAMS_FILTERS,
+          draft: { ...MEANINGFUL_DRAFT, step: 3 } as never,
+        },
         NOW,
         ACCOUNT_ALICE,
         storage,
       );
 
-      expect(readStreamsSession(NOW, ACCOUNT_ALICE, storage)?.draft?.step).toBe(1);
+      expect(readStreamsSession(NOW, ACCOUNT_ALICE, storage)?.draft?.step).toBe(
+        1,
+      );
     });
   });
 
@@ -365,23 +398,36 @@ describe("streamsSessionRecovery", () => {
 
     it("does not throw when storage is null", () => {
       expect(() =>
-        writeStreamsSession({ filters: DEFAULT_STREAMS_FILTERS, draft: null }, NOW, ACCOUNT_ALICE, null),
+        writeStreamsSession(
+          { filters: DEFAULT_STREAMS_FILTERS, draft: null },
+          NOW,
+          ACCOUNT_ALICE,
+          null,
+        ),
       ).not.toThrow();
       expect(() => clearStreamsSession(ACCOUNT_ALICE, null)).not.toThrow();
     });
 
     it("does not access storage when getItem throws", () => {
       const throwingStorage = {
-        getItem: vi.fn(() => { throw new Error("boom"); }),
+        getItem: vi.fn(() => {
+          throw new Error("boom");
+        }),
       };
-      expect(readStreamsSession(NOW, ACCOUNT_ALICE, throwingStorage)).toBeNull();
+      expect(
+        readStreamsSession(NOW, ACCOUNT_ALICE, throwingStorage),
+      ).toBeNull();
       expect(throwingStorage.getItem).not.toHaveBeenCalled();
     });
 
     it("keeps the snapshot in memory without calling a failing setItem", () => {
       const throwingStorage = {
-        getItem: vi.fn(() => { throw new DOMException("Quota exceeded", "QuotaExceededError"); }),
-        setItem: vi.fn(() => { throw new DOMException("Quota exceeded", "QuotaExceededError"); }),
+        getItem: vi.fn(() => {
+          throw new DOMException("Quota exceeded", "QuotaExceededError");
+        }),
+        setItem: vi.fn(() => {
+          throw new DOMException("Quota exceeded", "QuotaExceededError");
+        }),
         removeItem: vi.fn(),
       };
 
@@ -405,7 +451,9 @@ describe("streamsSessionRecovery", () => {
       const throwingStorage = {
         getItem: vi.fn(),
         setItem: vi.fn(),
-        removeItem: vi.fn(() => { throw new Error("boom"); }),
+        removeItem: vi.fn(() => {
+          throw new Error("boom");
+        }),
       };
       writeStreamsSession(
         { filters: DEFAULT_STREAMS_FILTERS, draft: MEANINGFUL_DRAFT },
@@ -414,7 +462,9 @@ describe("streamsSessionRecovery", () => {
         throwingStorage,
       );
 
-      expect(() => clearStreamsSession(ACCOUNT_ALICE, throwingStorage)).not.toThrow();
+      expect(() =>
+        clearStreamsSession(ACCOUNT_ALICE, throwingStorage),
+      ).not.toThrow();
       expect(throwingStorage.removeItem).toHaveBeenCalledWith(
         `${STREAMS_SESSION_STORAGE_KEY_PREFIX}_${ACCOUNT_ALICE}`,
       );
@@ -469,14 +519,18 @@ describe("streamsSessionRecovery", () => {
     });
 
     it("is true once a recipient has been typed", () => {
-      expect(isDraftMeaningful({ ...MEANINGFUL_DRAFT, depositAmount: "" })).toBe(
-        true,
-      );
+      expect(
+        isDraftMeaningful({ ...MEANINGFUL_DRAFT, depositAmount: "" }),
+      ).toBe(true);
     });
 
     it("is true once a deposit amount has been typed", () => {
       expect(
-        isDraftMeaningful({ ...MEANINGFUL_DRAFT, recipient: "", depositAmount: "50" }),
+        isDraftMeaningful({
+          ...MEANINGFUL_DRAFT,
+          recipient: "",
+          depositAmount: "50",
+        }),
       ).toBe(true);
     });
 
@@ -543,26 +597,38 @@ describe("streamsSessionRecovery", () => {
 
     it("is true when the status filter differs from the default", () => {
       expect(
-        isFilterSnapshotMeaningful({ ...DEFAULT_STREAMS_FILTERS, statusFilter: "Active" }),
+        isFilterSnapshotMeaningful({
+          ...DEFAULT_STREAMS_FILTERS,
+          statusFilter: "Active",
+        }),
       ).toBe(true);
     });
 
     it("is true when there is a non-empty search query", () => {
       expect(
-        isFilterSnapshotMeaningful({ ...DEFAULT_STREAMS_FILTERS, searchQuery: "alice" }),
+        isFilterSnapshotMeaningful({
+          ...DEFAULT_STREAMS_FILTERS,
+          searchQuery: "alice",
+        }),
       ).toBe(true);
     });
 
     it("is true when the page is not 1", () => {
       expect(
-        isFilterSnapshotMeaningful({ ...DEFAULT_STREAMS_FILTERS, currentPage: 2 }),
+        isFilterSnapshotMeaningful({
+          ...DEFAULT_STREAMS_FILTERS,
+          currentPage: 2,
+        }),
       ).toBe(true);
     });
   });
 });
 
 describe("streams session write status (#1663)", () => {
-  const originalLocalStorage = Object.getOwnPropertyDescriptor(window, "localStorage");
+  const originalLocalStorage = Object.getOwnPropertyDescriptor(
+    window,
+    "localStorage",
+  );
   const EMPTY_SESSION = { filters: DEFAULT_STREAMS_FILTERS, draft: null };
 
   function blockSiteData() {
@@ -588,7 +654,14 @@ describe("streams session write status (#1663)", () => {
   });
 
   it("keeps the snapshot in memory but does not claim browser persistence", () => {
-    expect(writeStreamsSession(EMPTY_SESSION, NOW, ACCOUNT_ALICE, new MemoryStorage())).toBe(false);
+    expect(
+      writeStreamsSession(
+        EMPTY_SESSION,
+        NOW,
+        ACCOUNT_ALICE,
+        new MemoryStorage(),
+      ),
+    ).toBe(false);
     expect(streamsSessionWriteStatus.getSnapshot()).toBe("unavailable");
     expect(readStreamsSession(NOW, ACCOUNT_ALICE)).not.toBeNull();
   });
@@ -601,7 +674,9 @@ describe("streams session write status (#1663)", () => {
         throw new DOMException("Storage write failed", errorName);
       });
 
-      expect(writeStreamsSession(EMPTY_SESSION, NOW, ACCOUNT_ALICE, storage)).toBe(false);
+      expect(
+        writeStreamsSession(EMPTY_SESSION, NOW, ACCOUNT_ALICE, storage),
+      ).toBe(false);
       expect(setItem).not.toHaveBeenCalled();
       expect(streamsSessionWriteStatus.getSnapshot()).toBe("unavailable");
     },
@@ -632,7 +707,10 @@ describe("streams session write status (#1663)", () => {
   });
 
   it("does not change the status when there is no account to write for", () => {
-    expect(writeStreamsSession(EMPTY_SESSION, NOW, "  ", new MemoryStorage())).toBe(false);
-    expect(streamsSessionWriteStatus.getSnapshot()).toBe("unknown");
+    const statusBefore = streamsSessionWriteStatus.getSnapshot();
+    expect(
+      writeStreamsSession(EMPTY_SESSION, NOW, "  ", new MemoryStorage()),
+    ).toBe(false);
+    expect(streamsSessionWriteStatus.getSnapshot()).toBe(statusBefore);
   });
 });
