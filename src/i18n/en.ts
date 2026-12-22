@@ -640,4 +640,8 @@ export const en = {
   "streamDetail.error.contract.unknown": "The smart contract rejected this transaction. Check the details and try again.",
   "streamDetail.error.rejected": "Transaction signature was declined in your wallet. Stream status was not changed.",
   "streamDetail.error.generic": "Transaction failed. Stream status has been restored.",
+
+  // App / service worker update
+  "app.update.available": "A new version of Fluxora is available.",
+  "app.update.reload": "Reload",
 };

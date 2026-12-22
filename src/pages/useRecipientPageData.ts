@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } fro
 import { MAX_LOADING_RETRIES } from "../components/Skeleton";
 import { useRecipientStreams } from "../components/treasuryOverviewPage/useTreasury";
 import type { StreamRecord } from "../data/streamRecords";
+import { config, readDemoModeFlag } from "../lib/config";
+import { subtractTokenAmounts, sumTokenAmounts } from "../lib/formatters";
 import { useStreamSubscription } from "../lib/realtime/useStreamSubscription";
 import { getSnapshot as getOptimisticSnapshot } from "../lib/optimisticTransactions";
 
@@ -37,6 +39,35 @@ const DEMO_BALANCE = 22600.0;
 const DEMO_ACTIVE = 2;
 const DEMO_TOTAL_ACCRUED = 43250.0;
 const DEMO_TOTAL_WITHDRAWN = 20650.0;
+
+function isSafeInt(value: number): boolean {
+  return Number.isInteger(value) && Number.isSafeInteger(value);
+}
+
+function sumStreamAmounts(values: number[]): number {
+  if (values.length === 0) return 0;
+  if (values.every(isSafeInt)) {
+    return Number(sumTokenAmounts(values.map(String)));
+  }
+  return values.reduce((sum, value) => sum + value, 0);
+}
+
+function sumWithdrawnAmounts(streams: StreamRecord[]): number {
+  if (streams.length === 0) return 0;
+  const allSafeInts = streams.every(
+    (stream) => isSafeInt(stream.streamedAmount) && isSafeInt(stream.withdrawableAmount),
+  );
+  if (allSafeInts) {
+    const withdrawnPerStream = streams.map((stream) =>
+      subtractTokenAmounts(String(stream.streamedAmount), String(stream.withdrawableAmount)),
+    );
+    return Number(sumTokenAmounts(withdrawnPerStream));
+  }
+  return streams.reduce(
+    (sum, stream) => sum + Math.max(0, stream.streamedAmount - stream.withdrawableAmount),
+    0,
+  );
+}
 
 export function useRecipientPageData({
   address,
@@ -139,14 +170,15 @@ export function useRecipientPageData({
   const refetch = useCallback(async () => {
     setPageRefetchState("retrying");
     try {
-      recipientStreams.refetch();
-      await new Promise((resolve) => setTimeout(resolve, 250));
+      await Promise.resolve(recipientStreams.refetch());
     } finally {
       setPageRefetchState("idle");
     }
   }, [recipientStreams]);
 
   const hasLiveStreams = streams.length > 0 && !recipientStreams.error;
+  const isDemoMode = readDemoModeFlag() || config.demoMode;
+  const useDemoFallback = isDemoMode && !hasLiveStreams && !recipientStreams.error;
   const pageLoading = useMemo(
     () => connected && (recipientStreams.loading || !minLoadingElapsed),
     [connected, recipientStreams.loading, minLoadingElapsed],
@@ -156,17 +188,25 @@ export function useRecipientPageData({
     [connected, recipientStreams.error, recipientStreams.loading, pageRefetchState],
   );
   const balance = hasLiveStreams
-    ? streams.reduce((sum, stream) => sum + stream.withdrawableAmount, 0)
-    : DEMO_BALANCE;
+    ? sumStreamAmounts(streams.map((stream) => stream.withdrawableAmount))
+    : useDemoFallback
+      ? DEMO_BALANCE
+      : 0;
   const activeStreams = hasLiveStreams
     ? streams.filter((stream) => stream.status === "Active").length
-    : DEMO_ACTIVE;
+    : useDemoFallback
+      ? DEMO_ACTIVE
+      : 0;
   const totalAccrued = hasLiveStreams
-    ? streams.reduce((sum, stream) => sum + stream.streamedAmount, 0)
-    : DEMO_TOTAL_ACCRUED;
+    ? sumStreamAmounts(streams.map((stream) => stream.streamedAmount))
+    : useDemoFallback
+      ? DEMO_TOTAL_ACCRUED
+      : 0;
   const totalWithdrawn = hasLiveStreams
-    ? streams.reduce((sum, stream) => sum + Math.max(0, stream.streamedAmount - stream.withdrawableAmount), 0)
-    : DEMO_TOTAL_WITHDRAWN;
+    ? sumWithdrawnAmounts(streams)
+    : useDemoFallback
+      ? DEMO_TOTAL_WITHDRAWN
+      : 0;
 
   return {
     streams,

@@ -168,24 +168,214 @@ export const es: Partial<TranslationCatalog> = {
   "streams.filter.completed": "Completados",
   "streams.emptySearch.text": "Ningún flujo coincide con su búsqueda o filtro.",
 
-  // Recipient page
+  // Dashboard page and widgets
+  "dashboard.title": "Panel",
+  "dashboard.heading": "Resumen de tesorería",
+  "dashboard.description":
+    "Resumen de tesorería y de flujos activos. Conecte su cartera para ver el flujo de capital en tiempo real.",
+  "dashboard.wallet.connectPrompt":
+    "Conecte su cartera Stellar para ver saldos reales y crear flujos.",
+  "dashboard.wallet.connectAria": "Conectar cartera Stellar",
+  "dashboard.summary.boundary": "Resumen de tesorería",
+  "dashboard.streams.boundary": "Flujos recientes",
+  "dashboard.retry": "Reintentar",
+  "dashboard.createStream": "Crear flujo",
+  "dashboard.announcement.streamsLoaded_one": "{count} flujo activo cargado.",
+  "dashboard.announcement.streamsLoaded_other": "{count} flujos activos cargados.",
+  "dashboard.announcement.walletConnected": "Cartera conectada: {address}",
+  "dashboard.announcement.balanceUpdated": "Saldo disponible actualizado a {amount}.",
+  "dashboard.error.load": "No se pudieron cargar los datos del panel: {error}",
+  "dashboard.error.loadFallback": "No se pudieron cargar los datos del panel.",
+  "dashboard.toast.streamCreated":
+    "Flujo creado con éxito. Revise el nuevo flujo desde el resumen de tesorería.",
+  "dashboard.toast.providerUnavailable":
+    "La conexión con {providerName} aún no está disponible en esta demostración. Inténtelo de nuevo cuando se habilite la integración de carteras.",
+  "dashboard.summary.aria": "Resumen de tesorería",
+  "dashboard.summary.activeStreams": "Flujos activos",
+  "dashboard.summary.totalStreaming": "Total en flujo",
+  "dashboard.summary.withdrawable": "Retirable",
+
+  // Recipient page and monthly summary
   "recipient.balance.demo": "Saldo de demostración",
   "recipient.balance.live": "Saldo en vivo",
   "recipient.streams.heading": "Sus flujos",
   "recipient.streams.empty": "No se han encontrado flujos para esta dirección.",
   "recipient.address.label": "Dirección del destinatario",
+  "recipient.pageTitle": "Destinatario",
+  "recipient.portalTitle": "Fluxora — Portal del destinatario",
+  "recipient.heading": "Sus flujos",
+  "recipient.description":
+    "Consulte sus flujos entrantes y retire los USDC acumulados en cualquier momento.",
+  "recipient.hero.eyebrow": "Portal del destinatario",
+  "recipient.hero.description":
+    "Gestione sus flujos entrantes, consulte los saldos acumulados y retire USDC en tiempo real. Su saldo acumulado está disponible para retiro inmediato en su cartera conectada.",
+  "recipient.metrics.aria": "Resumen de flujos",
+  "recipient.metrics.active": "Flujos activos",
+  "recipient.metrics.activeDescription": "Actualmente acumulando fondos para su cartera.",
+  "recipient.metrics.accrued": "Total acumulado",
+  "recipient.metrics.accruedDescription":
+    "Cantidad total devengada a lo largo de la duración de todos los flujos.",
+  "recipient.metrics.withdrawn": "Retirado",
+  "recipient.metrics.withdrawnDescription":
+    "Fondos totales ya transferidos a su cartera.",
+  "recipient.metrics.withdrawable": "Retirable ahora",
+  "recipient.metrics.withdrawableDescription": "Disponible para retiro inmediato.",
+  "recipient.security.title": "Puerta de seguridad local",
+  "recipient.security.description":
+    "Añada un paso opcional de confirmación biométrica o mediante PIN antes de cada retiro. Esta es solo una verificación local de interfaz y no sustituye la solicitud de firma criptográfica de su cartera.",
+  "recipient.security.status": "Estado:",
+  "recipient.security.statusAria": "Estado de la puerta de seguridad local: {status}",
+  "recipient.security.active": "Activa",
+  "recipient.security.disabled": "Desactivada",
+  "recipient.security.enable": "Activar",
+  "recipient.security.disable": "Desactivar",
+  "recipient.security.updatePin": "Actualizar PIN",
+  "recipient.security.updatePinAria": "Actualizar PIN de respaldo",
+  "recipient.alerts.eyebrow": "Alertas opcionales",
+  "recipient.alerts.title": "Entérese cuando cambie su flujo",
+  "recipient.monthly.aria": "Resumen mensual de {label}",
+  "recipient.monthly.toolbar": "Seleccionar mes del resumen",
+  "recipient.monthly.previous": "Mes anterior",
+  "recipient.monthly.next": "Mes siguiente",
+  "recipient.monthly.print": "Imprimir resumen mensual",
+  "recipient.monthly.empty": "Sin actividad de flujos en {label}.",
+  "recipient.monthly.printable": "Resumen mensual imprimible — {label}",
+  "recipient.monthly.tableAria": "Resumen mensual de flujos de {label}",
+  "recipient.monthly.caption": "Resumen mensual de flujos — {label}",
+  "recipient.monthly.sender": "Remitente",
+  "recipient.monthly.rate": "Tasa",
+  "recipient.monthly.streamed": "Fluido",
+  "recipient.monthly.withdrawn": "Retirado",
+  "recipient.monthly.status": "Estado",
+  "recipient.monthly.accruedStatus": "Acumulado (en curso)",
+  "recipient.monthly.totals": "Totales",
+  "recipient.monthly.available": "{amount} disp.",
+  "recipient.monthly.accrued": "Total acumulado (mes)",
+  "recipient.monthly.withdrawnTotal": "Total retirado (mes)",
+  "recipient.monthly.currentlyWithdrawable": "Retirable actualmente",
 
-  // CSV upload (subset)
+  // ZeroAccrualBanner — src/components/ZeroAccrualBanner.tsx
+  "zeroAccrual.paused.title": "Todos los flujos están pausados actualmente",
+  "zeroAccrual.paused.description":
+    "La acumulación ha sido suspendida por el administrador de tesorería. No se acumulan USDC mientras los flujos estén pausados. Póngase en contacto con su gestor de tesorería para obtener una actualización.",
+  "zeroAccrual.paused.nextEvent": "Pendiente de acción del administrador",
+  "zeroAccrual.scheduled.title": "Flujos programados — aún no han comenzado",
+  "zeroAccrual.scheduled.description":
+    "Sus flujos están configurados y financiados, pero la fecha de inicio es futura. La acumulación comenzará automáticamente en la fecha de inicio programada.",
+  "zeroAccrual.scheduled.nextEvent": "Fecha de inicio",
+  "zeroAccrual.cliff.title": "Periodo de cliff activo",
+  "zeroAccrual.cliff.description":
+    "Su flujo está financiado y en marcha, pero los tokens están bloqueados durante el periodo de cliff. Lo acumulado podrá retirarse después de la fecha del cliff.",
+  "zeroAccrual.cliff.nextEvent": "Fin del cliff",
+  "zeroAccrual.rateZero.title": "La tasa del flujo es cero",
+  "zeroAccrual.rateZero.description":
+    "El flujo está activo, pero la tasa de acumulación está establecida en cero. No se acumulan USDC. Póngase en contacto con su gestor de tesorería para actualizar la tasa.",
+  "zeroAccrual.rateZero.nextEvent": "Pendiente de actualización de tasa",
+
+  // CSV Bulk-Upload Flow
   "csvUpload.mode.title": "¿Cómo le gustaría crear los flujos?",
   "csvUpload.mode.single": "Crear un solo flujo",
+  "csvUpload.mode.singleDesc":
+    "Configure paso a paso el destinatario, la tasa y el cronograma de un flujo.",
   "csvUpload.mode.bulk": "Carga masiva desde CSV",
+  "csvUpload.mode.bulkDesc":
+    "Cargue un archivo CSV para crear múltiples flujos a la vez.",
+
+  // Upload step (step B1)
   "csvUpload.upload.title": "Cargar CSV de destinatarios",
+  "csvUpload.upload.subtitle":
+    "Cargue un archivo CSV con las direcciones de los destinatarios y los detalles del flujo.",
+  "csvUpload.upload.dropzone": "Arrastre y suelte su archivo CSV aquí",
   "csvUpload.upload.browse": "o haga clic para buscar archivos",
+  "csvUpload.upload.accepts": "Acepta .csv · máx. 500 filas",
+  "csvUpload.upload.templateLink": "Descargar plantilla CSV",
   "csvUpload.upload.parsing": "Procesando archivo…",
+  "csvUpload.upload.success": "{fileName} — {rowCount} filas detectadas",
+  "csvUpload.upload.errorType": "Solo se aceptan archivos .csv.",
+  "csvUpload.upload.errorEmpty": "El archivo CSV no contiene filas de datos.",
+  "csvUpload.upload.errorTooLarge":
+    "Este CSV tiene {rowCount} filas. El máximo es 500.",
+  "csvUpload.upload.inputAriaLabel":
+    "Cargar archivo CSV. Acepta formato .csv, máximo 500 filas.",
+
+  // Column mapping step (step B2)
+  "csvUpload.mapping.title": "Asigne sus columnas",
+  "csvUpload.mapping.subtitle":
+    "No pudimos detectar automáticamente todas las columnas requeridas. Asigne cada campo obligatorio a una columna de su archivo.",
+  "csvUpload.mapping.fieldRecipient": "Dirección del destinatario",
+  "csvUpload.mapping.fieldDeposit": "Cantidad del depósito (USDC)",
+  "csvUpload.mapping.fieldRate": "Tasa (USDC/día)",
+  "csvUpload.mapping.fieldDuration": "Duración (días)",
+  "csvUpload.mapping.selectPlaceholder": "-- Seleccionar columna --",
+  "csvUpload.mapping.errorDuplicate": "Cada columna solo puede usarse una vez.",
+  "csvUpload.mapping.applyBtn": "Aplicar asignación",
+
+  // Preview/validate step (step B3)
+  "csvUpload.preview.title": "Revisar {total} flujos",
+  "csvUpload.preview.attention":
+    "{count} filas requieren atención antes de poder enviar.",
+  "csvUpload.preview.colRow": "#",
+  "csvUpload.preview.colRecipient": "Destinatario",
+  "csvUpload.preview.colDeposit": "Depósito (USDC)",
+  "csvUpload.preview.colRate": "Tasa/día",
+  "csvUpload.preview.colDuration": "Duración",
+  "csvUpload.preview.colStatus": "Estado",
   "csvUpload.preview.statusValid": "Válido",
   "csvUpload.preview.statusNeedsFix": "Requiere arreglo",
   "csvUpload.preview.statusDuplicate": "Duplicado",
   "csvUpload.preview.statusSkipped": "Omitido",
   "csvUpload.preview.fixBtn": "Arreglar",
   "csvUpload.preview.skipBtn": "Omitir fila",
+  "csvUpload.preview.replaceLink": "Reemplazar CSV",
+  "csvUpload.preview.skipInvalidBtn": "Omitir filas no válidas",
+  "csvUpload.preview.submitBtn": "Enviar {count} flujos válidos",
+  "csvUpload.preview.editSave": "Guardar",
+  "csvUpload.preview.editCancel": "Cancelar",
+  "csvUpload.preview.rowAria": "Fila {n}: {status}",
+  "csvUpload.preview.editRowAria": "Editando fila {n}",
+  "csvUpload.preview.scrollRegionAria":
+    "Tabla de vista previa del CSV. Desplácese horizontalmente para ver todas las columnas.",
+  "csvUpload.preview.captionSr":
+    "{valid} válidas, {errors} requieren atención, {dups} destinatarios duplicados",
+  "csvUpload.preview.liveUpdate": "Fila {n} actualizada: {status}.",
+  "csvUpload.preview.replaceConfirm":
+    "Reemplazar el archivo borrará su vista previa actual. ¿Continuar?",
+  "invalidRowsSkipped_one": "{count} fila no válida omitida",
+  "invalidRowsSkipped_other": "{count} filas no válidas omitidas",
+
+  // Submission
+  "csvUpload.submit.progress": "Enviando flujo {current} de {total}…",
+  "csvUpload.submit.success": "{success} de {total} flujos creados con éxito.",
+  "csvUpload.submit.partial":
+    "{success} de {total} flujos creados. {failed} fallaron.",
+
+  // Dry-run confirmation screen (step B4)
+  "csvUpload.dryRun.title": "Revisar resumen del lote",
+  "csvUpload.dryRun.subtitle":
+    "Previsualice el impacto acumulado antes de enviar. Revise el resultado de cada fila y confirme para continuar.",
+  "csvUpload.dryRun.calculating": "Calculando totales de la simulación…",
+  "csvUpload.dryRun.totalStreams": "Total de flujos",
+  "csvUpload.dryRun.totalDeposit": "Depósito total",
+  "csvUpload.dryRun.totalEstimatedFees": "Comisiones estimadas",
+  "csvUpload.dryRun.validRows": "Filas válidas",
+  "csvUpload.dryRun.skippedRows": "Filas omitidas",
+  "csvUpload.dryRun.errorRows": "Filas que requieren atención",
+  "csvUpload.dryRun.duplicateRows": "Destinatarios duplicados",
+  "csvUpload.dryRun.partialFailureWarning":
+    "Advertencia: {failed} de {total} flujos podrían fallar a mitad del lote. A continuación se muestra una vista previa del fallo parcial para que pueda evaluar el riesgo antes de confirmar.",
+  "csvUpload.dryRun.confirmationLabel":
+    "Entiendo que esto creará {count} flujos",
+  "csvUpload.dryRun.submitBtn":
+    "Crear {count} flujo{count, plural, one {} other {s}}",
+  "csvUpload.dryRun.submitDisabled": "Confirme el lote para enviar",
+  "csvUpload.dryRun.submitting": "Enviando lote…",
+  "csvUpload.dryRun.back": "Volver a la vista previa",
+  "csvUpload.dryRun.outcome": "Vista previa del resultado",
+  "csvUpload.dryRun.statusSuccess": "Se completará con éxito",
+  "csvUpload.dryRun.statusWarning": "Duplicado — se omitirá",
+  "csvUpload.dryRun.statusError": "Fallará",
+
+  // Service worker update prompt
+  "app.update.available": "Hay una nueva versión de Fluxora disponible.",
+  "app.update.reload": "Recargar",
 };

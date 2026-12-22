@@ -164,7 +164,9 @@ export function translate(
   }
 
   // Get value from current catalog, fallback to English catalog, and finally to the key itself
-  const value: string = (catalog as any)[resolvedKey] || (fallbackCatalog as any)[resolvedKey];
+  const catalogRecord = catalog as Record<string, string | undefined>;
+  const fallbackRecord = fallbackCatalog as Record<string, string | undefined>;
+  const value: string | undefined = catalogRecord[resolvedKey] || fallbackRecord[resolvedKey];
   if (!value) {
     return resolvedKey;
   }
@@ -210,6 +212,27 @@ export function I18nProvider({ children, defaultLocale = "en" }: I18nProviderPro
       // Storage may be blocked — the choice still applies for this session.
     }
   }, [locale]);
+
+  // Sync the locale when another tab changes it. Invalid values and the
+  // dev-only `zx` pseudo-locale (unless already active) are ignored.
+  useEffect(() => {
+    if (typeof window === "undefined") return undefined;
+
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key !== LOCALE_STORAGE_KEY) return;
+      const next = event.newValue;
+      if (!isLocale(next)) return;
+
+      setLocale((current) => {
+        if (next === current) return current;
+        if (next === "zx" && current !== "zx") return current;
+        return next;
+      });
+    };
+
+    window.addEventListener("storage", handleStorage);
+    return () => window.removeEventListener("storage", handleStorage);
+  }, []);
 
   // Active catalog selection
   const catalog: TranslationCatalog = (() => {

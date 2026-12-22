@@ -29,6 +29,7 @@ import { WalletProvider } from "./components/wallet-connect/Walletcontext";
 import WalletConnectionNotice from "./components/wallet-connect/WalletConnectionNotice";
 import OfflineStatusNotice from "./components/OfflineStatusNotice";
 import { I18nProvider } from "./i18n";
+import { useServiceWorkerUpdate } from "./hooks/useServiceWorkerUpdate";
 import { configError } from "./lib/config";
 import ConnectWallet from "./pages/ConnectWallet";
 import ErrorPage from "./pages/ErrorPage";
@@ -74,6 +75,11 @@ function lazyAppRoute(
   load?: () => Promise<{ default: ComponentType }>,
 ) {
   return <RouteErrorBoundary load={load}>{element}</RouteErrorBoundary>;
+}
+
+function ServiceWorkerUpdateWatcher() {
+  useServiceWorkerUpdate();
+  return null;
 }
 
 export default function App() {
@@ -127,6 +133,7 @@ export default function App() {
           <VoiceProvider>
             <WalletProvider>
               <ToastProvider>
+                <ServiceWorkerUpdateWatcher />
                 <a href="#main-content" className="skip-link">
                   Skip to content
                 </a>
