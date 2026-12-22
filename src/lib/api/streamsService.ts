@@ -21,6 +21,7 @@ import {
   getSessionToken,
   SessionError,
 } from "./session";
+import { getOrFetchCachedStream } from "./streamCache";
 
 const DEFAULT_BASE_URL = "http://localhost:8787";
 
@@ -257,6 +258,12 @@ export function getRetryDelayMs(
 /** Options controlling retry and timeout behaviour of {@link fetchJson}. */
 export type FetchJsonOptions = StreamsRequestOptions;
 
+interface FetchJsonMetadata<T> {
+  data: T;
+  status: number;
+  headers: Headers;
+}
+
 /**
  * Sleeps for `ms` milliseconds, but resolves immediately if the provided
  * `AbortSignal` fires first — in which case the returned promise rejects with
@@ -372,6 +379,12 @@ async function fetchWithPolicy(
   init?: RequestInit,
   options: FetchJsonOptions = {},
 ): Promise<Response> {
+async function fetchJsonWithMetadata<T>(
+  path: string,
+  init?: RequestInit,
+  options: FetchJsonOptions = {},
+  allowNotModified = false,
+): Promise<FetchJsonMetadata<T>> {
   const {
     baseUrl,
     fetchMaxRetries,
@@ -573,12 +586,17 @@ async function fetchWithPolicy(
           clearSession();
         }
 
+      if (!response.ok && !(allowNotModified && response.status === 304)) {
         // HTTP errors (4xx / 5xx) are not transient — propagate immediately.
         throw new StreamsServiceError(
           `Streams service responded with ${response.status} ${response.statusText}`.trim(),
           "http",
           response.status,
         );
+      }
+
+      if (response.status === 304) {
+        return { data: undefined as T, status: response.status, headers: response.headers };
       }
 
       let payload: unknown;
@@ -612,6 +630,11 @@ async function fetchWithPolicy(
 
       return (payload as { data: T }).data;
       return response;
+      return {
+        data: (payload as { data: T }).data,
+        status: response.status,
+        headers: response.headers,
+      };
     }
   } finally {
     if (timerId !== undefined) {
@@ -622,6 +645,7 @@ async function fetchWithPolicy(
     }
   }
 }
+
 
 async function fetchJson<T>(
   path: string,
@@ -651,6 +675,9 @@ async function fetchJson<T>(
   return (payload as { data: T }).data;
 }
 
+  const response = await fetchJsonWithMetadata<T>(path, init, options);
+  return response.data;
+}
 function metricIcon(src: string, alt: string) {
   return createElement("img", {
     src,
@@ -1022,8 +1049,44 @@ export async function getStreamById(
 
   const path = `/streams/${encodeURIComponent(id)}`;
   try {
-    const raw = await fetchJson<unknown>(path, undefined, options);
-    return validateStreamEntry(raw, path);
+    return await getOrFetchCachedStream<StreamRecord | null>(
+      readEnv().baseUrl,
+      id,
+      options.signal,
+      async (cached, signal) => {
+        const conditionalHeaders = cached?.etag
+          ? { "If-None-Match": cached.etag }
+          : undefined;
+        let response = await fetchJsonWithMetadata<unknown>(
+          path,
+          conditionalHeaders ? { headers: conditionalHeaders } : undefined,
+          { ...options, signal },
+          true,
+        );
+
+        if (response.status === 304) {
+          if (cached) {
+            return {
+              notModified: true,
+              etag: response.headers.get("ETag") ?? undefined,
+              cacheControl: response.headers.get("Cache-Control") ?? undefined,
+            };
+          }
+
+          response = await fetchJsonWithMetadata<unknown>(
+            path,
+            undefined,
+            { ...options, signal },
+          );
+        }
+
+        return {
+          record: validateStreamEntry(response.data, path),
+          etag: response.headers.get("ETag"),
+          cacheControl: response.headers.get("Cache-Control"),
+        };
+      },
+    );
   } catch (error) {
     if (error instanceof StreamsServiceError && error.status === 404) {
       return null;
