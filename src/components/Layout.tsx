@@ -35,6 +35,7 @@ const NAV_ITEMS: NavItem[] = [
   { to: "/app", label: "Dashboard", shortLabel: "D" },
   { to: "/app/streams", label: "Streams", shortLabel: "S" },
   { to: "/app/recipient", label: "Recipient", shortLabel: "R" },
+  { to: "/app/admin/keys", label: "API Keys", shortLabel: "K" },
 ];
 
 export default function Layout() {

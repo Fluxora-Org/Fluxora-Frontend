@@ -36,12 +36,14 @@ import Home from "./pages/Home";
 import NotFound from "./pages/NotFound";
 import { getRecipientRouteKey } from "./pages/recipientRouteKey";
 import { IS_DEV } from "./utils/env";
+import { AdminKeyProvider } from "./context/AdminKeyContext";
 
 const Dashboard = lazy(() => import("./pages/Dashboard"));
 const Streams = lazy(() => import("./pages/Streams"));
 const StreamDetail = lazy(() => import("./pages/StreamDetail"));
 const Recipient = lazy(() => import("./pages/Recipient"));
 const TreasuryPage = lazy(() => import("./pages/TreasuryPage"));
+const ApiKeys = lazy(() => import("./pages/ApiKeys"));
 const EmbedStreamWidget = lazy(() => import("./pages/EmbedStreamWidget"));
 
 const EmptyStateDemo = IS_DEV
@@ -127,6 +129,7 @@ export default function App() {
           <VoiceProvider>
             <WalletProvider>
               <ToastProvider>
+                <AdminKeyProvider>
                 <a href="#main-content" className="skip-link">
                   Skip to content
                 </a>
@@ -215,6 +218,13 @@ export default function App() {
                           () => import("./pages/TreasuryPage"),
                         )}
                       />
+                      <Route
+                        path="admin/keys"
+                        element={lazyAppRoute(
+                          <ApiKeys />,
+                          () => import("./pages/ApiKeys"),
+                        )}
+                      />
                       <Route path="error" element={<ErrorPage />} />
                       {IS_DEV && (
                         <Route
@@ -268,6 +278,7 @@ export default function App() {
                 {/* Voice Control Reference Panel & Destructive Action Modal */}
                 <VoiceCommandPanel />
                 <VoiceConfirmModal />
+                </AdminKeyProvider>
               </ToastProvider>
             </WalletProvider>
           </VoiceProvider>
