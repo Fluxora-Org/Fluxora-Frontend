@@ -1,3 +1,6 @@
+import { logger } from "../logger";
+import { parseErrorEnvelope, parseRetryAfterMs } from "./apiError";
+
 export type NewsletterResult =
   | "success"
   | "already-subscribed"
@@ -18,19 +21,35 @@ export interface NewsletterRequestOptions {
 
 const DEFAULT_TIMEOUT_MS = 10_000;
 
+export interface NewsletterServiceErrorMetadata {
+  code?: string;
+  requestId?: string;
+  retryAfterMs?: number;
+  details?: unknown;
+}
+
 export class NewsletterServiceError extends Error {
   readonly kind: "network" | "http" | "timeout";
   readonly status?: number;
+  readonly code?: string;
+  readonly requestId?: string;
+  readonly retryAfterMs?: number;
+  readonly details?: unknown;
 
   constructor(
     message: string,
     kind: "network" | "http" | "timeout",
     status?: number,
+    metadata?: NewsletterServiceErrorMetadata,
   ) {
     super(message);
     this.name = "NewsletterServiceError";
     this.kind = kind;
     this.status = status;
+    this.code = metadata?.code;
+    this.requestId = metadata?.requestId;
+    this.retryAfterMs = metadata?.retryAfterMs;
+    this.details = metadata?.details;
   }
 }
 
@@ -126,10 +145,27 @@ export async function subscribeNewsletter(
     if (response.status === 409) return "already-subscribed";
     if (response.status === 429) return "rate-limited";
     if (!response.ok) {
+      const retryAfterMs = parseRetryAfterMs(
+        response.headers?.get?.("retry-after") ??
+          response.headers?.get?.("Retry-After"),
+      );
+      const envelope = await parseErrorEnvelope(response);
+      logger.error("[newsletterService] HTTP error response", {
+        status: response.status,
+        code: envelope.code,
+        requestId: envelope.requestId,
+        retryAfterMs,
+      });
       throw new NewsletterServiceError(
-        `Newsletter signup failed with status ${response.status}`,
+        envelope.message ?? `Newsletter signup failed with status ${response.status}`,
         "http",
         response.status,
+        {
+          code: envelope.code,
+          requestId: envelope.requestId,
+          retryAfterMs,
+          details: envelope.details,
+        },
       );
     }
 

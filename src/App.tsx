@@ -26,9 +26,14 @@ import { VoiceCommandPanel } from "./components/voice/VoiceCommandPanel";
 import { VoiceConfirmModal } from "./components/voice/VoiceConfirmModal";
 import { VoiceProvider } from "./components/voice/VoiceContext";
 import { WalletProvider } from "./components/wallet-connect/Walletcontext";
+import { AdminSessionProvider } from "./context/AdminSessionContext";
+import { BackendSessionProvider } from "./components/wallet-connect/BackendSessionProvider";
+import { AdminKeyProvider } from "./components/admin/AdminKeyContext";
 import WalletConnectionNotice from "./components/wallet-connect/WalletConnectionNotice";
 import OfflineStatusNotice from "./components/OfflineStatusNotice";
+import { BackendHealthProvider } from "./hooks/useBackendHealth";
 import { I18nProvider } from "./i18n";
+import { useServiceWorkerUpdate } from "./hooks/useServiceWorkerUpdate";
 import { configError } from "./lib/config";
 import ConnectWallet from "./pages/ConnectWallet";
 import ErrorPage from "./pages/ErrorPage";
@@ -36,13 +41,18 @@ import Home from "./pages/Home";
 import NotFound from "./pages/NotFound";
 import { getRecipientRouteKey } from "./pages/recipientRouteKey";
 import { IS_DEV } from "./utils/env";
+import { AdminKeyProvider } from "./context/AdminKeyContext";
 
 const Dashboard = lazy(() => import("./pages/Dashboard"));
 const Streams = lazy(() => import("./pages/Streams"));
 const StreamDetail = lazy(() => import("./pages/StreamDetail"));
 const Recipient = lazy(() => import("./pages/Recipient"));
 const TreasuryPage = lazy(() => import("./pages/TreasuryPage"));
+const AdminConsole = lazy(() => import("./pages/AdminConsole"));
+const AdminDlq = lazy(() => import("./pages/AdminDlq"));
+const ApiKeys = lazy(() => import("./pages/ApiKeys"));
 const EmbedStreamWidget = lazy(() => import("./pages/EmbedStreamWidget"));
+const AdminJobsPage = lazy(() => import("./pages/AdminJobsPage"));
 
 const EmptyStateDemo = IS_DEV
   ? lazy(() => import("./pages/EmptyStateDemo"))
@@ -74,6 +84,11 @@ function lazyAppRoute(
   load?: () => Promise<{ default: ComponentType }>,
 ) {
   return <RouteErrorBoundary load={load}>{element}</RouteErrorBoundary>;
+}
+
+function ServiceWorkerUpdateWatcher() {
+  useServiceWorkerUpdate();
+  return null;
 }
 
 export default function App() {
@@ -127,6 +142,12 @@ export default function App() {
           <VoiceProvider>
             <WalletProvider>
               <ToastProvider>
+                <ServiceWorkerUpdateWatcher />
+              <AdminSessionProvider>
+              <BackendSessionProvider>
+                <ToastProvider>
+                <AdminKeyProvider>
+                <BackendHealthProvider>
                 <a href="#main-content" className="skip-link">
                   Skip to content
                 </a>
@@ -215,6 +236,30 @@ export default function App() {
                           () => import("./pages/TreasuryPage"),
                         )}
                       />
+                      <Route
+                        path="admin"
+                        element={lazyAppRoute(
+                          <AdminConsole />,
+                          () => import("./pages/AdminConsole"),
+                        path="admin/dlq"
+                        element={lazyAppRoute(
+                          <AdminDlq />,
+                          () => import("./pages/AdminDlq"),
+                        path="admin/keys"
+                        element={lazyAppRoute(
+                          <ApiKeys />,
+                          () => import("./pages/ApiKeys"),
+                        )}
+                        path="admin/jobs"
+                        element={
+                          <AdminKeyProvider>
+                            {lazyAppRoute(
+                              <AdminJobsPage />,
+                              () => import("./pages/AdminJobsPage"),
+                            )}
+                          </AdminKeyProvider>
+                        }
+                      />
                       <Route path="error" element={<ErrorPage />} />
                       {IS_DEV && (
                         <Route
@@ -268,7 +313,11 @@ export default function App() {
                 {/* Voice Control Reference Panel & Destructive Action Modal */}
                 <VoiceCommandPanel />
                 <VoiceConfirmModal />
+                </AdminKeyProvider>
+                </BackendHealthProvider>
               </ToastProvider>
+              </AdminSessionProvider>
+              </BackendSessionProvider>
             </WalletProvider>
           </VoiceProvider>
         </BrowserRouter>

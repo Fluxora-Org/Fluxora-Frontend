@@ -14,6 +14,7 @@ export const ROUTE_PAGE_CHUNKS = {
   StreamDetail: "app-stream-detail",
   Recipient: "app-recipient",
   TreasuryPage: "app-treasury",
+  AdminConsole: "app-admin",
   EmptyStateDemo: "app-empty-state-demo",
   EmbedStreamWidget: "app-embed-stream",
 } as const;
@@ -31,6 +32,7 @@ export const REQUIRED_PRODUCTION_ROUTE_CHUNKS = [
   ROUTE_PAGE_CHUNKS.StreamDetail,
   ROUTE_PAGE_CHUNKS.Recipient,
   ROUTE_PAGE_CHUNKS.TreasuryPage,
+  ROUTE_PAGE_CHUNKS.AdminConsole,
   ROUTE_PAGE_CHUNKS.EmbedStreamWidget,
 ] as const;
 

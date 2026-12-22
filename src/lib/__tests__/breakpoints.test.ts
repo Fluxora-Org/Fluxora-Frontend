@@ -544,7 +544,7 @@ describe("breakpoint values are defined once", () => {
       "src/components/ConnectWalletModal.tsx",
       "src/components/InfoTooltip.tsx",
       "src/components/treasuryOverviewPage/Metrics.tsx",
-      "src/components/treasuryOverviewPage/TreasuryFlowSankey.tsx",
+      "src/components/treasuryOverviewPage/TreasuryChartShell.tsx",
       "src/components/landing-page/HeroSection.tsx",
       "src/pages/Home.tsx",
       "src/theme/ThemeEditorPanel.tsx",

@@ -1,4 +1,6 @@
 import { Link } from 'react-router-dom';
+import { useBackendHealth } from '../hooks/useBackendHealth';
+import { useI18n } from '../i18n';
 import './footer.css';
 
 /**
@@ -72,6 +74,14 @@ const columnLinks: FooterColumn[] = [
 const utilityLinks: FooterLink[] = [];
 
 export default function Footer() {
+  const { deployment } = useBackendHealth();
+  const { t } = useI18n();
+  const deploymentBits = [
+    deployment?.version ? t('footer.backendVersion', { version: deployment.version }) : null,
+    deployment?.environment ? t('footer.backendEnv', { environment: deployment.environment }) : null,
+    deployment?.commit ? t('footer.backendCommit', { commit: deployment.commit.slice(0, 12) }) : null,
+  ].filter((v): v is string => Boolean(v));
+
   return (
     <footer className="footer">
       <div className="footer__container">
@@ -140,7 +150,14 @@ export default function Footer() {
         </div>
 
         <div className="footer__secondary">
-          <p className="footer__copyright">© 2026 Fluxora. Built on Stellar.</p>
+          <p className="footer__copyright">
+            © 2026 Fluxora. Built on Stellar.
+            {deploymentBits.length > 0 && (
+              <span className="footer__deployment" data-testid="footer-backend-deployment">
+                {' '}· {deploymentBits.join(' · ')}
+              </span>
+            )}
+          </p>
           {utilityLinks.length > 0 && (
             <nav className="footer__utility-nav" aria-label="Footer utility links">
               {utilityLinks.map((link) => (
