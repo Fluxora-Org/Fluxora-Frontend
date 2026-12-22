@@ -44,6 +44,20 @@ interface ImportMetaEnv {
    * Defaults to `500`. An explicit `0` retries immediately with no backoff delay.
    */
   readonly VITE_FETCH_INITIAL_DELAY_MS?: string;
+  /** Request timeout in milliseconds for API calls. Defaults to 10000. */
+  readonly VITE_API_TIMEOUT_MS?: string;
+  /** Comma-separated esbuild browser targets used by build-target checks. */
+  readonly VITE_BUILD_TARGETS?: string;
+  /** Set to "true" when the app runs under Playwright E2E. */
+  readonly VITE_E2E?: string;
+  /** Set to "true" in dev builds to force wallet share failures. */
+  readonly VITE_E2E_FORCE_SHARE_FAILURE?: string;
+  /** Comma-separated origins allowed to frame the embed widget. */
+  readonly VITE_EMBED_ALLOWED_ORIGINS?: string;
+  /** Jitter ratio (0-1) applied to streams API retry delays. */
+  readonly VITE_FETCH_JITTER_RATIO?: string;
+  /** Minimum log level: debug, info, warn or error. */
+  readonly VITE_LOG_LEVEL?: string;
 }
 
 interface ImportMeta {

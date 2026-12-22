@@ -123,3 +123,40 @@ describe("amountPrecision round-trip", () => {
     }
   });
 });
+
+describe("amountPrecision validation and edge cases", () => {
+  it("rejects non-string input defensively", () => {
+    expect(parseAmountString(123 as unknown as string)).toBe("");
+    expect(isValidAmountString(null as unknown as string)).toBe(false);
+    expect(isWithinMaxSupportedAmount("not-an-amount")).toBe(false);
+  });
+
+  it("throws for invalid amounts in strict helpers", () => {
+    expect(() => formatAmountString("abc")).toThrow(TypeError);
+    expect(() => compareAmountStrings("abc", "1")).toThrow(TypeError);
+    expect(() => multiplyAmountStrings("1", "abc")).toThrow(TypeError);
+  });
+
+  it("supports zero fraction digits", () => {
+    expect(formatAmountString("12.5", 0)).toBe("13");
+    expect(formatAmountString("12.4", 0)).toBe("12");
+    expect(formatAmountString("12.6", 0)).toBe("13");
+    expect(multiplyAmountStrings("3", "4", 0)).toBe("12");
+    expect(toSmallestUnitsString("42", 0)).toBe("42");
+  });
+
+  it("rounds products half-up when rescaling to fewer digits", () => {
+    expect(multiplyAmountStrings("1.005", "1", 2)).toBe("1.01");
+    expect(multiplyAmountStrings("1.004", "1", 2)).toBe("1.00");
+    expect(multiplyAmountStrings("3", "4", 2)).toBe("12.00");
+  });
+
+  it("rejects invalid fraction digit counts", () => {
+    expect(() => formatAmountString("1", -1)).toThrow(RangeError);
+    expect(() => formatAmountString("1", 1.5)).toThrow(RangeError);
+    expect(() => multiplyAmountStrings("1", "2", -1)).toThrow(RangeError);
+    expect(() => multiplyAmountStrings("1", "2", 1.5)).toThrow(RangeError);
+    expect(() => toSmallestUnitsString("1", -1)).toThrow(RangeError);
+    expect(() => toSmallestUnitsString("1", 1.5)).toThrow(RangeError);
+  });
+});

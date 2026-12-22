@@ -9,13 +9,15 @@
  * - Handles pending, confirmed, failed, and unknown confirmation states.
  */
 
-import {
-  getExpectedStellarNetwork,
-  getNetworkExplorerPath,
-  normalizeStellarNetwork,
-} from "../lib/stellarNetwork";
+import { getExpectedStellarNetwork } from "../lib/stellarNetwork";
 import { getNetworkLabel } from "../lib/config";
 import { formatTokenAmount } from "../lib/formatters";
+import { buildReceiptExplorerUrl } from "../lib/stellar";
+
+export {
+  buildReceiptExplorerUrl,
+  resolveReceiptExplorerSegment,
+} from "../lib/stellar";
 
 export interface ReceiptData {
   streamId: string;
@@ -99,37 +101,6 @@ export function resolveReceiptNetworkLabel(
   const trimmed = network?.trim();
   if (trimmed) return trimmed;
   return getNetworkLabel(getExpectedStellarNetwork());
-}
-
-/**
- * Maps a receipt network value (code or label) to a stellar.expert path segment.
- */
-export function resolveReceiptExplorerSegment(
-  network?: string | null,
-): string {
-  const normalized = normalizeStellarNetwork(network);
-  if (normalized) return getNetworkExplorerPath(normalized);
-
-  const label = network?.trim().toLowerCase() ?? "";
-  if (label.includes("public") || label.includes("mainnet")) {
-    return getNetworkExplorerPath("PUBLIC");
-  }
-  if (label.includes("test")) {
-    return getNetworkExplorerPath("TESTNET");
-  }
-
-  return getNetworkExplorerPath(getExpectedStellarNetwork());
-}
-
-/**
- * Builds a complete stellar.expert transaction explorer URL for receipt text.
- */
-export function buildReceiptExplorerUrl(
-  txHash: string,
-  network?: string | null,
-): string {
-  const segment = resolveReceiptExplorerSegment(network);
-  return `https://stellar.expert/explorer/${segment}/tx/${encodeURIComponent(txHash)}`;
 }
 
 export function formatTimestamp(isoOrTimestamp?: string): string {

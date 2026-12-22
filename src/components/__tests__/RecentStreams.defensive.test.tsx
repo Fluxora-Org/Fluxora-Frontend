@@ -1,5 +1,5 @@
 import { render, screen, within } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
 import RecentStreams from "../RecentStreams";
 import { toRecentStream } from "../../lib/recentStreamMapper";
@@ -10,6 +10,7 @@ import {
   makeStreamRecord,
   makeStreamRecordMissing,
 } from "../../fixtures/malformedStreamRecords";
+import { resetLogSink, setLogSink } from "../../lib/logger";
 
 const mockTranslate = vi.fn((key: string, options?: { count?: number }) => {
   if (key === "recentStreams.foundMatchingStreams") {
@@ -30,6 +31,10 @@ vi.mock("react-i18next", () => ({
  * `StreamRecord -> toRecentStream -> RecentStreams`.
  */
 describe("RecentStreams with records missing optional fields", () => {
+  afterEach(() => {
+    resetLogSink();
+  });
+
   function renderStreams(streams: Parameters<typeof RecentStreams>[0]["streams"]) {
     return render(
       <MemoryRouter>
@@ -67,16 +72,29 @@ describe("RecentStreams with records missing optional fields", () => {
     const validB = toRecentStream(makeStreamRecord({ id: "STR-OK-2", name: "Good stream B" }));
     const malformed = { id: "STR-BAD-1", name: "Broken" } as any;
 
-    const warnSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-
-    renderStreams([validA, malformed, validB]);
+    const logSpy = vi.fn();
+    setLogSink(logSpy);
+    const streams = [validA, malformed, validB];
+    const { rerender } = renderStreams(streams);
 
     expect(screen.getByText("Good stream A")).toBeInTheDocument();
     expect(screen.getByText("Good stream B")).toBeInTheDocument();
     expect(screen.queryByText("Broken")).not.toBeInTheDocument();
-    expect(warnSpy).toHaveBeenCalled();
 
-    warnSpy.mockRestore();
+    rerender(
+      <MemoryRouter>
+        <RecentStreams streams={streams} />
+      </MemoryRouter>,
+    );
+
+    expect(logSpy).toHaveBeenCalledTimes(1);
+    expect(logSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        level: "warn",
+        message: "Skipping malformed RecentStreams entry:",
+        context: malformed,
+      }),
+    );
   });
 
   it("falls back to the stream detail route when the optional detailUrl is absent", () => {

@@ -4,6 +4,7 @@ import { Skeleton } from "../components/Skeleton";
 import { useTickingNow } from "../hooks/useTickingNow";
 import { StreamRecord } from "../data/streamRecords";
 import { getStreamById } from "../lib/api/streamsService";
+import { subscribeToStreamCacheContext } from "../lib/api/streamCache";
 import {
   parseThemeFromQuery,
   parseAccentColorFromQuery,
@@ -47,6 +48,19 @@ import { getExpectedStellarNetwork } from "../lib/stellarNetwork";
  * - Every render states which network and stream it shows
  */
 export default function EmbedStreamWidget() {
+  const [cacheContextVersion, setCacheContextVersion] = useState(0);
+  const activeStreamCancelRef = React.useRef<(() => void) | null>(null);
+  useEffect(
+    () =>
+      subscribeToStreamCacheContext(() => {
+        activeStreamCancelRef.current?.();
+        setStream(undefined);
+        setLoading(true);
+        setError(null);
+        setCacheContextVersion((version) => version + 1);
+      }),
+    [],
+  );
   const { streamId } = useParams<{ streamId: string }>();
   const [searchParams] = useSearchParams();
   const [stream, setStream] = useState<StreamRecord | null | undefined>(undefined);
@@ -130,7 +144,12 @@ export default function EmbedStreamWidget() {
     
     let cancelled = false;
     const controller = new AbortController();
-    
+    const cancelThisFetch = () => {
+      cancelled = true;
+      controller.abort();
+    };
+    activeStreamCancelRef.current = cancelThisFetch;
+
     setLoading(true);
     setError(null);
     
@@ -152,11 +171,13 @@ export default function EmbedStreamWidget() {
       });
     
     return () => {
-      cancelled = true;
-      controller.abort();
+      cancelThisFetch();
+      if (activeStreamCancelRef.current === cancelThisFetch) {
+        activeStreamCancelRef.current = null;
+      }
     };
     // retryCount intentionally included so clicking retry re-runs the fetch.
-  }, [streamId, retryCount]);
+  }, [streamId, retryCount, cacheContextVersion]);
   
   // Setup embed accessibility
   useEmbedAccessibility({
