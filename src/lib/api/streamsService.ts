@@ -36,6 +36,36 @@ export interface StreamsFilters {
 }
 
 /**
+ * Parameters accepted by {@link getStreamsPage}. Mirrors the backend list
+ * endpoint: a keyset `cursor` (opaque, scope-bound to the requested tenant /
+ * filters / sort), a `limit`, and the `status` / `sender` / `recipient`
+ * filters. `includeTotal` asks the backend to return the total match count.
+ */
+export interface StreamsPageParams {
+  limit?: number;
+  /** Opaque cursor from a previous page's `nextCursor`; omit for page 1. */
+  cursor?: string | null;
+  /** Backend status value (lowercase, e.g. `"active"`). */
+  status?: string;
+  /** Treasury wallet that created the streams. */
+  sender?: string;
+  recipient?: string;
+  includeTotal?: boolean;
+}
+
+/**
+ * A single cursor-paged slice of the streams list. `hasMore` mirrors the
+ * backend's `has_more`, `nextCursor` its `next_cursor` (`null` when the list
+ * is exhausted), and `total` the optional `include_total` count.
+ */
+export interface StreamsPage {
+  streams: StreamRecord[];
+  hasMore: boolean;
+  nextCursor: string | null;
+  total?: number;
+}
+
+/**
  * Options accepted by streamsService read functions to configure timeout,
  * cancellation signal, and retry behavior.
  */
@@ -217,7 +247,7 @@ export function getRetryDelayMs(
 }
 
 /** Options controlling retry and timeout behaviour of {@link fetchJson}. */
-export interface FetchJsonOptions extends StreamsRequestOptions {}
+export type FetchJsonOptions = StreamsRequestOptions;
 
 /**
  * Sleeps for `ms` milliseconds, but resolves immediately if the provided
@@ -253,7 +283,7 @@ function sleepWithAbort(ms: number, signal?: AbortSignal): Promise<void> {
  * exponential backoff (capped at 8 seconds). HTTP, shape, and timeout errors
  * are propagated immediately without retrying because they are not transient.
  *
- * @param path - API path, e.g. `/streams`.
+ * @param path - API path, e.g. `/api/streams`.
  * @param init - Optional `RequestInit` merged into every fetch call.
  * @param options - Retry, timeout, and abort configuration.
  *
@@ -598,6 +628,70 @@ function validateStreamEntry(raw: unknown, path: string): StreamRecord {
   return record;
 }
 
+/**
+ * Validates a cursor-paged list envelope (`{ streams, has_more, next_cursor,
+ * total? }`) returned by the backend list endpoint. The stream rows reuse the
+ * same schema as {@link validateStreamEntries}; the pagination fields are read
+ * tolerantly so a backend that omits `has_more` still yields a usable page.
+ */
+function validateStreamsPage(raw: unknown, path: string): StreamsPage {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    throw shapeError(path, "expected a page object", [
+      `expected a page object, received ${describeValue(raw)}`,
+    ]);
+  }
+
+  const source = raw as Record<string, unknown>;
+  const streams = validateStreamEntries(source.streams, path);
+  const nextCursor =
+    typeof source.next_cursor === "string" && source.next_cursor.length > 0
+      ? source.next_cursor
+      : null;
+  const hasMore =
+    typeof source.has_more === "boolean" ? source.has_more : nextCursor !== null;
+  const total =
+    typeof source.total === "number" && Number.isFinite(source.total)
+      ? source.total
+      : undefined;
+
+  return { streams, hasMore, nextCursor, total };
+}
+
+/**
+ * Serves a deterministic page from the seeded records in mock mode. The cursor
+ * is the numeric offset of the next row, so repeated reads stay stable without
+ * a backend.
+ */
+function mockStreamsPage(params: StreamsPageParams): StreamsPage {
+  const filtered = seededStreamRecords.filter((record) => {
+    if (params.status && record.status.toLowerCase() !== params.status.toLowerCase()) {
+      return false;
+    }
+    if (params.sender && record.treasuryAddress !== params.sender) return false;
+    if (params.recipient && record.recipientAddress !== params.recipient) {
+      return false;
+    }
+    return true;
+  });
+
+  const limit =
+    params.limit !== undefined && params.limit > 0
+      ? params.limit
+      : filtered.length || 1;
+  const parsedStart = params.cursor ? Number.parseInt(params.cursor, 10) : 0;
+  const start = Number.isFinite(parsedStart) && parsedStart > 0 ? parsedStart : 0;
+  const streams = filtered.slice(start, start + limit);
+  const nextIndex = start + streams.length;
+  const hasMore = nextIndex < filtered.length;
+
+  return {
+    streams,
+    hasMore,
+    nextCursor: hasMore ? String(nextIndex) : null,
+    total: params.includeTotal ? filtered.length : undefined,
+  };
+}
+
 function applyStreamFilters(
   records: StreamRecord[],
   filters?: StreamsFilters,
@@ -671,6 +765,43 @@ export async function getStreams(
   const path = `/streams${buildStreamsQuery(filters)}`;
   const raw = await fetchJson<unknown>(path, undefined, options);
   return validateStreamEntries(raw, path);
+}
+
+/**
+ * Fetch a single cursor-paged slice of the streams list. This is the paginated
+ * counterpart of {@link getStreams}: it forwards `limit`, `cursor`, `status`,
+ * `sender` and `recipient` to the backend list endpoint and reads the
+ * `has_more` / `next_cursor` / `total` envelope.
+ *
+ * Cursors are scope-bound: a cursor issued for one set of filters is rejected
+ * by the backend (HTTP 400) if reused with different filters. Callers must
+ * reset to page 1 (omit `cursor`) whenever the filters change.
+ *
+ * @param params - Page size, cursor, and filter values.
+ * @param options - Timeout, cancellation signal, and retry configuration.
+ */
+export async function getStreamsPage(
+  params: StreamsPageParams = {},
+  options?: StreamsRequestOptions,
+): Promise<StreamsPage> {
+  if (isMockMode()) {
+    return mockStreamsPage(params);
+  }
+
+  const search = new URLSearchParams();
+  if (params.limit !== undefined && Number.isFinite(params.limit)) {
+    search.set("limit", String(params.limit));
+  }
+  if (params.cursor) search.set("cursor", params.cursor);
+  if (params.status) search.set("status", params.status);
+  if (params.sender) search.set("sender", params.sender);
+  if (params.recipient) search.set("recipient", params.recipient);
+  if (params.includeTotal) search.set("include_total", "true");
+
+  const query = search.toString();
+  const path = `/api/streams${query ? `?${query}` : ""}`;
+  const raw = await fetchJson<unknown>(path, undefined, options);
+  return validateStreamsPage(raw, path);
 }
 
 /**

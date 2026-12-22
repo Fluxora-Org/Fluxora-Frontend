@@ -27,6 +27,11 @@ import {
   useState,
 } from "react";
 import { useTreasury } from "../components/treasuryOverviewPage/useTreasury";
+import {
+  useStreamList,
+  type StreamListPageInfo,
+} from "../hooks/useStreamList";
+import { isMockMode } from "../lib/api/streamsService";
 import { useOptimisticStreams } from "../hooks/useOptimisticStreams";
 import {
   clearResolved as clearResolvedOptimistic,
@@ -85,6 +90,12 @@ export interface StreamsDataResult {
   error: string | null;
   retryCount: number;
   refetch: () => void;
+  /**
+   * Retry the read that failed. In live mode this resumes paging from the
+   * cursor that failed (preserving already-loaded rows); in mock mode it
+   * delegates to the treasury refetch.
+   */
+  retry: () => void;
   /** Refetch that also cancels any previously in-flight request. */
   refetchStreams: () => void;
   /** true when error should be hidden (AbortError from stale request). */
@@ -111,6 +122,18 @@ export interface StreamsDataResult {
   setCurrentPage: (p: number) => void;
   itemsPerPage: number;
   setItemsPerPage: (n: number) => void;
+
+  // ── Paged loading (live mode) ─────────────────────────────────────────────
+  /** True when the list is paged server-side (live) rather than sliced (mock). */
+  pagedMode: boolean;
+  /** True when the backend reported another page is available. */
+  hasMore: boolean;
+  /** True while a Load-more page is in flight. */
+  loadingMore: boolean;
+  /** Backend `include_total` count in live mode; loaded count in mock mode. */
+  totalCount: number | null;
+  /** Read the next page in live mode; a no-op in mock mode. */
+  loadMore: () => void;
 
   // ── Summary metrics ───────────────────────────────────────────────────────
   activeStreams: StreamRecord[];
@@ -169,14 +192,65 @@ export function useStreamsData(): StreamsDataResult {
   const wallet = useWallet();
   const walletAddress = wallet.address?.trim() ?? "";
 
+  // ── Filter / sort state ────────────────────────────────────────────────────
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("All");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [sortBy, setSortBy] = useState<StreamSortMode>("recent");
+
+  // ── Pagination state ───────────────────────────────────────────────────────
+  const [currentPage, setCurrentPage] = useState(1);
+  const [itemsPerPage, setItemsPerPage] = useState(10);
+
   // ── Server data ────────────────────────────────────────────────────────────
+  // Two sources, one active at a time. Mock mode keeps the original whole-list
+  // `useTreasury` fetch; live mode pages through the backend cursor API via
+  // `useStreamList`, scoped to the connected wallet (`sender`) and the status
+  // filter, requesting `itemsPerPage` rows at a time. Whichever source is
+  // inactive is kept inert so the page never issues duplicate requests.
+  const useMocks = isMockMode();
+  const liveReadsEnabled = !useMocks && !wallet.loading && walletAddress.length > 0;
+
+  const handlePageLoaded = useCallback(
+    ({ pageSize, firstPage, total }: StreamListPageInfo) => {
+      const noun = pageSize === 1 ? "stream" : "streams";
+      if (firstPage) {
+        announce(
+          total !== null
+            ? `Showing ${pageSize} of ${total} ${noun}.`
+            : `Showing ${pageSize} ${noun}.`,
+        );
+      } else {
+        announce(`Loaded ${pageSize} more ${noun}.`);
+      }
+    },
+    [announce],
+  );
+
+  const streamList = useStreamList(
+    {
+      status: statusFilter === "All" ? undefined : statusFilter.toLowerCase(),
+      sender: walletAddress || undefined,
+      limit: itemsPerPage,
+    },
+    { enabled: liveReadsEnabled, onPageLoaded: handlePageLoaded },
+  );
+
   const {
-    streams: serverStreams,
-    loading,
-    error,
-    refetch,
-    retryCount,
-  } = useTreasury();
+    streams: treasuryStreams,
+    loading: treasuryLoading,
+    error: treasuryError,
+    refetch: treasuryRefetch,
+    retryCount: treasuryRetryCount,
+  } = useTreasury(undefined, 0, useMocks);
+
+  const serverStreams = useMocks ? treasuryStreams : streamList.streams;
+  const loading = useMocks
+    ? treasuryLoading
+    : wallet.loading || streamList.loading;
+  const error = useMocks ? treasuryError : (streamList.error?.message ?? null);
+  const retryCount = useMocks ? treasuryRetryCount : 0;
+  const refetch = useMocks ? treasuryRefetch : streamList.refetch;
+  const retry = useMocks ? treasuryRefetch : streamList.retry;
 
   const { streams, pendingCount, rolledBackCount } = useOptimisticStreams({
     streams: serverStreams,
@@ -225,21 +299,12 @@ export function useStreamsData(): StreamsDataResult {
     );
   }, [refetch]);
 
-  // ── Filter / sort state ────────────────────────────────────────────────────
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>("All");
-  const [searchQuery, setSearchQuery] = useState("");
-  const [sortBy, setSortBy] = useState<StreamSortMode>("recent");
-
   const filterLabels: Record<StatusFilter, string> = {
     All: t("streams.filter.all"),
     Active: t("streams.filter.active"),
     Paused: t("streams.filter.paused"),
     Completed: t("streams.filter.completed"),
   };
-
-  // ── Pagination state ───────────────────────────────────────────────────────
-  const [currentPage, setCurrentPage] = useState(1);
-  const [itemsPerPage, setItemsPerPage] = useState(10);
 
   // ── Card UI state ──────────────────────────────────────────────────────────
   const [expandedStreamId, setExpandedStreamId] = useState<string>("");
@@ -461,8 +526,10 @@ export function useStreamsData(): StreamsDataResult {
     );
   }, [searchQuery, sortBy, statusFilter, streams]);
 
-  // Auto-clamp page when total pages shrink below currentPage.
+  // Auto-clamp page when total pages shrink below currentPage. Only relevant
+  // in mock mode, where the client slices the list into fixed pages.
   useEffect(() => {
+    if (!useMocks) return;
     const totalPages = Math.max(
       1,
       Math.ceil(visibleStreams.length / itemsPerPage),
@@ -470,12 +537,26 @@ export function useStreamsData(): StreamsDataResult {
     if (currentPage > totalPages) {
       setCurrentPage(1);
     }
-  }, [visibleStreams.length, itemsPerPage, currentPage]);
+  }, [useMocks, visibleStreams.length, itemsPerPage, currentPage]);
 
+  // In live mode the backend already pages the data, so the panel renders every
+  // loaded row (client-side search/sort still applies over the loaded pages) and
+  // "Load more" appends the next backend page. In mock mode the list is sliced
+  // into pages as before.
   const paginatedStreams = useMemo(() => {
+    if (!useMocks) return visibleStreams;
     const startIndex = (currentPage - 1) * itemsPerPage;
     return visibleStreams.slice(startIndex, startIndex + itemsPerPage);
-  }, [visibleStreams, currentPage, itemsPerPage]);
+  }, [useMocks, visibleStreams, currentPage, itemsPerPage]);
+
+  // ── Server paging (live mode) ──────────────────────────────────────────────
+  const pagedMode = !useMocks;
+  const hasMore = useMocks ? false : streamList.hasMore;
+  const loadingMore = useMocks ? false : streamList.loadingMore;
+  const totalCount = useMocks
+    ? visibleStreams.length
+    : (streamList.total ?? null);
+  const loadMore = streamList.loadMore;
 
   // ── Summary metrics ────────────────────────────────────────────────────────
   const activeStreams = streams.filter((s) => s.status === "Active");
@@ -539,7 +620,9 @@ export function useStreamsData(): StreamsDataResult {
   }, [announce, searchQuery, sortBy, statusFilter, visibleStreams.length]);
 
   // ── Abort-error guard ──────────────────────────────────────────────────────
-  const isAbortError = Boolean(error && (error as any) instanceof Error && (error as any).name === "AbortError");
+  const isAbortError = Boolean(
+    error && (error as unknown as { name?: string }).name === "AbortError",
+  );
 
   // ── Loading/error boundary helpers that Streams.tsx uses ──────────────────
   // Expose retryCount so Streams.tsx can check >= MAX_LOADING_RETRIES.
@@ -556,6 +639,7 @@ export function useStreamsData(): StreamsDataResult {
     error,
     retryCount,
     refetch,
+    retry,
     refetchStreams,
     isAbortError,
 
@@ -577,6 +661,13 @@ export function useStreamsData(): StreamsDataResult {
     setCurrentPage,
     itemsPerPage,
     setItemsPerPage,
+
+    // paged loading (live mode)
+    pagedMode,
+    hasMore,
+    loadingMore,
+    totalCount,
+    loadMore,
 
     // summary metrics
     activeStreams,

@@ -4,6 +4,7 @@ import {
   getRetryDelayMs,
   getStreamById,
   getStreams,
+  getStreamsPage,
   getTreasuryMetrics,
   StreamsServiceError,
 } from "../streamsService";
@@ -111,6 +112,124 @@ describe("streamsService live mode", () => {
     const requestedUrl = fetchMock.mock.calls[0]![0] as string;
     expect(requestedUrl).not.toContain("status=All");
     expect(requestedUrl).toContain("recipient=");
+  });
+
+  it("requests the cursor-paged list from /api/streams with the expected query params", async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse({
+        data: {
+          streams: [VALID_RECORD],
+          has_more: true,
+          next_cursor: "cursor-2",
+          total: 4,
+        },
+      }),
+    );
+
+    const result = await getStreamsPage({
+      limit: 10,
+      sender: VALID_RECORD.treasuryAddress,
+      includeTotal: true,
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0]![0]).toBe(
+      `https://api.example.test/api/streams?limit=10&sender=${encodeURIComponent(VALID_RECORD.treasuryAddress)}&include_total=true`,
+    );
+    expect(result.streams).toHaveLength(1);
+    expect(result.streams[0]!.id).toBe(VALID_RECORD.id);
+    expect(result.hasMore).toBe(true);
+    expect(result.nextCursor).toBe("cursor-2");
+    expect(result.total).toBe(4);
+  });
+
+  it("forwards cursor, status, recipient, and include_total to /api/streams", async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse({
+        data: { streams: [], has_more: false, next_cursor: null },
+      }),
+    );
+
+    await getStreamsPage({
+      limit: 2,
+      cursor: "opaque-cursor",
+      status: "active",
+      sender: "GSENDER",
+      recipient: VALID_RECIPIENT,
+      includeTotal: true,
+    });
+
+    expect(fetchMock.mock.calls[0]![0]).toBe(
+      `https://api.example.test/api/streams?limit=2&cursor=opaque-cursor&status=active&sender=GSENDER&recipient=${encodeURIComponent(VALID_RECIPIENT)}&include_total=true`,
+    );
+  });
+
+  it("derives hasMore from next_cursor when has_more is omitted", async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse({
+        data: { streams: [], next_cursor: "next-1" },
+      }),
+    );
+
+    const result = await getStreamsPage();
+
+    expect(result.hasMore).toBe(true);
+    expect(result.nextCursor).toBe("next-1");
+    expect(result.total).toBeUndefined();
+  });
+
+  it("rejects malformed paged list payloads with a shape error", async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({ data: { streams: "not-an-array", has_more: false } }),
+    );
+    await expect(getStreamsPage()).rejects.toMatchObject({ kind: "shape" });
+
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({
+        data: {
+          streams: [{ id: "STR-1", name: "Incomplete" }],
+          has_more: false,
+          next_cursor: null,
+        },
+      }),
+    );
+    await expect(getStreamsPage()).rejects.toMatchObject({ kind: "shape" });
+  });
+
+  it("propagates a scope-mismatch 400 from getStreamsPage", async () => {
+    fetchMock.mockResolvedValue(
+      new Response("cursor does not match", {
+        status: 400,
+        statusText: "Bad Request",
+      }),
+    );
+
+    await expect(
+      getStreamsPage({ cursor: "stale", status: "active" }),
+    ).rejects.toMatchObject({ kind: "http", status: 400 });
+  });
+
+  it("forwards AbortSignal to fetch for getStreamsPage", async () => {
+    fetchMock.mockImplementation((_url, init) => {
+      return new Promise((_resolve, reject) => {
+        if (init?.signal?.aborted) {
+          reject(new DOMException("Aborted", "AbortError"));
+          return;
+        }
+        init?.signal?.addEventListener("abort", () => {
+          reject(new DOMException("Aborted", "AbortError"));
+        });
+      });
+    });
+    const controller = new AbortController();
+
+    const promise = getStreamsPage(
+      { limit: 10, sender: "GSENDER" },
+      { signal: controller.signal },
+    );
+    controller.abort();
+
+    await expect(promise).rejects.toMatchObject({ name: "AbortError" });
   });
 
   it("propagates HTTP errors as StreamsServiceError", async () => {
@@ -586,6 +705,39 @@ describe("streamsService mock mode", () => {
 
     const withdrawable = metrics.find((m) => m.label === "Withdrawable")!;
     expect(withdrawable.value).toMatch(/^[\d,.]+ USDC$/);
+  });
+
+  it("serves deterministic pages of seeded streams in mock mode", async () => {
+    const first = await getStreamsPage({ limit: 2, includeTotal: true });
+    expect(first.streams).toEqual(streamRecords.slice(0, 2));
+    expect(first.hasMore).toBe(true);
+    expect(first.nextCursor).toBe("2");
+    expect(first.total).toBe(streamRecords.length);
+
+    const second = await getStreamsPage({ limit: 2, cursor: "2" });
+    expect(second.streams).toEqual(streamRecords.slice(2, 4));
+    expect(second.nextCursor).toBe(second.hasMore ? "4" : null);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("filters mock-mode pages by lowercase status, sender, and recipient", async () => {
+    const seed = streamRecords.find((record) => record.status === "Active")!;
+    const page = await getStreamsPage({
+      status: "active",
+      sender: seed.treasuryAddress,
+      recipient: seed.recipientAddress,
+      includeTotal: true,
+    });
+    expect(page.streams.length).toBeGreaterThan(0);
+    expect(
+      page.streams.every(
+        (record) =>
+          record.status === "Active" &&
+          record.treasuryAddress === seed.treasuryAddress &&
+          record.recipientAddress === seed.recipientAddress,
+      ),
+    ).toBe(true);
+    expect(page.total).toBe(page.streams.length);
   });
 
   it("filters seeded streams by recipient and treasury filters", async () => {

@@ -811,6 +811,7 @@ export default function Streams() {
     error,
     retryCount,
     refetch,
+    retry,
     refetchStreams,
     isAbortError,
     statusFilter,
@@ -826,6 +827,11 @@ export default function Streams() {
     setCurrentPage,
     itemsPerPage,
     setItemsPerPage,
+    pagedMode,
+    hasMore,
+    loadingMore,
+    totalCount,
+    loadMore,
     activeStreams,
     monthlyOutflow,
     withdrawableNow,
@@ -834,6 +840,7 @@ export default function Streams() {
     showZeroAccrual,
     zeroAccrualReason,
     effectiveExpandedId,
+    expandedStreamId,
     setExpandedStreamId,
     selectedStreamId,
     setSelectedStreamId,
@@ -1136,9 +1143,12 @@ export default function Streams() {
     [addToast],
   );
 
-  const handleToggleStreamCard = useCallback((id: string) => {
-    setExpandedStreamId(((current: string) => (current === id ? "" : id)) as any);
-  }, [setExpandedStreamId]);
+  const handleToggleStreamCard = useCallback(
+    (id: string) => {
+      setExpandedStreamId(expandedStreamId === id ? "" : id);
+    },
+    [expandedStreamId, setExpandedStreamId],
+  );
 
   const handleSelectStreamCard = useCallback(
     (id: string) => {
@@ -1199,7 +1209,7 @@ export default function Streams() {
   // ── Render ─────────────────────────────────────────────────────────────────
 
   if (loading || (visibleError && retryCount >= MAX_LOADING_RETRIES)) {
-    return <StreamsLoading retryCount={retryCount} onRetry={refetchStreams} />;
+    return <StreamsLoading retryCount={retryCount} onRetry={retry} />;
   }
 
   if (visibleError) {
@@ -1213,7 +1223,7 @@ export default function Streams() {
         <button
           type="button"
           className="streams-primary-button"
-          onClick={refetchStreams}
+          onClick={retry}
         >
           Try again
         </button>
@@ -1412,6 +1422,11 @@ export default function Streams() {
             currentPage={currentPage}
             itemsPerPage={itemsPerPage}
             totalItems={visibleStreams.length}
+            pagedMode={pagedMode}
+            hasMore={hasMore}
+            loadingMore={loadingMore}
+            totalCount={totalCount}
+            onLoadMore={loadMore}
             paginatedStreams={paginatedStreams}
             effectiveExpandedId={effectiveExpandedId}
             selectedStreamId={selectedStreamId}

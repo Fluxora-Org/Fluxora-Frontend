@@ -46,6 +46,11 @@ The application avoids a single monolithic state store (like Redux) in favor of 
     *   **Where it lives:** `src/theme/ThemeProvider.tsx` and persisted in Local Storage.
     *   **Rules:** Consumed globally via Context.
 
+9.  **Paged Streams Data (`useStreamList`)**
+    *   **What it owns:** The cursor-paged slice of the Streams page data in live mode — the accumulated `StreamRecord[]`, the opaque `nextCursor`, `hasMore`, and the backend `include_total` count.
+    *   **Where it lives:** `src/hooks/useStreamList.ts`, backed by `getStreamsPage` in `src/lib/api/streamsService.ts`. `useStreamsData` (`src/pages/useStreamsData.ts`) consumes it and hands the loaded rows plus `loadMore` to `StreamsListPanel`.
+    *   **Rules:** In live mode the Streams page requests one page at a time (`/api/streams?limit=&sender=…`) and appends via a "Load more" control. The query is scoped by the connected wallet (`sender`), the status filter (lowercase backend values), and `limit`; changing any of them — or the account — restarts paging from page 1 and aborts the in-flight request. A scope-mismatch `400` on a reused cursor restarts from page 1 instead of surfacing an error. Text search and sort remain client-side over the loaded pages. Mock mode (`isMockMode()`) keeps the original whole-list `useTreasury` fetch, so `useStreamList` stays disabled there.
+
 ## Guidance for New State
 
 When introducing new state, follow this decision tree to place it in the correct mechanism:
