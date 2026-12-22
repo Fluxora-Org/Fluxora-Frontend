@@ -13,7 +13,9 @@ import { useOnlineStatus } from "../hooks/useOnlineStatus";
 import { useToast } from "../components/toast/ToastProvider";
 import { formatAssetAmount } from "../lib/formatters";
 import type { StreamRecord } from "../data/streamRecords";
-import { withdraw } from "../lib/stellar/tx";
+import { withdraw, TransactionError } from "../lib/stellar/tx";
+import { getTransactionErrorKey } from "../lib/stellar/errorMessages";
+import { logger } from "../lib/logger";
 import { getStreamStatusNotificationContent } from "../components/ToastNotification";
 import { TransactionReceiptPreview } from "../components/receipt/TransactionReceiptPreview";
 import {
@@ -435,10 +437,15 @@ export default function Recipient() {
       });
       timerRef.current = setTimeout(() => setTxState("idle"), 5000);
     } catch (err: unknown) {
-      const error = err as Error;
+      let message = t("txError.unknown");
+      if (typeof TransactionError === "function" && err instanceof TransactionError) {
+        message = t(getTransactionErrorKey(err), err.params);
+      } else {
+        logger.error("Withdrawal failed", err);
+      }
       setTxState("error");
-      setErrorMsg(error.message || "Withdrawal failed.");
-      addToast(`Withdrawal failed: ${error.message || error}`, "error", {
+      setErrorMsg(message);
+      addToast(t("txError.withdrawal.failed", { message }), "error", {
         timeout: 0,
         persist: { kind: "transaction-failed" },
       });
