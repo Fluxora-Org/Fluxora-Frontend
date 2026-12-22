@@ -81,25 +81,32 @@ export default function WalletStatus({
         <span
           role="status"
           aria-label={`Active network: Wrong Network`}
-          className="flex items-center gap-1.5 px-3 h-8 rounded-full text-xs font-semibold bg-red-500/20 text-red-400 border border-red-500/40"
+          className="flex items-center gap-1.5 px-3 h-8 rounded-full text-xs font-semibold border"
+          style={{
+            backgroundColor: "var(--status-error-bg)",
+            color: "var(--status-error)",
+            borderColor: "color-mix(in srgb, var(--status-error) 40%, transparent)",
+          }}
         >
-          <span className="w-2 h-2 rounded-full bg-red-400" aria-hidden="true" />
+          <span className="w-2 h-2 rounded-full" style={{ backgroundColor: "var(--status-error)" }} aria-hidden="true" />
           Wrong Network
         </span>
       ) : (
         <span
           role="status"
           aria-label={`Active network: ${networkLabel}`}
-          className={`flex items-center gap-1.5 px-3 h-8 rounded-full text-xs font-semibold border ${
-            isTestnet
-              ? "bg-amber-400/15 text-amber-300 border-amber-400/30"
-              : "bg-emerald-400/15 text-emerald-300 border-emerald-400/30"
-          }`}
+          className="flex items-center gap-1.5 px-3 h-8 rounded-full text-xs font-semibold border"
+          style={{
+            backgroundColor: isTestnet ? "var(--status-warning-bg)" : "var(--status-success-bg)",
+            color: isTestnet ? "var(--status-warning)" : "var(--status-success)",
+            borderColor: isTestnet
+              ? "color-mix(in srgb, var(--status-warning) 35%, transparent)"
+              : "color-mix(in srgb, var(--status-success) 35%, transparent)",
+          }}
         >
           <span
-            className={`w-2 h-2 rounded-full ${
-              isTestnet ? "bg-amber-300" : "bg-emerald-400"
-            }`}
+            className="w-2 h-2 rounded-full"
+            style={{ backgroundColor: isTestnet ? "var(--status-warning)" : "var(--status-success)" }}
             aria-hidden="true"
           />
           {isTestnet ? "Testnet" : "Mainnet"}
@@ -115,7 +122,7 @@ export default function WalletStatus({
           aria-label={`Wallet ${truncate(address)} on ${networkLabel}. Open wallet options.`}
           className={`flex items-center gap-2 px-3 h-9 rounded-full bg-[var(--surface)] border border-[var(--border)] text-sm font-medium text-[var(--text)] cursor-pointer transition-colors hover:border-[var(--accent)]/50 ${focusRingClassName}`}
         >
-          <span className="w-2 h-2 rounded-full bg-emerald-400" />
+          <span className="w-2 h-2 rounded-full" style={{ backgroundColor: "var(--status-success)" }} />
           <span className="font-mono text-xs">{truncate(address)}</span>
           <ChevronDown
             size={16}
@@ -131,7 +138,7 @@ export default function WalletStatus({
               className={`flex items-center gap-2.5 w-full px-3 py-2 text-sm text-[var(--text)] rounded-lg hover:bg-[var(--surface)] transition-colors ${focusRingClassName}`}
             >
               {copied ? (
-                <Check size={16} className="text-emerald-400" />
+                <Check size={16} style={{ color: "var(--status-success)" }} />
               ) : (
                 <Copy size={16} />
               )}
@@ -156,7 +163,8 @@ export default function WalletStatus({
             <button
               role="menuitem"
               onClick={() => { setOpen(false); onDisconnect?.(); }}
-              className={`flex items-center gap-2.5 w-full px-3 py-2 text-sm text-red-400 rounded-lg hover:bg-[var(--surface)] transition-colors ${focusRingClassName}`}
+              className={`flex items-center gap-2.5 w-full px-3 py-2 text-sm rounded-lg hover:bg-[var(--surface)] transition-colors ${focusRingClassName}`}
+              style={{ color: "var(--status-error)" }}
             >
               <LogOut size={16} />
               Disconnect
