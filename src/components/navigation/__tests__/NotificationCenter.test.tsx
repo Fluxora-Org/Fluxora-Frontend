@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   recordNotification,
   resetNotificationHistoryForTests,
@@ -17,6 +17,10 @@ beforeEach(() => {
   favicon.rel = "icon";
   favicon.href = "/Icon.svg";
   document.head.appendChild(favicon);
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 describe("NotificationCenter", () => {
@@ -165,5 +169,38 @@ describe("NotificationCenter", () => {
       "false",
     );
     expect(screen.getByRole("status")).toHaveTextContent("You have no unread notifications.");
+  });
+
+  it("updates relative timestamps while the panel is open and stops timers when closed", () => {
+    vi.useFakeTimers();
+    const initialTime = new Date(2026, 5, 1, 23, 59, 0);
+    vi.setSystemTime(initialTime);
+
+    recordNotification({ message: "Midnight event", variant: "success" });
+    render(<NotificationCenter />);
+
+    // No interval runs while the panel is closed.
+    expect(vi.getTimerCount()).toBe(0);
+
+    const trigger = screen.getByRole("button", { name: /notifications/i });
+    fireEvent.click(trigger);
+
+    const panel = screen.getByRole("region", { name: /notification history/i });
+    const timeEl = panel.querySelector("time");
+    expect(timeEl).not.toBeNull();
+    expect(timeEl).toHaveAttribute("dateTime", initialTime.toISOString());
+    expect(timeEl).toHaveTextContent("Today");
+    expect(vi.getTimerCount()).toBeGreaterThan(0);
+
+    act(() => {
+      vi.advanceTimersByTime(2 * 60_000);
+    });
+
+    expect(timeEl).toHaveTextContent("Yesterday");
+    expect(timeEl).toHaveAttribute("dateTime", initialTime.toISOString());
+
+    // Closing the panel stops the ticking interval.
+    fireEvent.click(trigger);
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

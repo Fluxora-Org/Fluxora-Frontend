@@ -7,8 +7,10 @@ import {
   useNotificationAccountSync,
   useNotificationHistory,
   type NotificationAccountContext,
+  type NotificationHistoryEntry,
   type NotificationKind,
 } from "../../lib/notificationHistory";
+import { useTickingNow } from "../../hooks/useTickingNow";
 import { formatBadgeCount, useFaviconBadge } from "../../utils/faviconBadge";
 import { getRelativeTime } from "../../lib/timePresentation";
 import "./NotificationCenter.css";
@@ -19,6 +21,51 @@ const KIND_LABELS: Record<NotificationKind, string> = {
   "transaction-confirmed": "Transaction confirmed",
   "transaction-failed": "Transaction failed",
 };
+
+function NotificationList({
+  entries,
+}: {
+  entries: readonly NotificationHistoryEntry[];
+}) {
+  const now = useTickingNow({ precision: "minute" });
+  const baseDate = new Date(now);
+
+  return (
+    <ul className="notification-center__list">
+      {entries.map((entry) => (
+        <li
+          key={entry.id}
+          className={`notification-center__item${entry.read ? "" : " notification-center__item--unread"}`}
+        >
+          <div className="notification-center__item-header">
+            <span className="notification-center__kind">
+              {KIND_LABELS[entry.kind]}
+            </span>
+            <time dateTime={new Date(entry.timestamp).toISOString()}>
+              {getRelativeTime(entry.timestamp, baseDate)}
+            </time>
+          </div>
+          <p className="notification-center__message">{entry.message}</p>
+          {entry.reference && (
+            <p className="notification-center__reference">
+              {entry.reference}
+            </p>
+          )}
+          {!entry.read && (
+            <button
+              type="button"
+              className="notification-center__action"
+              aria-label={`Mark "${entry.message}" as read`}
+              onClick={() => markNotificationRead(entry.id)}
+            >
+              Mark as read
+            </button>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 export function NotificationCenter({
   address = null,
@@ -123,39 +170,7 @@ export function NotificationCenter({
           {entries.length === 0 ? (
             <p className="notification-center__empty">No notifications yet.</p>
           ) : (
-            <ul className="notification-center__list">
-              {entries.map((entry) => (
-                <li
-                  key={entry.id}
-                  className={`notification-center__item${entry.read ? "" : " notification-center__item--unread"}`}
-                >
-                  <div className="notification-center__item-header">
-                    <span className="notification-center__kind">
-                      {KIND_LABELS[entry.kind]}
-                    </span>
-                    <time dateTime={new Date(entry.timestamp).toISOString()}>
-                      {getRelativeTime(entry.timestamp)}
-                    </time>
-                  </div>
-                  <p className="notification-center__message">{entry.message}</p>
-                  {entry.reference && (
-                    <p className="notification-center__reference">
-                      {entry.reference}
-                    </p>
-                  )}
-                  {!entry.read && (
-                    <button
-                      type="button"
-                      className="notification-center__action"
-                      aria-label={`Mark "${entry.message}" as read`}
-                      onClick={() => markNotificationRead(entry.id)}
-                    >
-                      Mark as read
-                    </button>
-                  )}
-                </li>
-              ))}
-            </ul>
+            <NotificationList entries={entries} />
           )}
         </div>
       )}
