@@ -18,6 +18,8 @@ import userEvent from "@testing-library/user-event";
 import { VoiceMicButton } from "../VoiceMicButton";
 import * as VoiceContextModule from "../VoiceContext";
 import type { VoiceContextValue, VoiceState } from "../voiceTypes";
+import { VOICE_STATUS_HEX, VOICE_STATUS_TOKENS } from "../voiceStatusTokens";
+import { contrastRatio, THEME_BACKGROUNDS } from "../../../utils/contrastUtils";
 
 // ─── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -440,4 +442,50 @@ describe("Criterion 4 — Stopping capture reachable by keyboard", () => {
     render(<VoiceMicButton variant="navbar" />);
     expect(screen.getByRole("button")).toBeDisabled();
   });
+});
+
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// Theme tokens + contrast (issue #2288)
+// ═══════════════════════════════════════════════════════════════════════════════
+
+describe("VoiceMicButton — theme tokens and contrast", () => {
+  const PALETTE_CLASS =
+    /(?<![\w-])(?:bg|text|border|ring|shadow|from|to|via)-(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose|black|white)(?:-\d+)?(?:\/\d+)?(?![\w-])/;
+
+  it("renders only design-token classes (no Tailwind palette colours)", () => {
+    for (const state of Object.keys(VOICE_STATUS_TOKENS) as VoiceState[]) {
+      mockCtx({ state, isSupported: state !== "unsupported-browser" });
+      const { container, unmount } = render(<VoiceMicButton variant="navbar" />);
+      const classNames = Array.from(container.querySelectorAll("*"))
+        .map((el) => el.getAttribute("class") ?? "")
+        .join(" ");
+      expect(classNames, state).not.toMatch(PALETTE_CLASS);
+      unmount();
+
+      mockCtx({ state, isSupported: state !== "unsupported-browser" });
+      const sidebar = render(<VoiceMicButton variant="sidebar" />);
+      const sidebarClasses = Array.from(sidebar.container.querySelectorAll("*"))
+        .map((el) => el.getAttribute("class") ?? "")
+        .join(" ");
+      expect(sidebarClasses, `${state} sidebar`).not.toMatch(PALETTE_CLASS);
+      sidebar.unmount();
+    }
+  });
+
+  it.each(Object.keys(VOICE_STATUS_TOKENS) as VoiceState[])(
+    "state=%s status colour meets 4.5:1 in light and dark themes",
+    (state) => {
+      const { tone } = VOICE_STATUS_TOKENS[state];
+      if (tone === "neutral") return;
+      for (const theme of ["light", "dark"] as const) {
+        const ratio = contrastRatio(
+          VOICE_STATUS_HEX[theme][tone],
+          THEME_BACKGROUNDS[theme],
+        );
+        expect(ratio, `${state} in ${theme}`).not.toBeNull();
+        expect(ratio as number).toBeGreaterThanOrEqual(4.5);
+      }
+    },
+  );
 });

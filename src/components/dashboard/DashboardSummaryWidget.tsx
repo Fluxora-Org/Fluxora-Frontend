@@ -31,10 +31,10 @@ export default function DashboardSummaryWidget({
   const { t } = useI18n();
   // Each card resolves on its own: the count needs only `streams`, and the
   // two amounts are already derived in the parent, so none of them wait on a
-  // sibling widget. The placeholders below are the pre-existing dashboard
-  // semantics — an absent number reads as missing rather than as zero.
-  const streamCountValue = streamCount > 0 ? String(streamCount) : "--";
-  const totalStreamingValue = totalStreaming > 0 ? formatUsdc(totalStreaming) : "-- USDC";
+  // sibling widget. Placeholders mean "not known yet"; once loading finishes a
+  // real zero is a value and must render as `0` / `0.00 USDC`.
+  const streamCountValue = loading ? "--" : String(streamCount);
+  const totalStreamingValue = loading ? "-- USDC" : formatUsdc(totalStreaming);
   const withdrawableValue = withdrawable !== null ? formatUsdc(withdrawable) : "-- USDC";
 
   return (

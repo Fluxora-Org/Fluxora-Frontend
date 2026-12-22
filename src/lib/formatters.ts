@@ -34,6 +34,60 @@
 
 // ─── Locale Resolution ───────────────────────────────────────────────────────
 
+let activeFormattingLocale: string | null = null;
+
+function mapAppLocaleToBcp47(locale: string): string {
+  const lower = locale.toLowerCase();
+  const nav =
+    typeof navigator !== "undefined" && typeof navigator.language === "string"
+      ? navigator.language
+      : "";
+  const navLower = nav.toLowerCase();
+
+  if (lower === "zx") return "en-US";
+  if (lower === "es") {
+    if (navLower.startsWith("es") && nav) return nav;
+    return "es-ES";
+  }
+  if (lower === "en") {
+    if (navLower.startsWith("en") && nav) return nav;
+    return "en-US";
+  }
+  return locale;
+}
+
+/**
+ * Set the active formatting locale used by number/date formatters.
+ * Pass `null` to clear the app-selected locale and fall back to the browser
+ * locale (`navigator.language`) and then `en-US`.
+ */
+export function setFormattingLocale(locale: string | null): void {
+  if (locale == null) {
+    activeFormattingLocale = null;
+    return;
+  }
+
+  const mapped = mapAppLocaleToBcp47(locale);
+  try {
+    if (Intl.NumberFormat.supportedLocalesOf([mapped]).length > 0) {
+      activeFormattingLocale = mapped;
+      return;
+    }
+  } catch {
+    // Fall through and clear invalid locale.
+  }
+
+  activeFormattingLocale = null;
+}
+
+/**
+ * Returns the active app-selected formatting locale, or `null` when formatters
+ * should fall back to the browser locale.
+ */
+export function getFormattingLocale(): string | null {
+  return activeFormattingLocale;
+}
+
 /**
  * Locale explicitly selected in the app (e.g. via the language picker), or
  * `null` to fall back to `navigator.language`.
@@ -108,6 +162,10 @@ function isSupportedLocale(locale: string): boolean {
  * Resolve the user's preferred locale with a safe fallback chain:
  * explicitly-set formatting locale → `navigator.language` → `"en-US"`.
  *
+ * Prefers the app-selected formatting locale (when set and valid), then reads
+ * `navigator.language` and validates it by attempting to construct an
+ * `Intl.NumberFormat`. If the locale is unavailable in the runtime's ICU data
+ * or is malformed, returns `"en-US"` instead.
  * Each candidate is validated against `Intl.NumberFormat.supportedLocalesOf`;
  * unsupported or malformed locales are skipped.
  */
@@ -119,6 +177,15 @@ export function resolveLocale(): string {
     } catch {
       // Fall through to navigator.language.
     }
+  }
+
+  try {
+    if (activeFormattingLocale) {
+      new Intl.NumberFormat(activeFormattingLocale);
+      return activeFormattingLocale;
+    }
+  } catch {
+    activeFormattingLocale = null;
   }
 
   try {

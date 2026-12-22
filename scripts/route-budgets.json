@@ -4,6 +4,7 @@
   "app-stream-detail": 15360,
   "app-recipient": 20480,
   "app-treasury": 15360,
+  "app-admin": 15360,
   "app-empty-state-demo": 5120,
   "app-embed-stream": 10240
 }
