@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useParams, Link, useSearchParams } from "react-router-dom";
 import { getStreamById } from "../lib/api/streamsService";
+import { subscribeToStreamCacheContext } from "../lib/api/streamCache";
 import type { StreamRecord } from "../data/streamRecords";
 import { verifyStreamOnChain, type StreamVerification } from "../lib/stellar/read";
 import { formatAssetAmount } from "../lib/formatters";
@@ -241,6 +242,18 @@ const FALLBACK_STREAM_LOAD_ERROR: string = en["streamDetail.error.fallbackMessag
  * - **success**   – full single stream detail layout
  */
 export default function StreamDetail() {
+  const [cacheContextVersion, setCacheContextVersion] = useState(0);
+  useEffect(
+    () =>
+      subscribeToStreamCacheContext(() => {
+        activeCancelRef.current?.();
+        setStream(undefined);
+        setLoading(true);
+        setError(null);
+        setCacheContextVersion((version) => version + 1);
+      }),
+    [],
+  );
   const { t } = useI18n();
   const { streamId } = useParams<{ streamId: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -471,7 +484,7 @@ export default function StreamDetail() {
         activeCancelRef.current = null;
       }
     };
-  }, [streamId, isCompareMode]);
+  }, [streamId, isCompareMode, cacheContextVersion]);
 
   // Best-effort, read-only verification. It never delays the API-backed page.
   useEffect(() => {

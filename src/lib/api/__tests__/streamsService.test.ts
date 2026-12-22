@@ -8,6 +8,7 @@ import {
   StreamsServiceError,
 } from "../streamsService";
 import { streamRecords } from "../../../data/streamRecords";
+import { invalidateStreamCache, setStreamCacheAccountContext } from "../streamCache";
 
 const VALID_RECIPIENT = `G${"A".repeat(55)}`;
 
@@ -57,6 +58,8 @@ describe("streamsService live mode", () => {
     vi.stubEnv("VITE_API_URL", "https://api.example.test");
     fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
+    setStreamCacheAccountContext(null, null);
+    invalidateStreamCache();
   });
 
   afterEach(() => {
@@ -155,6 +158,151 @@ describe("streamsService live mode", () => {
     expect(fetchMock.mock.calls[0]![0]).toBe(
       "https://api.example.test/streams/STR%2F1%3F",
     );
+  });
+
+  it("revalidates a public stream with If-None-Match and reuses the record on 304", async () => {
+    const record = { ...VALID_RECORD, id: "STR-ETAG" };
+    fetchMock
+      .mockResolvedValueOnce(
+        jsonResponse(
+          { data: record },
+          {
+            headers: {
+              "Content-Type": "application/json",
+              ETag: '"stream-v1"',
+              "Cache-Control": "public, max-age=0",
+            },
+          },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(null, {
+          status: 304,
+          headers: { "Cache-Control": "public, max-age=20" },
+        }),
+      );
+
+    const first = await getStreamById("STR-ETAG");
+    const second = await getStreamById("STR-ETAG");
+
+    expect(first?.id).toBe("STR-ETAG");
+    expect(second).toEqual(first);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[1]![1]).toEqual(
+      expect.objectContaining({
+        headers: expect.objectContaining({ "If-None-Match": '"stream-v1"' }),
+      }),
+    );
+
+    await getStreamById("STR-ETAG");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the previous cache policy when a 304 omits Cache-Control", async () => {
+    fetchMock
+      .mockResolvedValueOnce(
+        jsonResponse(
+          { data: { ...VALID_RECORD, id: "STR-304-HEADERS" } },
+          {
+            headers: {
+              "Content-Type": "application/json",
+              ETag: '"stream-304-v1"',
+              "Cache-Control": "public, max-age=0",
+            },
+          },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(null, {
+          status: 304,
+          headers: { ETag: '"stream-304-v1"' },
+        }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse(
+          { data: { ...VALID_RECORD, id: "STR-304-HEADERS", name: "Refreshed" } },
+          {
+            headers: {
+              "Content-Type": "application/json",
+              ETag: '"stream-304-v2"',
+              "Cache-Control": "public, max-age=20",
+            },
+          },
+        ),
+      );
+
+    await getStreamById("STR-304-HEADERS");
+    await getStreamById("STR-304-HEADERS");
+    await getStreamById("STR-304-HEADERS");
+
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock.mock.calls[1]![1]).toEqual(
+      expect.objectContaining({
+        headers: expect.objectContaining({ "If-None-Match": '"stream-304-v1"' }),
+      }),
+    );
+    expect(fetchMock.mock.calls[2]![1]).toEqual(
+      expect.objectContaining({
+        headers: expect.objectContaining({ "If-None-Match": '"stream-304-v1"' }),
+      }),
+    );
+  });
+
+  it("does not retain private no-store stream responses or send their ETags later", async () => {
+    fetchMock
+      .mockResolvedValueOnce(
+        jsonResponse(
+          { data: { ...VALID_RECORD, id: "STR-PRIVATE", name: "Private v1" } },
+          {
+            headers: {
+              "Content-Type": "application/json",
+              ETag: '"private-v1"',
+              "Cache-Control": "private, no-store",
+            },
+          },
+        ),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse(
+          { data: { ...VALID_RECORD, id: "STR-PRIVATE", name: "Private v2" } },
+          {
+            headers: {
+              "Content-Type": "application/json",
+              "Cache-Control": "private, no-store",
+            },
+          },
+        ),
+      );
+
+    await expect(getStreamById("STR-PRIVATE")).resolves.toMatchObject({ name: "Private v1" });
+    await expect(getStreamById("STR-PRIVATE")).resolves.toMatchObject({ name: "Private v2" });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[1]![1]).not.toEqual(
+      expect.objectContaining({
+        headers: expect.objectContaining({ "If-None-Match": '"private-v1"' }),
+      }),
+    );
+  });
+
+  it("deduplicates concurrent single-stream reads", async () => {
+    let resolveResponse!: (response: Response) => void;
+    fetchMock.mockImplementation(
+      () => new Promise<Response>((resolve) => {
+        resolveResponse = resolve;
+      }),
+    );
+
+    const first = getStreamById("STR-CONCURRENT");
+    const second = getStreamById("STR-CONCURRENT");
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    resolveResponse(jsonResponse({ data: { ...VALID_RECORD, id: "STR-CONCURRENT" } }));
+    await expect(Promise.all([first, second])).resolves.toEqual([
+      expect.objectContaining({ id: "STR-CONCURRENT" }),
+      expect.objectContaining({ id: "STR-CONCURRENT" }),
+    ]);
   });
 
   it("returns null when getStreamById receives a 404", async () => {
