@@ -6,6 +6,11 @@
  */
 
 import { isValidStellarAddress } from '../../lib/stellar';
+import {
+  multiplyAmountStrings,
+  compareAmountStrings,
+  formatAmountString,
+} from '../../lib/amountPrecision';
 import type {
   CanonicalHeader,
   ColumnMapping,
@@ -241,6 +246,32 @@ export function validateRow(row: Omit<CsvRow, 'id' | 'rowNumber' | 'status' | 'f
     errors.duration_days = 'Duration must be 1–3,650 days';
   } else if (duration > 3_650) {
     errors.duration_days = 'Duration must be 1–3,650 days';
+  }
+
+  // Cross-field: deposit must be >= rate × duration.
+  // Only run when all three individual fields individually pass validation so
+  // the error message can safely reference the required amount. A deposit above
+  // the requirement is allowed (the stream simply has a buffer).
+  if (
+    !errors.deposit_amount &&
+    !errors.accrual_rate_per_day &&
+    !errors.duration_days
+  ) {
+    const requiredDeposit = multiplyAmountStrings(
+      row.accrualRatePerDay.replace(/,/g, ''),
+      row.durationDays.replace(/,/g, ''),
+      2,
+    );
+    const depositNorm = row.depositAmount.replace(/,/g, '');
+    if (compareAmountStrings(depositNorm, requiredDeposit) < 0) {
+      // Format with thousands separators for readability in the error message.
+      const formatted = formatAmountString(requiredDeposit, 2);
+      const [intPart, fracPart] = formatted.split('.');
+      const intWithCommas = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+      const displayAmount = `${intWithCommas}.${fracPart}`;
+      errors.deposit_amount =
+        `Deposit must be at least ${displayAmount} USDC (rate × duration)`;
+    }
   }
 
   return {
