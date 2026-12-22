@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useParams, Link, useSearchParams } from "react-router-dom";
-import { getStreamById } from "../lib/api/streamsService";
+import { getStreamById, getStreamJsonLd, StreamsServiceError } from "../lib/api/streamsService";
 import type { StreamRecord } from "../data/streamRecords";
 import { verifyStreamOnChain, type StreamVerification } from "../lib/stellar/read";
 import { formatAssetAmount } from "../lib/formatters";
@@ -14,7 +14,7 @@ import { usePresenceViewers } from "../hooks/usePresenceViewers";
 import { PresenceBadge, PresenceCursorOverlay } from "../components/presence";
 import { useWallet } from "../components/wallet-connect/Walletcontext";
 import { StreamOGPreviewModal } from "../components/StreamOGPreviewModal";
-import { Calendar, Pause, Share2, XCircle } from "lucide-react";
+import { Calendar, Download, Pause, Share2, XCircle } from "lucide-react";
 import { downloadStreamIcs } from "../lib/icsExport";
 import { ConfirmModal } from "../components/common/ConfirmModal";
 import RequireWalletAction from "../components/RequireWalletAction";
@@ -65,6 +65,11 @@ const CONTRACT_CATEGORY_I18N_KEYS = {
   state: "streamDetail.error.contract.state",
   unknown: "streamDetail.error.contract.unknown",
 } as const;
+
+function sanitizeStreamIdForFilename(id: string): string {
+  const cleaned = id.trim().replace(/[^A-Za-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "");
+  return cleaned || "stream";
+}
 
 function mapStreamActionError(
   err: unknown,
@@ -256,6 +261,12 @@ export default function StreamDetail() {
 
   const [isOgModalOpen, setIsOgModalOpen] = useState(false);
   const [calendarStatus, setCalendarStatus] = useState("");
+  const [jsonLdExporting, setJsonLdExporting] = useState(false);
+  const [jsonLdToast, setJsonLdToast] = useState<{
+    message: string;
+    variant: "success" | "error";
+    retryable: boolean;
+  } | null>(null);
   const shareTriggerRef = useRef<HTMLButtonElement>(null);
   const [stream, setStream] = useState<StreamRecord | null | undefined>(
     undefined,
@@ -286,6 +297,57 @@ export default function StreamDetail() {
     streams: serverStreams,
   });
   const displayStream = optimisticStreams[0] ?? stream;
+
+  const handleDownloadJsonLd = async () => {
+    const target = displayStream ?? stream;
+    if (!target || jsonLdExporting) return;
+
+    setJsonLdExporting(true);
+    setJsonLdToast(null);
+
+    try {
+      const jsonLdDocument = await getStreamJsonLd(target.id);
+      if (!jsonLdDocument) {
+        setJsonLdToast({
+          message: t("streamDetail.exportJsonLd.notFound"),
+          variant: "error",
+          retryable: false,
+        });
+        return;
+      }
+
+      const blob = new Blob([JSON.stringify(jsonLdDocument, null, 2)], {
+        type: "application/ld+json;charset=utf-8",
+      });
+      const url = URL.createObjectURL(blob);
+      try {
+        const link = window.document.createElement("a");
+        link.href = url;
+        link.download = `fluxora-stream-${sanitizeStreamIdForFilename(target.id)}.jsonld`;
+        window.document.body.appendChild(link);
+        link.click();
+        window.document.body.removeChild(link);
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+
+      setJsonLdToast({
+        message: t("streamDetail.exportJsonLd.success"),
+        variant: "success",
+        retryable: false,
+      });
+    } catch (err) {
+      const retryable =
+        !(err instanceof StreamsServiceError) || err.kind === "network" || err.kind === "timeout";
+      setJsonLdToast({
+        message: t("streamDetail.exportJsonLd.error"),
+        variant: "error",
+        retryable,
+      });
+    } finally {
+      setJsonLdExporting(false);
+    }
+  };
 
   const txSubmission = useTransactionSubmission({
     submit: async () => {
@@ -964,6 +1026,37 @@ export default function StreamDetail() {
         >
           <button
             type="button"
+            onClick={handleDownloadJsonLd}
+            disabled={jsonLdExporting}
+            aria-busy={jsonLdExporting}
+            data-testid="download-jsonld-btn"
+            aria-label={t("streamDetail.exportJsonLd.ariaLabel", { name: stream.name })}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "0.5rem",
+              padding: "0.5rem 1rem",
+              borderRadius: "8px",
+              border: "1px solid var(--color-border, #e5e7eb)",
+              background: "var(--color-surface-1, #fff)",
+              color: "var(--color-text-primary, #111827)",
+              fontSize: "0.875rem",
+              fontWeight: 600,
+              cursor: jsonLdExporting ? "wait" : "pointer",
+              opacity: jsonLdExporting ? 0.6 : 1,
+              boxShadow: "0 1px 2px rgba(0, 0, 0, 0.05)",
+            }}
+          >
+            <Download size={16} aria-hidden="true" />
+            <span>
+              {jsonLdExporting
+                ? t("streamDetail.exportJsonLd.downloading")
+                : t("streamDetail.exportJsonLd.button")}
+            </span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => {
               try {
                 const { hasCliff } = downloadStreamIcs(stream);
@@ -1030,6 +1123,69 @@ export default function StreamDetail() {
           >
             {calendarStatus}
           </span>
+
+          {jsonLdToast && (
+            <div
+              role={jsonLdToast.variant === "error" ? "alert" : "status"}
+              aria-live="polite"
+              data-testid="jsonld-export-toast"
+              style={{
+                position: "fixed",
+                right: "1.5rem",
+                bottom: "1.5rem",
+                zIndex: 60,
+                display: "flex",
+                alignItems: "center",
+                gap: "0.75rem",
+                padding: "0.75rem 1rem",
+                borderRadius: "8px",
+                border: "1px solid var(--color-border, #e5e7eb)",
+                background:
+                  jsonLdToast.variant === "error"
+                    ? "var(--color-error-subtle, #fef2f2)"
+                    : "var(--color-surface-1, #fff)",
+                color:
+                  jsonLdToast.variant === "error"
+                    ? "var(--color-error, #b91c1c)"
+                    : "var(--color-text-primary, #111827)",
+                boxShadow: "0 4px 12px rgba(0, 0, 0, 0.15)",
+              }}
+            >
+              <span>{jsonLdToast.message}</span>
+              {jsonLdToast.retryable && (
+                <button
+                  type="button"
+                  onClick={handleDownloadJsonLd}
+                  style={{
+                    padding: "0.25rem 0.5rem",
+                    borderRadius: "6px",
+                    border: "1px solid currentColor",
+                    background: "transparent",
+                    color: "inherit",
+                    fontWeight: 600,
+                    cursor: "pointer",
+                  }}
+                >
+                  {t("streamDetail.action.tryAgain")}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setJsonLdToast(null)}
+                aria-label={t("streamDetail.exportJsonLd.dismiss")}
+                style={{
+                  border: "none",
+                  background: "transparent",
+                  color: "inherit",
+                  cursor: "pointer",
+                  fontSize: "1rem",
+                  lineHeight: 1,
+                }}
+              >
+                ×
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
