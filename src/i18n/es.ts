@@ -374,4 +374,8 @@ export const es: Partial<TranslationCatalog> = {
   "csvUpload.dryRun.statusSuccess": "Se completará con éxito",
   "csvUpload.dryRun.statusWarning": "Duplicado — se omitirá",
   "csvUpload.dryRun.statusError": "Fallará",
+
+  // Service worker update prompt
+  "app.update.available": "Hay una nueva versión de Fluxora disponible.",
+  "app.update.reload": "Recargar",
 };
