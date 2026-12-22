@@ -11,6 +11,7 @@ import { Skeleton } from "../components/Skeleton";
 import StreamTimeline from "../components/StreamTimeline";
 import StreamComparePane from "../components/StreamComparePane";
 import { useTickingNow } from "../hooks/useTickingNow";
+import { useStreamLiveUpdates } from "../hooks/useStreamLiveUpdates";
 import { MetaTags } from "../components/MetaTags";
 import { usePresenceViewers } from "../hooks/usePresenceViewers";
 import { PresenceBadge, PresenceCursorOverlay } from "../components/presence";
@@ -494,6 +495,41 @@ export default function StreamDetail() {
   // still-pending older one before it has a chance to resolve and
   // overwrite state.
   const activeCancelRef = useRef<(() => void) | null>(null);
+  const lastLiveUpdateRef = useRef<string | null>(null);
+
+  const fetchStream = (id: string, opts?: { silent?: boolean }) => {
+    activeCancelRef.current?.();
+    let cancelled = false;
+    const controller = new AbortController();
+    const cancelThisFetch = () => {
+      cancelled = true;
+      controller.abort();
+    };
+    activeCancelRef.current = cancelThisFetch;
+    if (!opts?.silent) {
+      setLoading(true);
+      setError(null);
+    }
+    getStreamById(decodeURIComponent(id), controller.signal)
+      .then((result) => {
+        if (!cancelled) {
+          setStream(result);
+          setLoading(false);
+          setError(null);
+        }
+        if (activeCancelRef.current === cancelThisFetch) activeCancelRef.current = null;
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) {
+          if (!opts?.silent) {
+            setError(err instanceof Error ? err.message : FALLBACK_STREAM_LOAD_ERROR);
+            setLoading(false);
+          }
+        }
+        if (activeCancelRef.current === cancelThisFetch) activeCancelRef.current = null;
+      });
+    return cancelThisFetch;
+  };
 
   useEffect(() => {
     // In compare mode the individual panes manage their own fetches
@@ -508,46 +544,10 @@ export default function StreamDetail() {
       return;
     }
 
-    // Cancel any still-pending fetch from a previous route/retry before
-    // starting this one.
-    activeCancelRef.current?.();
-
-    let cancelled = false;
-    const controller = new AbortController();
-    const cancelThisFetch = () => {
-      cancelled = true;
-      controller.abort();
-    };
-    activeCancelRef.current = cancelThisFetch;
-
-    setLoading(true);
-    setError(null);
-
-    getStreamById(decodeURIComponent(streamId), controller.signal)
-      .then((result) => {
-        if (!cancelled) {
-          setStream(result);
-          setLoading(false);
-        }
-        if (activeCancelRef.current === cancelThisFetch) {
-          activeCancelRef.current = null;
-        }
-      })
-      .catch((err: unknown) => {
-        if (!cancelled) {
-          setError(
-            err instanceof Error ? err.message : FALLBACK_STREAM_LOAD_ERROR,
-          );
-          setLoading(false);
-        }
-        if (activeCancelRef.current === cancelThisFetch) {
-          activeCancelRef.current = null;
-        }
-      });
-
+    const cancel = fetchStream(streamId);
     return () => {
-      cancelThisFetch();
-      if (activeCancelRef.current === cancelThisFetch) {
+      cancel();
+      if (activeCancelRef.current === cancel) {
         activeCancelRef.current = null;
       }
     };
@@ -629,6 +629,22 @@ export default function StreamDetail() {
   }, [streamId, topUpSubmission.reset]);
 
   const { announcement, alertAnnouncement, announceStatus, announceAlert } = useLiveAnnouncer();
+  const live = useStreamLiveUpdates({
+    streamId: !isCompareMode ? (streamId ? decodeURIComponent(streamId) : undefined) : undefined,
+    enabled: !isCompareMode && Boolean(streamId),
+    token: undefined,
+    onUpdate: (next) => {
+      setStream((prev) => {
+        if (prev && prev.status !== next.status) {
+          announceStatus("Stream status updated to ${next.status}.");
+        }
+        return next;
+      });
+    },
+    onRefetch: () => {
+      if (streamId) fetchStream(streamId, { silent: true });
+    },
+  });
   const topUpStatus = topUpSubmission.status;
   const topUpIsBusy = topUpSubmission.isSubmitting || txSubmission.isSubmitting;
   const topUpAmountError = topUpValidationError;
@@ -701,45 +717,7 @@ export default function StreamDetail() {
   if (error) {
     const handleRetry = () => {
       if (!streamId) return;
-
-      // Same guard as the effect above: cancel any still-pending fetch
-      // before starting a new one, so a slow earlier retry (or a route
-      // change that happens before this retry resolves) can never
-      // overwrite the view with stale data.
-      activeCancelRef.current?.();
-
-      let cancelled = false;
-      const controller = new AbortController();
-      const cancelThisFetch = () => {
-        cancelled = true;
-        controller.abort();
-      };
-      activeCancelRef.current = cancelThisFetch;
-
-      setLoading(true);
-      setError(null);
-
-      getStreamById(decodeURIComponent(streamId), controller.signal)
-        .then((result) => {
-          if (!cancelled) {
-            setStream(result);
-            setLoading(false);
-          }
-          if (activeCancelRef.current === cancelThisFetch) {
-            activeCancelRef.current = null;
-          }
-        })
-        .catch((err: unknown) => {
-          if (!cancelled) {
-            setError(
-              err instanceof Error ? err.message : FALLBACK_STREAM_LOAD_ERROR,
-            );
-            setLoading(false);
-          }
-          if (activeCancelRef.current === cancelThisFetch) {
-            activeCancelRef.current = null;
-          }
-        });
+      fetchStream(streamId);
     };
 
     return (
@@ -997,6 +975,10 @@ export default function StreamDetail() {
         {alertAnnouncement}
       </div>
       <Breadcrumb items={breadcrumbItems} />
+      <div style={{ marginTop: "0.75rem", display: "flex", alignItems: "center", gap: "0.5rem", fontSize: "0.8125rem", color: "var(--color-text-secondary, #6b7280)" }} data-testid="stream-live-indicator">
+        <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: 9999, background: live.status === "live" ? "var(--color-success, #16a34a)" : live.status === "offline" ? "var(--color-error, #b91c1c)" : "var(--color-warning, #d97706)", display: "inline-block" }} />
+        <span role="status" aria-live="polite">{live.status === "live" ? "Live updates on" : live.status === "offline" ? "Offline - updates paused" : live.status === "connecting" ? "Connecting live updates..." : "Live updates paused"}</span>
+      </div>
       <MetaTags stream={displayStream} />
 
       {/* Header */}
