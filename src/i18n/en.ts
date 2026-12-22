@@ -641,6 +641,9 @@ export const en = {
   "streamDetail.error.rejected": "Transaction signature was declined in your wallet. Stream status was not changed.",
   "streamDetail.error.generic": "Transaction failed. Stream status has been restored.",
 
+  // App / service worker update
+  "app.update.available": "A new version of Fluxora is available.",
+  "app.update.reload": "Reload",
   // Operator / Admin Console
   "admin.title": "Operator Console",
   "admin.subtitle": "Manage pause flags, backend diagnostics, and active deprecations.",
