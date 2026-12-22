@@ -102,6 +102,7 @@ export function clearAccountBrowserStorage(): void {
     "fluxora_offline_queue",
     "fluxora_pending_stream_tx",
     "fluxora_optimistic_operations",
+    // Legacy key no longer written; kept so disconnect purges old data.
     "fluxora.recent-created-streams",
     "fluxora_address_book",
     "fluxora_backup_pin",
