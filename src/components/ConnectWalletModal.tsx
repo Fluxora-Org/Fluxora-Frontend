@@ -88,7 +88,7 @@ export interface ConnectWalletModalProps {
   ) => void;
   /**
    * Optional flag to explicitly show or hide the Design QA Preview switcher
-   * (default: true for reviewability).
+   * (default: `import.meta.env.DEV`, hidden in production builds).
    */
   showStateSwitcher?: boolean;
   expectedNetworkLabel?: string;
@@ -139,7 +139,7 @@ export default function ConnectWalletModal({
   onRetryConnection,
   onDownloadFreighter,
   onError,
-  showStateSwitcher = true,
+  showStateSwitcher = import.meta.env.DEV,
   expectedNetworkLabel = stableExpectedNetworkLabel,
   actualNetworkLabel = null,
 }: ConnectWalletModalProps) {
