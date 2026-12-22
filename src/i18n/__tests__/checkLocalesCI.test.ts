@@ -38,6 +38,7 @@ import { checkLocale, formatReport } from "../localeChecker";
 
 const LOCALES: Array<{ id: string; catalog: Record<string, string> }> = [
   { id: "es", catalog: es as Record<string, string> },
+  { id: "es", catalog: es as unknown as Record<string, string> },
   // Add new locales here, e.g.:
   // { id: "fr", catalog: fr as Record<string, string> },
 ];
@@ -52,6 +53,7 @@ const REQUIRED_ES_PREFIXES = [
   "csvUpload.",
   "invalidRowsSkipped_",
 ] as const;
+const COMPLETE_NAMESPACE_PREFIXES = ["streamDetail", "streamTimeline"] as const;
 
 // ---------------------------------------------------------------------------
 // Tests — one `describe` block per registered locale
@@ -94,6 +96,18 @@ for (const { id, catalog } of LOCALES) {
       // No assertion — partial catalogs are valid. Errors above guard correctness.
       expect(true).toBe(true);
     });
+
+    for (const prefix of COMPLETE_NAMESPACE_PREFIXES) {
+      it(`${id}: has no missing keys in the ${prefix}.* namespace`, () => {
+        const missing = report.errors.filter(
+          (i) => i.kind === "MISSING_KEY" && i.key.startsWith(`${prefix}.`)
+        );
+        expect(
+          missing,
+          `Missing ${prefix} keys:\n` + missing.map((e) => `  ${e.message}`).join("\n")
+        ).toHaveLength(0);
+      });
+    }
   });
 }
 
