@@ -8,25 +8,82 @@ import {
   xdr,
 } from "@stellar/stellar-sdk";
 import { createConfig } from "../config";
+import { logger } from "../logger";
 import { WalletProviderError } from "../../components/wallet-connect/walletProvider";
 import { getActiveWalletProvider } from "../../components/wallet-connect/walletProviders";
 import { transactionConfig } from "../transactionConfig";
 
+export type TransactionErrorType =
+  | "rejected"
+  | "network_mismatch"
+  | "simulation"
+  | "rpc"
+  | "timeout"
+  | "contract"
+  | "unknown";
+
+export type TransactionErrorCode =
+  | "network_mismatch.unsupported_network"
+  | "network_mismatch.wrong_network"
+  | "rejected.signature_declined"
+  | "rejected.popup_blocked"
+  | "rejected.sender_required"
+  | "timeout.wallet_response"
+  | "timeout.operation"
+  | "timeout.confirmation"
+  | "rpc.wallet_unavailable"
+  | "rpc.try_again_later"
+  | "rpc.rpc_url_missing"
+  | "rpc.address_failed"
+  | "rpc.no_active_account"
+  | "rpc.account_load_failed"
+  | "rpc.simulation_failed"
+  | "rpc.submit_failed"
+  | "rpc.submission_rejected"
+  | "simulation.encode_u64"
+  | "simulation.encode_i128"
+  | "simulation.invalid_address"
+  | "simulation.contract_id_missing"
+  | "simulation.failed"
+  | "contract.authorization"
+  | "contract.balance"
+  | "contract.validation"
+  | "contract.state"
+  | "contract.unknown"
+  | "unknown.wallet_signing_failed"
+  | "unknown.generic";
+
+export type TransactionErrorParams = Record<string, string | number>;
+
+export interface TransactionErrorDetails {
+  category?: ContractErrorCategory;
+  code?: string;
+  retryable?: boolean;
+}
+
 /**
  * Custom error class for wrapping and mapping Stellar/Soroban errors.
+ *
+ * `code` is a stable, locale-independent identifier used to look up a
+ * user-facing message. `params` are interpolation values for that message.
+ * `message` remains the English developer string for logs, while `detail`
+ * carries technical payloads (raw XDR, RPC text) that must never be rendered
+ * directly in the UI.
  */
 export class TransactionError extends Error {
   constructor(
-    public type: "rejected" | "network_mismatch" | "simulation" | "rpc" | "timeout" | "contract" | "unknown",
+    public type: TransactionErrorType,
     message: string,
-    public details: {
-      category?: ContractErrorCategory;
-      code?: string;
-      retryable?: boolean;
-    } = {},
+    public details: TransactionErrorDetails = {},
+    public code: TransactionErrorCode = "unknown.generic",
+    public params: TransactionErrorParams = {},
+    public detail?: string,
   ) {
     super(message);
     this.name = "TransactionError";
+    if (detail !== undefined) {
+      logger.error("Transaction error", { type, code, message, detail });
+    }
   }
 }
 
@@ -66,8 +123,8 @@ export function decodeContractError(value: unknown): TransactionError | null {
   const match = source.match(CONTRACT_ERROR_PATTERN);
   if (!match) return null;
 
-  const code = match[1] || match[2] || "unknown";
-  const category = CONTRACT_ERROR_CATEGORIES[code] || "unknown";
+  const contractCode = match[1] || match[2] || "unknown";
+  const category = CONTRACT_ERROR_CATEGORIES[contractCode] || "unknown";
   const guidance = category === "authorization"
     ? "Check that the connected wallet is authorized for this action."
     : category === "balance"
@@ -81,7 +138,10 @@ export function decodeContractError(value: unknown): TransactionError | null {
   return new TransactionError(
     "contract",
     `The smart contract rejected this transaction. ${guidance}`,
-    { category, code, retryable: category !== "authorization" && category !== "state" },
+    { category, code: contractCode, retryable: category !== "authorization" && category !== "state" },
+    `contract.${category}` as TransactionErrorCode,
+    {},
+    source,
   );
 }
 
@@ -131,6 +191,7 @@ function mapWalletSigningError(err: unknown, walletName: string): TransactionErr
       "rejected",
       "Transaction signature request was declined by the user.",
       { retryable: true },
+      "rejected.signature_declined",
     );
   }
 
@@ -142,6 +203,7 @@ function mapWalletSigningError(err: unknown, walletName: string): TransactionErr
         "rejected",
         "Transaction signature request was declined by the user.",
         { retryable: true },
+        "rejected.signature_declined",
       );
     }
     if (err.type === "popup_blocked") {
@@ -149,6 +211,9 @@ function mapWalletSigningError(err: unknown, walletName: string): TransactionErr
         "rejected",
         `The ${walletName} popup was blocked by the browser. Allow popups and try again.`,
         { retryable: true },
+        "rejected.popup_blocked",
+        { wallet: walletName },
+        err.message,
       );
     }
     if (err.type === "timeout") {
@@ -156,6 +221,9 @@ function mapWalletSigningError(err: unknown, walletName: string): TransactionErr
         "timeout",
         `${walletName} did not respond to the signature request in time.`,
         { retryable: true },
+        "timeout.wallet_response",
+        { wallet: walletName },
+        err.message,
       );
     }
   }
@@ -167,9 +235,17 @@ function mapWalletSigningError(err: unknown, walletName: string): TransactionErr
       "rejected",
       "Transaction signature request was declined by the user.",
       { retryable: true },
+      "rejected.signature_declined",
     );
   }
-  return new TransactionError("unknown", `${walletName} signing failed: ${errMsg}`);
+  return new TransactionError(
+    "unknown",
+    `${walletName} signing failed.`,
+    {},
+    "unknown.wallet_signing_failed",
+    { wallet: walletName },
+    errMsg,
+  );
 }
 
 /**
@@ -184,7 +260,13 @@ export function getNetworkPassphrase(networkName: string): string {
   if (normalized === "PUBLIC" || normalized === "MAINNET") {
     return Networks.PUBLIC;
   }
-  throw new TransactionError("network_mismatch", `Unsupported network configuration: ${networkName}`);
+  throw new TransactionError(
+    "network_mismatch",
+    `Unsupported network configuration: ${networkName}`,
+    {},
+    "network_mismatch.unsupported_network",
+    { network: networkName },
+  );
 }
 
 /**
@@ -195,7 +277,14 @@ function encodeU64(val: string | number): xdr.ScVal {
   try {
     return xdr.ScVal.scvU64(xdr.Uint64.fromString(String(val)));
   } catch (err: unknown) {
-    throw new TransactionError("simulation", `Failed to encode value as u64 ScVal: ${val}. Error: ${toErrorMessage(err)}`);
+    throw new TransactionError(
+      "simulation",
+      `Failed to encode value as u64 ScVal: ${val}.`,
+      {},
+      "simulation.encode_u64",
+      { value: String(val) },
+      toErrorMessage(err),
+    );
   }
 }
 
@@ -207,7 +296,14 @@ function encodeI128(val: string): xdr.ScVal {
   try {
     return new ScInt(BigInt(val), { type: "i128" }).toI128();
   } catch (err: any) {
-    throw new TransactionError("simulation", `Failed to encode value as i128 ScVal: ${val}. Error: ${err.message}`);
+    throw new TransactionError(
+      "simulation",
+      `Failed to encode value as i128 ScVal: ${val}.`,
+      {},
+      "simulation.encode_i128",
+      { value: val },
+      toErrorMessage(err),
+    );
   }
 }
 
@@ -219,7 +315,14 @@ function encodeAddress(addr: string): xdr.ScVal {
   try {
     return Address.fromString(addr).toScVal();
   } catch (err: unknown) {
-    throw new TransactionError("simulation", `Invalid Stellar address format: ${addr}. Error: ${toErrorMessage(err)}`);
+    throw new TransactionError(
+      "simulation",
+      `Invalid Stellar address format: ${addr}.`,
+      {},
+      "simulation.invalid_address",
+      { address: addr },
+      toErrorMessage(err),
+    );
   }
 }
 
@@ -261,7 +364,13 @@ export async function withTimeout<T>(
   clearTimeout(timer);
 
   if (result === timeoutResult) {
-    throw new TransactionError("timeout", `${label} timed out after ${ms}ms.`);
+    throw new TransactionError(
+      "timeout",
+      `${label} timed out after ${ms}ms.`,
+      {},
+      "timeout.operation",
+      { label, ms },
+    );
   }
 
   return result as T;
@@ -288,15 +397,24 @@ async function validateNetwork(): Promise<void> {
     }
     throw new TransactionError(
       "rpc",
-      `${wallet.name} not connected or unavailable. Error: ${toErrorMessage(err)}`,
+      `${wallet.name} not connected or unavailable.`,
+      {},
+      "rpc.wallet_unavailable",
+      { wallet: wallet.name },
+      toErrorMessage(err),
     );
   }
 
   // Wallets typically return "TESTNET" or "PUBLIC"
   if ((connectedNet || "").toUpperCase() !== expectedNet.toUpperCase()) {
+    const expected = expectedNet.toUpperCase();
+    const actual = (connectedNet || "").toUpperCase() || "UNKNOWN";
     throw new TransactionError(
       "network_mismatch",
-      `Wrong Stellar network. Expected ${expectedNet.toUpperCase()}, but wallet is connected to ${connectedNet.toUpperCase()}.`
+      `Wrong Stellar network. Expected ${expected}, but wallet is connected to ${actual}.`,
+      {},
+      "network_mismatch.wrong_network",
+      { expected, actual },
     );
   }
 }
@@ -332,6 +450,7 @@ async function waitForTransaction(
           "rpc",
           "Transaction execution failed on-chain. Check the transaction details and try again if the problem persists.",
           { retryable: true },
+          "rpc.try_again_later",
         );
       }
     } catch (err: unknown) {
@@ -340,7 +459,12 @@ async function waitForTransaction(
     }
     await new Promise((resolve) => setTimeout(resolve, delayMs));
   }
-  throw new TransactionError("timeout", "Transaction confirmation timed out. Please check your explorer.");
+  throw new TransactionError(
+    "timeout",
+    "Transaction confirmation timed out. Please check your explorer.",
+    {},
+    "timeout.confirmation",
+  );
 }
 
 /**
@@ -352,7 +476,12 @@ export async function getTransactionStatus(
   const rpcUrl = createConfig(import.meta.env).rpcUrl;
 
   if (!rpcUrl) {
-    throw new TransactionError("rpc", "VITE_RPC_URL is not configured in environment variables.");
+    throw new TransactionError(
+      "rpc",
+      "VITE_RPC_URL is not configured in environment variables.",
+      {},
+      "rpc.rpc_url_missing",
+    );
   }
 
   const server = new SorobanRpc.Server(rpcUrl);
@@ -385,10 +514,20 @@ async function executeInvocation(
   const passphrase = appConfig.networkPassphrase;
 
   if (!contractId) {
-    throw new TransactionError("simulation", "VITE_STREAM_CONTRACT_ID is not configured in environment variables.");
+    throw new TransactionError(
+      "simulation",
+      "VITE_STREAM_CONTRACT_ID is not configured in environment variables.",
+      {},
+      "simulation.contract_id_missing",
+    );
   }
   if (!rpcUrl) {
-    throw new TransactionError("rpc", "VITE_RPC_URL is not configured in environment variables.");
+    throw new TransactionError(
+      "rpc",
+      "VITE_RPC_URL is not configured in environment variables.",
+      {},
+      "rpc.rpc_url_missing",
+    );
   }
 
   // Instantiate RPC server
@@ -403,7 +542,11 @@ async function executeInvocation(
   } catch (err: unknown) {
     throw new TransactionError(
       "rpc",
-      `Failed to get active address from ${wallet.name}: ${toErrorMessage(err)}`,
+      `Failed to get active address from ${wallet.name}.`,
+      {},
+      "rpc.address_failed",
+      { wallet: wallet.name },
+      toErrorMessage(err),
     );
   }
 
@@ -411,6 +554,9 @@ async function executeInvocation(
     throw new TransactionError(
       "rpc",
       `${wallet.name} returned address error: No active account`,
+      {},
+      "rpc.no_active_account",
+      { wallet: wallet.name },
     );
   }
 
@@ -421,7 +567,11 @@ async function executeInvocation(
   } catch (err: unknown) {
     throw new TransactionError(
       "rpc",
-      `Failed to load account sequence from RPC. Account may not be funded. Error: ${toErrorMessage(err)}`
+      "Failed to load account sequence from RPC. Account may not be funded.",
+      {},
+      "rpc.account_load_failed",
+      {},
+      toErrorMessage(err),
     );
   }
 
@@ -444,8 +594,11 @@ async function executeInvocation(
   } catch (err: unknown) {
     throw new TransactionError(
       "rpc",
-      `Soroban RPC simulation failed to execute: ${toErrorMessage(err)}`,
+      "Soroban RPC simulation failed to execute.",
       { retryable: true },
+      "rpc.simulation_failed",
+      {},
+      toErrorMessage(err),
     );
   }
 
@@ -453,7 +606,14 @@ async function executeInvocation(
     const simError = SorobanRpc.Api.isSimulationError(sim) ? sim.error : undefined;
     const contractError = decodeContractError(simError);
     if (contractError) throw contractError;
-    throw new TransactionError("simulation", `Transaction simulation failed: ${simError || "Simulation unsuccessful"}`);
+    throw new TransactionError(
+      "simulation",
+      "Transaction simulation failed.",
+      {},
+      "simulation.failed",
+      {},
+      simError || "Simulation unsuccessful",
+    );
   }
 
   // 4. Assemble transaction with simulation resource fees
@@ -479,13 +639,24 @@ async function executeInvocation(
       TransactionBuilder.fromXDR(signedXdr, passphrase)
     );
   } catch (err: unknown) {
-    throw new TransactionError("rpc", `Failed to submit signed transaction to RPC: ${toErrorMessage(err)}`);
+    throw new TransactionError(
+      "rpc",
+      "Failed to submit signed transaction to RPC.",
+      {},
+      "rpc.submit_failed",
+      {},
+      toErrorMessage(err),
+    );
   }
 
   if (submitResponse.status === "ERROR") {
     throw new TransactionError(
       "rpc",
-      `Soroban RPC rejected the transaction: ${submitResponse.errorResult?.toXDR("base64") || "unknown error"}`
+      "Soroban RPC rejected the transaction.",
+      {},
+      "rpc.submission_rejected",
+      {},
+      submitResponse.errorResult?.toXDR("base64") || "unknown error",
     );
   }
 
@@ -562,7 +733,12 @@ export async function topUpStream(
   amount: string
 ): Promise<SorobanRpc.Api.GetTransactionResponse> {
   if (!sender) {
-    throw new TransactionError("rejected", "A connected sender address is required for a top-up.");
+    throw new TransactionError(
+      "rejected",
+      "A connected sender address is required for a top-up.",
+      {},
+      "rejected.sender_required",
+    );
   }
   const args = [
     encodeU64(streamId),

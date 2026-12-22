@@ -33,6 +33,7 @@ import {
   topUpStream,
   TransactionError,
 } from "../lib/stellar/tx";
+import { getTransactionErrorKey } from "../lib/stellar/errorMessages";
 import { InputField } from "../components/InputField";
 import { InputWithUnit } from "../components/InputWithUnit";
 import { ValidationMessage } from "../components/ValidationMessage";
@@ -47,64 +48,31 @@ import { en } from "../i18n/en";
 
 type StreamActionTranslator = ReturnType<typeof useI18n>["t"];
 
-const CONTRACT_ERROR_I18N_KEYS = {
-  Unauthorized: "streamDetail.error.contract.Unauthorized",
-  NotAdmin: "streamDetail.error.contract.NotAdmin",
-  StreamNotFound: "streamDetail.error.contract.StreamNotFound",
-  StreamAlreadyPaused: "streamDetail.error.contract.StreamAlreadyPaused",
-  StreamNotPaused: "streamDetail.error.contract.StreamNotPaused",
-  StreamTerminated: "streamDetail.error.contract.StreamTerminated",
-} as const;
-
-const CONTRACT_CATEGORY_I18N_KEYS = {
-  authorization: "streamDetail.error.contract.authorization",
-  balance: "streamDetail.error.contract.balance",
-  validation: "streamDetail.error.contract.validation",
-  state: "streamDetail.error.contract.state",
-  unknown: "streamDetail.error.contract.unknown",
-} as const;
-
 function mapStreamActionError(
   err: unknown,
   t: StreamActionTranslator,
 ): string {
-  const resolveContractTxError = (txErr: TransactionError): string => {
-    const code = txErr.details.code;
-    if (code && code in CONTRACT_ERROR_I18N_KEYS) {
-      return t(
-        CONTRACT_ERROR_I18N_KEYS[code as keyof typeof CONTRACT_ERROR_I18N_KEYS],
-      );
-    }
-    const category = txErr.details.category ?? "unknown";
-    return t(
-      CONTRACT_CATEGORY_I18N_KEYS[
-        category as keyof typeof CONTRACT_CATEGORY_I18N_KEYS
-      ] ?? CONTRACT_CATEGORY_I18N_KEYS.unknown,
-    );
-  };
-
-  if (err instanceof TransactionError) {
-    if (err.type === "rejected") {
-      return t("streamDetail.error.rejected");
-    }
-    if (err.type === "contract") {
-      return resolveContractTxError(err);
-    }
+  if (typeof TransactionError === "function" && err instanceof TransactionError) {
+    return t(getTransactionErrorKey(err), err.params);
   }
 
   const decoded = decodeContractError(err);
   if (decoded) {
-    return resolveContractTxError(decoded);
+    return t(getTransactionErrorKey(decoded), decoded.params);
+  }
+
+  if (typeof err === "string" && err) {
+    return err;
   }
 
   if (err instanceof Error && err.message) {
     if (/declined by the user|user_rejected|signature request was declined/i.test(err.message)) {
-      return t("streamDetail.error.rejected");
+      return t("txError.rejected.signature_declined");
     }
     return err.message;
   }
 
-  return t("streamDetail.error.generic");
+  return t("txError.unknown");
 }
 
 /**

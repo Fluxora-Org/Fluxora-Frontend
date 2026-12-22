@@ -229,6 +229,7 @@ describe("StreamDetail pause and cancel actions", () => {
           "rejected",
           "Transaction signature request was declined by the user.",
           { retryable: true },
+          "rejected.signature_declined",
         ),
       );
 
@@ -244,7 +245,7 @@ describe("StreamDetail pause and cancel actions", () => {
 
       expect(
         await screen.findByText(
-          /Transaction signature was declined in your wallet/i,
+          /Transaction signature request was declined by the user/i,
         ),
       ).toBeInTheDocument();
       expect(screen.getByTestId("stream-status")).toHaveAttribute(
