@@ -1,3 +1,20 @@
+import {
+  backendFetchJson,
+  BackendFetchError,
+  type BackendFetchOptions,
+} from "./backendFetch";
+
+export { BackendFetchError as AdminServiceError };
+
+export interface AdminPauseFlags {
+  streamCreation: boolean;
+  ingestion: boolean;
+}
+
+export interface AdminReindexStatus {
+  running?: boolean;
+  status?: string;
+  lastRunAt?: string | null;
 export interface AdminApiKey {
   id: string;
   name: string;
@@ -8,11 +25,17 @@ export interface AdminApiKey {
   [key: string]: unknown;
 }
 
+export interface AdminStatusResponse {
+  pauseFlags: AdminPauseFlags;
+  reindex?: AdminReindexStatus | null;
 export interface AdminApiKeySecret {
   apiKey: AdminApiKey;
   secret: string;
 }
 
+export interface AdminPauseUpdatePayload {
+  streamCreation?: boolean;
+  ingestion?: boolean;
 export class AdminServiceError extends Error {
   readonly status?: number;
   readonly code?: string;
@@ -25,6 +48,16 @@ export class AdminServiceError extends Error {
   }
 }
 
+export interface AdminDeprecationItem {
+  id?: string;
+  route?: string;
+  endpoint?: string;
+  feature?: string;
+  sunset?: string;
+  sunsetAt?: string;
+  replacement?: string;
+  message?: string;
+  [key: string]: unknown;
 function getBaseUrl(): string {
   const raw = typeof import.meta.env.VITE_API_URL === "string"
     ? import.meta.env.VITE_API_URL.trim()
@@ -32,10 +65,18 @@ function getBaseUrl(): string {
   return (raw || "http://localhost:3000").replace(/\/$/, "");
 }
 
+export type AdminDiagnosticsResponse = Record<string, unknown>;
+
+export interface AdminDeprecationsResponse {
+  deprecations: AdminDeprecationItem[];
 function joinUrl(path: string): string {
   return `${getBaseUrl()}${path.startsWith("/") ? path : `/${path}`}`;
 }
 
+function buildAdminHeaders(
+  adminKey: string,
+  extra?: Record<string, string>,
+): Record<string, string> {
 async function readJson(response: Response): Promise<unknown> {
   try {
     return await response.json();
@@ -64,6 +105,8 @@ export function validateApiKey(value: unknown): AdminApiKey | null {
     : undefined;
 
   return {
+    Authorization: `Bearer ${adminKey}`,
+    ...(extra ?? {}),
     ...record,
     id,
     name,
@@ -80,6 +123,12 @@ export function validateApiKey(value: unknown): AdminApiKey | null {
   };
 }
 
+function normalizePauseFlags(raw: unknown): AdminPauseFlags {
+  if (!raw || typeof raw !== "object") {
+    throw new BackendFetchError(
+      "Admin pause response had an unexpected shape",
+      "shape",
+    );
 function parseError(payload: unknown, status: number): AdminServiceError {
   const record =
     payload && typeof payload === "object" && !Array.isArray(payload)
@@ -100,7 +149,19 @@ async function adminFetch(
   if (!adminKey.trim()) {
     throw new AdminServiceError("An admin API key is required", 401);
   }
+  const obj = raw as Record<string, unknown>;
+  const source =
+    obj.pauseFlags && typeof obj.pauseFlags === "object"
+      ? (obj.pauseFlags as Record<string, unknown>)
+      : obj;
 
+  if (
+    typeof source.streamCreation !== "boolean" ||
+    typeof source.ingestion !== "boolean"
+  ) {
+    throw new BackendFetchError(
+      "Admin pause flags must contain boolean streamCreation and ingestion fields",
+      "shape",
   let response: Response;
   try {
     response = await fetch(joinUrl(path), {
@@ -120,12 +181,21 @@ async function adminFetch(
     );
   }
 
+  return {
+    streamCreation: source.streamCreation,
+    ingestion: source.ingestion,
+  };
   if (!response.ok) {
     throw parseError(await readJson(response), response.status);
   }
   return response;
 }
 
+export function isAdminAuthError(error: unknown): boolean {
+  return (
+    error instanceof BackendFetchError &&
+    error.kind === "http" &&
+    (error.status === 401 || error.status === 403)
 export async function listApiKeys(adminKey: string): Promise<AdminApiKey[]> {
   const response = await adminFetch("/api/admin/api-keys", adminKey);
   const payload = await readJson(response);
@@ -206,5 +276,133 @@ export async function revokeApiKey(adminKey: string, id: string): Promise<void> 
   );
 }
 
+export async function getAdminStatus(
+  adminKey: string,
+  options?: BackendFetchOptions,
+): Promise<AdminStatusResponse> {
+  const payload = await backendFetchJson<Record<string, unknown>>(
+    "/api/admin/status",
+    {
+      method: "GET",
+      headers: buildAdminHeaders(adminKey),
+    },
+    options,
+  );
+
+  const pauseFlags = normalizePauseFlags(payload);
+  const reindex =
+    payload && typeof payload === "object" && "reindex" in payload
+      ? (payload.reindex as AdminReindexStatus | null)
+      : undefined;
+
+  return { pauseFlags, reindex };
+}
+
+export async function getAdminPause(
+  adminKey: string,
+  options?: BackendFetchOptions,
+): Promise<AdminPauseFlags> {
+  const payload = await backendFetchJson<unknown>(
+    "/api/admin/pause",
+    {
+      method: "GET",
+      headers: buildAdminHeaders(adminKey),
+    },
+    options,
+  );
+
+  return normalizePauseFlags(payload);
+}
+
+export async function updateAdminPause(
+  adminKey: string,
+  update: AdminPauseUpdatePayload,
+  options?: BackendFetchOptions,
+): Promise<AdminPauseFlags> {
+  const hasStreamCreation = typeof update.streamCreation === "boolean";
+  const hasIngestion = typeof update.ingestion === "boolean";
+
+  if (!hasStreamCreation && !hasIngestion) {
+    throw new BackendFetchError(
+      "Pause update requires at least one boolean field: streamCreation or ingestion",
+      "shape",
+    );
+  }
+
+  const body: AdminPauseUpdatePayload = {};
+  if (hasStreamCreation) body.streamCreation = update.streamCreation;
+  if (hasIngestion) body.ingestion = update.ingestion;
+
+  const payload = await backendFetchJson<unknown>(
+    "/api/admin/pause",
+    {
+      method: "PUT",
+      headers: buildAdminHeaders(adminKey, {
+        "Content-Type": "application/json",
+      }),
+      body: JSON.stringify(body),
+    },
+    options,
+  );
+
+  return normalizePauseFlags(payload);
+}
+
+export async function getAdminDiagnostics(
+  adminKey: string,
+  options?: BackendFetchOptions,
+): Promise<AdminDiagnosticsResponse> {
+  const payload = await backendFetchJson<unknown>(
+    "/api/admin/diagnostics",
+    {
+      method: "GET",
+      headers: buildAdminHeaders(adminKey),
+    },
+    options,
+  );
+
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    throw new BackendFetchError(
+      "Admin diagnostics response must be an object",
+      "shape",
+    );
+  }
+
+  return payload as AdminDiagnosticsResponse;
+}
+
+export async function getAdminDeprecations(
+  adminKey: string,
+  options?: BackendFetchOptions,
+): Promise<AdminDeprecationItem[]> {
+  const payload = await backendFetchJson<unknown>(
+    "/api/admin/deprecations",
+    {
+      method: "GET",
+      headers: buildAdminHeaders(adminKey),
+    },
+    options,
+  );
+
+  if (Array.isArray(payload)) {
+    return payload.filter(
+      (item): item is AdminDeprecationItem =>
+        Boolean(item) && typeof item === "object",
+    );
+  }
+
+  if (payload && typeof payload === "object") {
+    const record = payload as Record<string, unknown>;
+    const list = record.deprecations ?? record.items;
+    if (Array.isArray(list)) {
+      return list.filter(
+        (item): item is AdminDeprecationItem =>
+          Boolean(item) && typeof item === "object",
+      );
+    }
+  }
+
+  return [];
+}
 export const getApiKeys = listApiKeys;
 export const deleteApiKey = revokeApiKey;

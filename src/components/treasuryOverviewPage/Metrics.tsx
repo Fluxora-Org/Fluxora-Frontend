@@ -5,6 +5,7 @@ import { useWidgetLayout, slugify } from "./useWidgetLayout";
 import WidgetTray from "./WidgetTray";
 import { WidgetConfig, type GridWidget } from "./widgetLayout";
 import { DemoDataBadge } from "./DemoBanner";
+import { useI18n } from "../../i18n";
 import {
   BREAKPOINT_LG,
   BREAKPOINT_SM,
@@ -70,7 +71,9 @@ export default function Metrics({
   isDemoMode,
   extraWidgets = NO_GRID_WIDGETS,
 }: MetricsProps) {
+  const { t } = useI18n();
   const isMobile = useMediaQuery(mediaDown("md"));
+  const getMetricLabel = (metric: Metric) => (metric.labelKey ? t(metric.labelKey) : metric.label);
   const {
     layout,
     reorderWidgets,
@@ -134,8 +137,14 @@ export default function Metrics({
       if (swapWidgets(id, visible[targetIdx].config.id)) {
         setFocusTargetId(id);
 
-        const label = visible[idx].metric.label;
-        setAnnouncement(`${label} moved to position ${targetIdx + 1} of ${visible.length}`);
+        const label = getMetricLabel(visible[idx].metric);
+        setAnnouncement(
+          t("treasury.metrics.movedAnnouncement", {
+            label,
+            position: targetIdx + 1,
+            total: visible.length,
+          })
+        );
       }
     }
   };
@@ -145,8 +154,14 @@ export default function Metrics({
     const { visible } = orderedMetrics;
     if (targetIdx >= 0 && targetIdx < visible.length) {
       if (swapWidgets(id, visible[targetIdx].config.id)) {
-        const label = visible[currentIdx].metric.label;
-        setAnnouncement(`${label} moved to position ${targetIdx + 1} of ${visible.length}`);
+        const label = getMetricLabel(visible[currentIdx].metric);
+        setAnnouncement(
+          t("treasury.metrics.movedAnnouncement", {
+            label,
+            position: targetIdx + 1,
+            total: visible.length,
+          })
+        );
       }
     }
   };
@@ -238,8 +253,14 @@ export default function Metrics({
 
       if (sourceIdx !== -1 && targetIdx !== -1) {
         if (swapWidgets(sourceId, targetId)) {
-          const label = visible[sourceIdx].metric.label;
-          setAnnouncement(`${label} moved to position ${targetIdx + 1} of ${visible.length}`);
+          const label = getMetricLabel(visible[sourceIdx].metric);
+          setAnnouncement(
+            t("treasury.metrics.movedAnnouncement", {
+              label,
+              position: targetIdx + 1,
+              total: visible.length,
+            })
+          );
         }
       }
     }
@@ -275,7 +296,7 @@ export default function Metrics({
   if (loading) {
     return (
       <p role="status" className="text-sm" style={{ color: "var(--color-text-secondary)" }}>
-        Loading treasury metrics...
+        {t("treasury.metrics.loading")}
       </p>
     );
   }
@@ -300,7 +321,7 @@ export default function Metrics({
 
       <section
         className="metrics-grid-container"
-        aria-label="Treasury metrics"
+        aria-label={t("treasury.metrics.sectionAria")}
       >
         <div className="flex items-center gap-3 mb-4">
           {isDemoMode && <DemoDataBadge />}
@@ -311,7 +332,7 @@ export default function Metrics({
         {/* Non-metric widgets (e.g. the treemap) do not count as metric cards. */}
         {!visible.some((item) => item.content === undefined) && (
           <p className="text-sm col-span-full" style={{ color: "var(--color-text-secondary)" }}>
-            No treasury metrics available.
+            {t("treasury.metrics.empty")}
           </p>
         )}
         {visible.map((item, idx) => {
@@ -326,7 +347,7 @@ export default function Metrics({
                 <button
                   disabled={idx === 0}
                   onClick={() => handleMobileSwap(item.config.id, idx, idx - 1)}
-                  aria-label={`Move ${item.metric.label} widget up`}
+                  aria-label={t("treasury.metrics.moveUpAria", { label: getMetricLabel(item.metric) })}
                   style={{
                     background: "var(--color-surface-default)",
                     border: "1px solid var(--color-border-default)",
@@ -342,7 +363,7 @@ export default function Metrics({
                 <button
                   disabled={idx === visible.length - 1}
                   onClick={() => handleMobileSwap(item.config.id, idx, idx + 1)}
-                  aria-label={`Move ${item.metric.label} widget down`}
+                  aria-label={t("treasury.metrics.moveDownAria", { label: getMetricLabel(item.metric) })}
                   style={{
                     background: "var(--color-surface-default)",
                     border: "1px solid var(--color-border-default)",
