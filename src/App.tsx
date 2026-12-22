@@ -27,6 +27,7 @@ import { VoiceConfirmModal } from "./components/voice/VoiceConfirmModal";
 import { VoiceProvider } from "./components/voice/VoiceContext";
 import { WalletProvider } from "./components/wallet-connect/Walletcontext";
 import { AdminSessionProvider } from "./context/AdminSessionContext";
+import { BackendSessionProvider } from "./components/wallet-connect/BackendSessionProvider";
 import WalletConnectionNotice from "./components/wallet-connect/WalletConnectionNotice";
 import OfflineStatusNotice from "./components/OfflineStatusNotice";
 import { I18nProvider } from "./i18n";
@@ -138,6 +139,7 @@ export default function App() {
               <ToastProvider>
                 <ServiceWorkerUpdateWatcher />
               <AdminSessionProvider>
+              <BackendSessionProvider>
                 <ToastProvider>
                 <a href="#main-content" className="skip-link">
                   Skip to content
@@ -293,6 +295,7 @@ export default function App() {
                 <VoiceConfirmModal />
               </ToastProvider>
               </AdminSessionProvider>
+              </BackendSessionProvider>
             </WalletProvider>
           </VoiceProvider>
         </BrowserRouter>
