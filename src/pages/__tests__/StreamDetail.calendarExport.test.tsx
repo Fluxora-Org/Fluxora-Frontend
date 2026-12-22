@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { HelmetProvider } from "react-helmet-async";
@@ -69,10 +69,12 @@ describe("StreamDetail calendar export", () => {
 
     await user.keyboard("{Enter}");
 
-    expect(downloadSpy).toHaveBeenCalledWith(baseStream);
-    expect(screen.getByTestId("calendar-export-status")).toHaveTextContent(
-      "Calendar file downloaded with cliff and end dates.",
-    );
+    await waitFor(() => {
+      expect(downloadSpy).toHaveBeenCalledWith(baseStream);
+      expect(screen.getByTestId("calendar-export-status")).toHaveTextContent(
+        "Calendar file downloaded with cliff and end dates.",
+      );
+    });
   });
 
   it("announces end date download when stream has no cliff", async () => {
@@ -91,9 +93,11 @@ describe("StreamDetail calendar export", () => {
     const button = await screen.findByTestId("add-to-calendar-btn");
     await user.click(button);
 
-    expect(downloadSpy).toHaveBeenCalledWith(noCliffStream);
-    expect(screen.getByTestId("calendar-export-status")).toHaveTextContent(
-      "Calendar file downloaded with stream end date.",
-    );
+    await waitFor(() => {
+      expect(downloadSpy).toHaveBeenCalledWith(noCliffStream);
+      expect(screen.getByTestId("calendar-export-status")).toHaveTextContent(
+        "Calendar file downloaded with stream end date.",
+      );
+    });
   });
 });

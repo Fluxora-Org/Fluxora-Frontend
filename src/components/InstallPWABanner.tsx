@@ -1,4 +1,10 @@
 import { useState, useEffect } from "react";
+import {
+  getBrowserStorage,
+  readBrowserStorage,
+  removeBrowserStorage,
+  writeBrowserStorage,
+} from "../lib/browserStorage";
 import "./InstallPWABanner.css";
 
 // Declare the beforeinstallprompt event type for TypeScript
@@ -45,14 +51,19 @@ export function InstallPWABanner() {
     }
 
     // Check if banner was permanently dismissed or remind later was set
-    const dismissedState = localStorage.getItem(PWA_BANNER_STORAGE_KEY);
+    const storage = getBrowserStorage("localStorage");
+    const dismissedState = readBrowserStorage(PWA_BANNER_STORAGE_KEY, storage);
     if (dismissedState === "permanently") {
       return;
     }
     if (dismissedState) {
-      const remindTime = parseInt(dismissedState, 10);
-      if (Date.now() < remindTime) {
-        return;
+      const remindTime = Number(dismissedState);
+      if (Number.isFinite(remindTime)) {
+        if (Date.now() < remindTime) {
+          return;
+        }
+      } else {
+        removeBrowserStorage(PWA_BANNER_STORAGE_KEY, storage);
       }
     }
 
@@ -81,7 +92,11 @@ export function InstallPWABanner() {
     if (outcome === "accepted") {
       setShowBanner(false);
       setAnnouncement(ANNOUNCEMENTS.installed);
-      localStorage.setItem(PWA_BANNER_STORAGE_KEY, "permanently");
+      writeBrowserStorage(
+        PWA_BANNER_STORAGE_KEY,
+        "permanently",
+        getBrowserStorage("localStorage"),
+      );
     } else {
       setAnnouncement(ANNOUNCEMENTS.notInstalled);
     }
@@ -91,7 +106,11 @@ export function InstallPWABanner() {
   const handleDismiss = () => {
     setShowBanner(false);
     setAnnouncement(ANNOUNCEMENTS.dismissed);
-    localStorage.setItem(PWA_BANNER_STORAGE_KEY, "permanently");
+    writeBrowserStorage(
+      PWA_BANNER_STORAGE_KEY,
+      "permanently",
+      getBrowserStorage("localStorage"),
+    );
   };
 
   const handleRemindLater = () => {
@@ -99,7 +118,11 @@ export function InstallPWABanner() {
     setAnnouncement(ANNOUNCEMENTS.remindLater);
     // Remind in 7 days
     const remindTime = Date.now() + PWA_BANNER_REMIND_LATER_MS;
-    localStorage.setItem(PWA_BANNER_STORAGE_KEY, remindTime.toString());
+    writeBrowserStorage(
+      PWA_BANNER_STORAGE_KEY,
+      remindTime.toString(),
+      getBrowserStorage("localStorage"),
+    );
   };
 
   return (

@@ -17,7 +17,7 @@ import {
   fireEvent,
   waitFor,
 } from "@testing-library/react";
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
   isConnected,
   requestAccess,
@@ -395,8 +395,7 @@ describe("ConnectWalletModal — Albedo", () => {
     expect(mockAlbedoPublicKey).toHaveBeenCalledOnce();
   });
 
-  // TODO(ci): re-enable — Albedo error screens (popup-blocked/rejected) are not reached: albedoProvider.connect error mapping no longer surfaces these states
-  it.skip("shows the popup-blocked screen when the browser blocks the popup", async () => {
+  it("shows the popup-blocked screen when the browser blocks the popup", async () => {
     const originalOpen = window.open;
     window.open = vi.fn(() => null) as unknown as typeof window.open;
     mockAlbedoPublicKey.mockImplementation(() => {
@@ -414,8 +413,7 @@ describe("ConnectWalletModal — Albedo", () => {
     }
   });
 
-  // TODO(ci): re-enable — Albedo error screens (popup-blocked/rejected) are not reached: albedoProvider.connect error mapping no longer surfaces these states
-  it.skip("shows the rejected screen when the Albedo request is declined", async () => {
+  it("shows the rejected screen when the Albedo request is declined", async () => {
     mockAlbedoPublicKey.mockRejectedValue({
       code: -4,
       message: "Action request was rejected by the user.",
@@ -619,12 +617,36 @@ describe("ConnectWalletModal — accessibility", () => {
 // ─── 13. Design-QA toolbar (showStateSwitcher) ────────────────────────────────
 
 describe("ConnectWalletModal — Design QA toolbar", () => {
-  it("toolbar is rendered when showStateSwitcher is true (default)", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("toolbar is rendered by default in development builds", () => {
+    vi.stubEnv("DEV", true);
     render(<ConnectWalletModal isOpen={true} onClose={noop} />);
     expect(screen.getByTestId("design-qa-toolbar")).toBeInTheDocument();
   });
 
+  it("toolbar is hidden by default in production builds", () => {
+    vi.stubEnv("DEV", false);
+    render(<ConnectWalletModal isOpen={true} onClose={noop} />);
+    expect(screen.queryByTestId("design-qa-toolbar")).not.toBeInTheDocument();
+  });
+
+  it("toolbar is rendered in production builds when showStateSwitcher is explicitly true", () => {
+    vi.stubEnv("DEV", false);
+    render(
+      <ConnectWalletModal
+        isOpen={true}
+        onClose={noop}
+        showStateSwitcher={true}
+      />,
+    );
+    expect(screen.getByTestId("design-qa-toolbar")).toBeInTheDocument();
+  });
+
   it("toolbar is hidden when showStateSwitcher is false", () => {
+    vi.stubEnv("DEV", true);
     renderModal({ showStateSwitcher: false });
     expect(screen.queryByTestId("design-qa-toolbar")).not.toBeInTheDocument();
   });

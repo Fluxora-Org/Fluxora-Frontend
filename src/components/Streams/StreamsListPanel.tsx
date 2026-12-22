@@ -26,6 +26,8 @@ import {
 } from "../../lib/streamSelection";
 import type { StreamSortMode } from "../../lib/streamSorting";
 import type { StatusFilter } from "../../pages/useStreamsData";
+import { useI18n } from "../../i18n";
+import { usePrefersReducedMotion } from "../../hooks/usePrefersReducedMotion";
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -59,10 +61,20 @@ export interface StreamsListPanelProps {
   itemsPerPage: number;
   totalItems: number;
 
+  // ── Server paging (live mode) ────────────────────────────────────────────────
+  /** When true the list is paged server-side and a Load-more control is shown. */
+  pagedMode: boolean;
+  /** True when the backend reported another page is available. */
+  hasMore: boolean;
+  /** True while a Load-more page is in flight. */
+  loadingMore: boolean;
+  /** Backend `include_total` count for the count label, when known. */
+  totalCount: number | null;
+  /** Read the next backend page and append it to the list. */
+  onLoadMore: () => void;
+
   // ── Stream data ──────────────────────────────────────────────────────────────
   paginatedStreams: StreamRecord[];
-  effectiveExpandedId: string | undefined;
-  selectedStreamId: string;
   selectedStreamIds: ReadonlySet<string>;
   selectedStreams: StreamRecord[];
   selectableFilteredCount: number;
@@ -125,9 +137,12 @@ export function StreamsListPanel({
   currentPage,
   itemsPerPage,
   totalItems,
+  pagedMode,
+  hasMore,
+  loadingMore,
+  totalCount,
+  onLoadMore,
   paginatedStreams,
-  effectiveExpandedId: _effectiveExpandedId,
-  selectedStreamId: _selectedStreamId,
   selectedStreamIds,
   selectedStreams,
   selectableFilteredCount,
@@ -150,6 +165,8 @@ export function StreamsListPanel({
   onBulkAction,
   onRetryBulkFailures,
 }: StreamsListPanelProps) {
+  const { t } = useI18n();
+  const prefersReducedMotion = usePrefersReducedMotion();
   const selectablePageIds = paginatedStreams
     .filter((stream) => stream.status !== "Completed")
     .map((stream) => stream.id);
@@ -184,6 +201,7 @@ export function StreamsListPanel({
         </div>
         <div
           className="flex flex-wrap items-center gap-3 w-full mt-4"
+          role="group"
           aria-label={filterAriaLabel}
         >
           <div className="flex-1 min-w-[200px]">
@@ -198,7 +216,7 @@ export function StreamsListPanel({
           <div
             className="flex flex-wrap gap-2"
             role="group"
-            aria-label="Filter streams by status"
+            aria-label={t("streams.bulk.filterStatusAriaLabel")}
           >
             {statusFilters.map((filter) => (
               <button
@@ -234,7 +252,7 @@ export function StreamsListPanel({
             <input
               ref={pageCheckboxRef}
               type="checkbox"
-              aria-label="Select current page"
+              aria-label={t("streams.bulk.selectCurrentPageAriaLabel")}
               aria-checked={
                 pageSelectionState === "mixed"
                   ? "mixed"
@@ -244,7 +262,11 @@ export function StreamsListPanel({
               disabled={selectablePageIds.length === 0}
               onChange={(event) => onPageSelectionChange(event.target.checked)}
             />
-            <span>Select page ({selectablePageIds.length})</span>
+            <span>
+              {t("streams.bulk.selectPage", {
+                count: selectablePageIds.length,
+              })}
+            </span>
           </label>
           <button
             type="button"
@@ -252,7 +274,9 @@ export function StreamsListPanel({
             disabled={selectableFilteredCount === 0}
             onClick={onSelectAllFiltered}
           >
-            Select all {selectableFilteredCount} actionable filtered streams
+            {t("streams.bulk.selectAllFiltered", {
+              count: selectableFilteredCount,
+            })}
           </button>
         </div>
 
@@ -260,9 +284,13 @@ export function StreamsListPanel({
           <div
             className="streams-bulk-actions"
             role="group"
-            aria-label="Bulk stream actions"
+            aria-label={t("streams.bulk.actionsAriaLabel")}
           >
-            <span>{selectedStreamIds.size} selected</span>
+            <span>
+              {t("streams.bulk.selectedCount", {
+                count: selectedStreamIds.size,
+              })}
+            </span>
             <button
               type="button"
               className="streams-secondary-button"
@@ -270,7 +298,7 @@ export function StreamsListPanel({
               title={bulkActionsDisabled ? bulkActionsDisabledReason : undefined}
               onClick={() => onBulkAction("pause")}
             >
-              Pause {selectedActiveCount} active
+              {t("streams.bulk.pauseActive", { count: selectedActiveCount })}
             </button>
             <button
               type="button"
@@ -279,7 +307,9 @@ export function StreamsListPanel({
               title={bulkActionsDisabled ? bulkActionsDisabledReason : undefined}
               onClick={() => onBulkAction("cancel")}
             >
-              Cancel {selectedActionableCount}
+              {t("streams.bulk.cancelSelected", {
+                count: selectedActionableCount,
+              })}
             </button>
             <button
               type="button"
@@ -287,7 +317,7 @@ export function StreamsListPanel({
               disabled={Boolean(bulkProgress)}
               onClick={onClearSelection}
             >
-              Clear selection
+              {t("streams.bulk.clearSelection")}
             </button>
           </div>
         )}
@@ -295,29 +325,39 @@ export function StreamsListPanel({
 
       {bulkProgress && (
         <p className="streams-bulk-progress" role="status" aria-live="polite">
-          Processing {bulkProgress.completed + 1} of {bulkProgress.total}:{" "}
-          {bulkProgress.currentStream.name}. Your wallet may ask you to sign
-          each transaction.
+          {t("streams.bulk.progress", {
+            current: bulkProgress.completed + 1,
+            total: bulkProgress.total,
+            name: bulkProgress.currentStream.name,
+          })}
         </p>
       )}
 
       {bulkResults.length > 0 && (
         <section
           className="streams-bulk-results"
-          aria-label="Bulk action results"
+          aria-label={t("streams.bulk.resultsAriaLabel")}
           aria-live="polite"
         >
-          <h3>Bulk {bulkResults[0]!.action} results</h3>
+          <h3>
+            {t("streams.bulk.resultsHeading", {
+              action: t(
+                bulkResults[0]!.action === "pause"
+                  ? "streams.bulk.action.pause"
+                  : "streams.bulk.action.cancel",
+              ),
+            })}
+          </h3>
           <ul>
             {bulkResults.map((result) => (
               <li key={`${result.action}-${result.streamId}`}>
                 <span>
                   {result.streamName}:{" "}
                   {result.status === "success"
-                    ? "Succeeded"
+                    ? t("streams.bulk.status.success")
                     : result.status === "failed"
-                      ? "Failed"
-                      : "Not submitted"}
+                      ? t("streams.bulk.status.failed")
+                      : t("streams.bulk.status.skipped")}
                 </span>
                 {result.error && <span> — {result.error}</span>}
               </li>
@@ -330,7 +370,7 @@ export function StreamsListPanel({
               disabled={Boolean(bulkProgress)}
               onClick={onRetryBulkFailures}
             >
-              Retry failed streams only
+              {t("streams.bulk.retryFailed")}
             </button>
           )}
         </section>
@@ -348,7 +388,9 @@ export function StreamsListPanel({
             <div className="streams-list-selection-cell">
               <input
                 type="checkbox"
-                aria-label={`Select ${stream.name}`}
+                aria-label={t("streams.bulk.selectStream", {
+                  name: stream.name,
+                })}
                 checked={selectedStreamIds.has(stream.id)}
                 disabled={stream.status === "Completed"}
                 onChange={(event) =>
@@ -364,13 +406,50 @@ export function StreamsListPanel({
         threshold={STREAMS_VIRTUALIZATION_THRESHOLD}
       />
 
+      {pagedMode ? (
+        <div className="streams-load-more">
+          <p className="streams-load-more-count">
+            {totalCount !== null
+              ? `Showing ${paginatedStreams.length} of ${totalCount} streams`
+              : `Showing ${paginatedStreams.length} streams`}
+          </p>
+          <button
+            type="button"
+            className="streams-secondary-button"
+            onClick={onLoadMore}
+            disabled={loadingMore || !hasMore}
+          >
+            {loadingMore
+              ? "Loading…"
+              : hasMore
+                ? "Load more"
+                : "No more streams"}
+          </button>
+        </div>
+      ) : (
+        <Pagination
+          currentPage={currentPage}
+          totalItems={totalItems}
+          itemsPerPage={itemsPerPage}
+          onPageChange={(page) => {
+            onPageChange(page);
+            window.scrollTo({ top: 0, behavior: "smooth" });
+          }}
+          onItemsPerPageChange={(limit: number) => {
+            onItemsPerPageChange(limit);
+          }}
+        />
+      )}
       <Pagination
         currentPage={currentPage}
         totalItems={totalItems}
         itemsPerPage={itemsPerPage}
         onPageChange={(page) => {
           onPageChange(page);
-          window.scrollTo({ top: 0, behavior: "smooth" });
+          window.scrollTo({
+            top: 0,
+            behavior: prefersReducedMotion ? "auto" : "smooth",
+          });
         }}
         onItemsPerPageChange={(limit: number) => {
           onItemsPerPageChange(limit);

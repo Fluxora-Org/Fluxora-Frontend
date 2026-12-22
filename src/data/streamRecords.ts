@@ -44,6 +44,8 @@ export interface StreamRecord {
   streamedAmount: number;
   /** Amount currently withdrawable by recipient, must be a finite number: 0 <= withdrawableAmount <= remainingAmount */
   withdrawableAmount: number;
+  /** Exact API amount retained for recipient contract withdrawals. */
+  withdrawableAmountRaw?: string;
   /** Remaining amount in the stream, must be a finite number: 0 <= remainingAmount <= depositAmount */
   remainingAmount: number;
   /** Stream progress percentage, must be a finite number: 0 <= progress <= 100 */
@@ -376,6 +378,12 @@ export function normalizeStreamRecord(raw: unknown): StreamRecord {
     depositAmount: readNumber(source.depositAmount),
     streamedAmount: readNumber(source.streamedAmount),
     withdrawableAmount: readNumber(source.withdrawableAmount),
+    withdrawableAmountRaw:
+      typeof source.withdrawableAmount === "string"
+        ? source.withdrawableAmount.trim()
+        : typeof source.withdrawableAmount === "number" && Number.isSafeInteger(source.withdrawableAmount)
+          ? String(source.withdrawableAmount)
+          : undefined,
     remainingAmount: readNumber(source.remainingAmount),
     progress: Math.min(100, Math.max(0, readNumber(source.progress))),
     startDate: readString(source.startDate),

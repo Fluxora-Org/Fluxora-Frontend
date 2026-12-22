@@ -3,42 +3,59 @@ import {
   getRecipientStreams,
   getRetryDelayMs,
   getStreamById,
+  getStreamJsonLd,
   getStreams,
+  getStreamsPage,
   getTreasuryMetrics,
   StreamsServiceError,
 } from "../streamsService";
 import { streamRecords } from "../../../data/streamRecords";
+import { invalidateStreamCache, setStreamCacheAccountContext } from "../streamCache";
 
 const VALID_RECIPIENT = `G${"A".repeat(55)}`;
 
-/**
- * A payload that satisfies the declared {@link StreamRecord} schema. Used by
- * tests that exercise successful responses through the live API client.
- */
-const VALID_RECORD = {
+const BACKEND_STREAM_FIXTURE = {
   id: "STR-001",
-  name: "Dev Grant",
-  recipientName: "Alice M.",
-  recipientAddress: "GAJCGNCFKZTXRCM2VO6M3XXPAAISEM2EKVTHPCEZVK54ZXPO74ICCA3P",
-  treasuryName: "Protocol Growth Treasury",
-  treasuryAddress: "GAJSINKGK5UHTCU3VS645X7QAEJCGNCFKZTXRCM2VO6M3XXPAAISFPVT",
-  asset: "USDC",
-  status: "Active",
-  monthlyRate: 5000,
-  depositAmount: 48000,
-  streamedAmount: 19250,
-  withdrawableAmount: 4200,
-  remainingAmount: 28750,
-  progress: 40,
-  startDate: "2026-01-15",
-  endDate: "2026-10-15",
-  summary: "Core grant stream.",
-  health: "Healthy",
-  healthNote: "Healthy.",
-  auditNote: "No intervention required.",
-  tags: ["Engineering"],
-  timeline: [],
+  sender: "GAJSINKGK5UHTCU3VS645X7QAEJCGNCFKZTXRCM2VO6M3XXPAAISFPVT",
+  recipient: "GAJCGNCFKZTXRCM2VO6M3XXPAAISEM2EKVTHPCEZVK54ZXPO74ICCA3P",
+  depositAmount: "48000.00",
+  streamedAmount: "19200.00",
+  remainingAmount: "28800.00",
+  ratePerSecond: "0.001",
+  startTime: 1768435200,
+  endTime: 1792022400,
+  status: "active",
 };
+
+function backendStreamsEnvelope(
+  streams: unknown[] = [],
+  options: { has_more?: boolean; next_cursor?: string | null; total?: number; requestId?: string } = {},
+) {
+  return {
+    success: true,
+    data: {
+      streams,
+      has_more: options.has_more ?? false,
+      next_cursor: options.next_cursor ?? null,
+      ...(options.total !== undefined ? { total: options.total } : {}),
+    },
+    meta: {
+      timestamp: "2026-04-01T12:00:00.000Z",
+      requestId: options.requestId ?? "req-test-1",
+    },
+  };
+}
+
+function backendStreamDetailEnvelope(stream: unknown, requestId = "req-detail-1") {
+  return {
+    success: true,
+    data: { stream },
+    meta: {
+      timestamp: "2026-04-01T12:00:00.000Z",
+      requestId,
+    },
+  };
+}
 
 function jsonResponse(body: unknown, init: ResponseInit = {}): Response {
   return new Response(JSON.stringify(body), {
@@ -57,6 +74,8 @@ describe("streamsService live mode", () => {
     vi.stubEnv("VITE_API_URL", "https://api.example.test");
     fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
+    setStreamCacheAccountContext(null, null);
+    invalidateStreamCache();
   });
 
   afterEach(() => {
@@ -87,7 +106,7 @@ describe("streamsService live mode", () => {
   });
 
   it("forwards filter values as URL-encoded query params", async () => {
-    fetchMock.mockResolvedValue(jsonResponse({ data: [] }));
+    fetchMock.mockResolvedValue(jsonResponse(backendStreamsEnvelope([])));
 
     await getStreams({
       status: "Active",
@@ -97,6 +116,7 @@ describe("streamsService live mode", () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const requestedUrl = fetchMock.mock.calls[0]![0] as string;
+    expect(requestedUrl).toContain("/api/streams?");
     expect(requestedUrl).toContain("status=Active");
     expect(requestedUrl).toContain("recipient=GABC%26injected%3Dtrue");
     expect(requestedUrl).toContain("treasury=GDEF%2Fsegment");
@@ -104,13 +124,175 @@ describe("streamsService live mode", () => {
   });
 
   it("omits the status param when callers pass 'All'", async () => {
-    fetchMock.mockResolvedValue(jsonResponse({ data: [] }));
+    fetchMock.mockResolvedValue(jsonResponse(backendStreamsEnvelope([])));
 
     await getStreams({ status: "All", recipient: VALID_RECIPIENT });
 
     const requestedUrl = fetchMock.mock.calls[0]![0] as string;
     expect(requestedUrl).not.toContain("status=All");
     expect(requestedUrl).toContain("recipient=");
+  });
+
+  it("requests the cursor-paged list from /api/streams with the expected query params", async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse({
+        data: {
+          streams: [VALID_RECORD],
+          has_more: true,
+          next_cursor: "cursor-2",
+          total: 4,
+        },
+      }),
+    );
+
+    const result = await getStreamsPage({
+      limit: 10,
+      sender: VALID_RECORD.treasuryAddress,
+      includeTotal: true,
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0]![0]).toBe(
+      `https://api.example.test/api/streams?limit=10&sender=${encodeURIComponent(VALID_RECORD.treasuryAddress)}&include_total=true`,
+    );
+    expect(result.streams).toHaveLength(1);
+    expect(result.streams[0]!.id).toBe(VALID_RECORD.id);
+    expect(result.hasMore).toBe(true);
+    expect(result.nextCursor).toBe("cursor-2");
+    expect(result.total).toBe(4);
+  });
+
+  it("forwards cursor, status, recipient, and include_total to /api/streams", async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse({
+        data: { streams: [], has_more: false, next_cursor: null },
+      }),
+    );
+
+    await getStreamsPage({
+      limit: 2,
+      cursor: "opaque-cursor",
+      status: "active",
+      sender: "GSENDER",
+      recipient: VALID_RECIPIENT,
+      includeTotal: true,
+    });
+
+    expect(fetchMock.mock.calls[0]![0]).toBe(
+      `https://api.example.test/api/streams?limit=2&cursor=opaque-cursor&status=active&sender=GSENDER&recipient=${encodeURIComponent(VALID_RECIPIENT)}&include_total=true`,
+    );
+  });
+
+  it("derives hasMore from next_cursor when has_more is omitted", async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse({
+        data: { streams: [], next_cursor: "next-1" },
+      }),
+    );
+
+    const result = await getStreamsPage();
+
+    expect(result.hasMore).toBe(true);
+    expect(result.nextCursor).toBe("next-1");
+    expect(result.total).toBeUndefined();
+  });
+
+  it("rejects malformed paged list payloads with a shape error", async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({ data: { streams: "not-an-array", has_more: false } }),
+    );
+    await expect(getStreamsPage()).rejects.toMatchObject({ kind: "shape" });
+
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({
+        data: {
+          streams: [{ id: "STR-1", name: "Incomplete" }],
+          has_more: false,
+          next_cursor: null,
+        },
+      }),
+    );
+    await expect(getStreamsPage()).rejects.toMatchObject({ kind: "shape" });
+  });
+
+  it("propagates a scope-mismatch 400 from getStreamsPage", async () => {
+    fetchMock.mockResolvedValue(
+      new Response("cursor does not match", {
+        status: 400,
+        statusText: "Bad Request",
+      }),
+    );
+
+    await expect(
+      getStreamsPage({ cursor: "stale", status: "active" }),
+    ).rejects.toMatchObject({ kind: "http", status: 400 });
+  });
+
+  it("forwards AbortSignal to fetch for getStreamsPage", async () => {
+    fetchMock.mockImplementation((_url, init) => {
+      return new Promise((_resolve, reject) => {
+        if (init?.signal?.aborted) {
+          reject(new DOMException("Aborted", "AbortError"));
+          return;
+        }
+        init?.signal?.addEventListener("abort", () => {
+          reject(new DOMException("Aborted", "AbortError"));
+        });
+      });
+    });
+    const controller = new AbortController();
+
+    const promise = getStreamsPage(
+      { limit: 10, sender: "GSENDER" },
+      { signal: controller.signal },
+    );
+    controller.abort();
+
+    await expect(promise).rejects.toMatchObject({ name: "AbortError" });
+  it("parses paginated backend envelopes via getStreamsPage", async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse(
+        backendStreamsEnvelope([BACKEND_STREAM_FIXTURE], {
+          has_more: true,
+          next_cursor: "cursor-next-2",
+          total: 10,
+          requestId: "req-page-42",
+        }),
+      ),
+    );
+
+    const page = await getStreamsPage();
+
+    expect(fetchMock.mock.calls[0]![0]).toBe(
+      "https://api.example.test/api/streams",
+    );
+    expect(page.streams).toHaveLength(1);
+    expect(page.streams[0]!.id).toBe("STR-001");
+    expect(page.streams[0]!.depositAmountRaw).toBe("48000.00");
+    expect(page.hasMore).toBe(true);
+    expect(page.nextCursor).toBe("cursor-next-2");
+    expect(page.total).toBe(10);
+    expect(page.requestId).toBe("req-page-42");
+  });
+
+  it("reports field-level issues in StreamsServiceError.issues for malformed backend streams", async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse(
+        backendStreamsEnvelope([
+          { ...BACKEND_STREAM_FIXTURE, sender: "bad-address", status: "unknown" },
+        ]),
+      ),
+    );
+
+    const error = await getStreams().catch((err) => err);
+    expect(error).toBeInstanceOf(StreamsServiceError);
+    expect(error).toMatchObject({ kind: "shape" });
+    expect(error.issues).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining("streams[0].sender"),
+        expect.stringContaining("streams[0].status"),
+      ]),
+    );
   });
 
   it("propagates HTTP errors as StreamsServiceError", async () => {
@@ -182,15 +364,165 @@ describe("streamsService live mode", () => {
 
   it("URL-encodes the stream id when fetching a single record", async () => {
     fetchMock.mockResolvedValue(
-      jsonResponse({ data: { ...VALID_RECORD, id: "STR/1?" } }),
+      jsonResponse(
+        backendStreamDetailEnvelope({
+          ...BACKEND_STREAM_FIXTURE,
+          id: "STR/1?",
+        }),
+      ),
     );
 
     const record = await getStreamById("STR/1?");
 
     expect(record?.id).toBe("STR/1?");
     expect(fetchMock.mock.calls[0]![0]).toBe(
-      "https://api.example.test/streams/STR%2F1%3F",
+      "https://api.example.test/api/streams/STR%2F1%3F",
     );
+  });
+
+  it("revalidates a public stream with If-None-Match and reuses the record on 304", async () => {
+    const record = { ...VALID_RECORD, id: "STR-ETAG" };
+    fetchMock
+      .mockResolvedValueOnce(
+        jsonResponse(
+          { data: record },
+          {
+            headers: {
+              "Content-Type": "application/json",
+              ETag: '"stream-v1"',
+              "Cache-Control": "public, max-age=0",
+            },
+          },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(null, {
+          status: 304,
+          headers: { "Cache-Control": "public, max-age=20" },
+        }),
+      );
+
+    const first = await getStreamById("STR-ETAG");
+    const second = await getStreamById("STR-ETAG");
+
+    expect(first?.id).toBe("STR-ETAG");
+    expect(second).toEqual(first);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[1]![1]).toEqual(
+      expect.objectContaining({
+        headers: expect.objectContaining({ "If-None-Match": '"stream-v1"' }),
+      }),
+    );
+
+    await getStreamById("STR-ETAG");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the previous cache policy when a 304 omits Cache-Control", async () => {
+    fetchMock
+      .mockResolvedValueOnce(
+        jsonResponse(
+          { data: { ...VALID_RECORD, id: "STR-304-HEADERS" } },
+          {
+            headers: {
+              "Content-Type": "application/json",
+              ETag: '"stream-304-v1"',
+              "Cache-Control": "public, max-age=0",
+            },
+          },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(null, {
+          status: 304,
+          headers: { ETag: '"stream-304-v1"' },
+        }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse(
+          { data: { ...VALID_RECORD, id: "STR-304-HEADERS", name: "Refreshed" } },
+          {
+            headers: {
+              "Content-Type": "application/json",
+              ETag: '"stream-304-v2"',
+              "Cache-Control": "public, max-age=20",
+            },
+          },
+        ),
+      );
+
+    await getStreamById("STR-304-HEADERS");
+    await getStreamById("STR-304-HEADERS");
+    await getStreamById("STR-304-HEADERS");
+
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock.mock.calls[1]![1]).toEqual(
+      expect.objectContaining({
+        headers: expect.objectContaining({ "If-None-Match": '"stream-304-v1"' }),
+      }),
+    );
+    expect(fetchMock.mock.calls[2]![1]).toEqual(
+      expect.objectContaining({
+        headers: expect.objectContaining({ "If-None-Match": '"stream-304-v1"' }),
+      }),
+    );
+  });
+
+  it("does not retain private no-store stream responses or send their ETags later", async () => {
+    fetchMock
+      .mockResolvedValueOnce(
+        jsonResponse(
+          { data: { ...VALID_RECORD, id: "STR-PRIVATE", name: "Private v1" } },
+          {
+            headers: {
+              "Content-Type": "application/json",
+              ETag: '"private-v1"',
+              "Cache-Control": "private, no-store",
+            },
+          },
+        ),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse(
+          { data: { ...VALID_RECORD, id: "STR-PRIVATE", name: "Private v2" } },
+          {
+            headers: {
+              "Content-Type": "application/json",
+              "Cache-Control": "private, no-store",
+            },
+          },
+        ),
+      );
+
+    await expect(getStreamById("STR-PRIVATE")).resolves.toMatchObject({ name: "Private v1" });
+    await expect(getStreamById("STR-PRIVATE")).resolves.toMatchObject({ name: "Private v2" });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[1]![1]).not.toEqual(
+      expect.objectContaining({
+        headers: expect.objectContaining({ "If-None-Match": '"private-v1"' }),
+      }),
+    );
+  });
+
+  it("deduplicates concurrent single-stream reads", async () => {
+    let resolveResponse!: (response: Response) => void;
+    fetchMock.mockImplementation(
+      () => new Promise<Response>((resolve) => {
+        resolveResponse = resolve;
+      }),
+    );
+
+    const first = getStreamById("STR-CONCURRENT");
+    const second = getStreamById("STR-CONCURRENT");
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    resolveResponse(jsonResponse({ data: { ...VALID_RECORD, id: "STR-CONCURRENT" } }));
+    await expect(Promise.all([first, second])).resolves.toEqual([
+      expect.objectContaining({ id: "STR-CONCURRENT" }),
+      expect.objectContaining({ id: "STR-CONCURRENT" }),
+    ]);
   });
 
   it("returns null when getStreamById receives a 404", async () => {
@@ -199,6 +531,55 @@ describe("streamsService live mode", () => {
     );
 
     await expect(getStreamById("STR-404")).resolves.toBeNull();
+  });
+
+  it("parses a raw JSON-LD export without unwrapping a data envelope", async () => {
+    const jsonLd = {
+      "@context": "https://fluxora.dev/ns/v1",
+      "@type": "PaymentStream",
+      "@id": "https://fluxora.dev/streams/STR/1",
+      identifier: "STR/1",
+      sender: VALID_RECORD.treasuryAddress,
+      recipient: VALID_RECORD.recipientAddress,
+      depositAmount: "48000",
+      streamedAmount: "19250",
+      remainingAmount: "28750",
+      ratePerSecond: "0.0019",
+      startTime: 1768435200,
+      endTime: 1791936000,
+      status: "Active",
+      contractId: "CONTRACT-1",
+      transactionHash: "tx-1",
+    };
+    fetchMock.mockResolvedValue(
+      new Response(JSON.stringify(jsonLd), {
+        status: 200,
+        headers: { "Content-Type": "application/ld+json; charset=utf-8" },
+      }),
+    );
+
+    await expect(getStreamJsonLd("STR/1")).resolves.toEqual(jsonLd);
+    expect(fetchMock.mock.calls[0]![0]).toBe(
+      "https://api.example.test/streams/STR%2F1/export.jsonld",
+    );
+  });
+
+  it("rejects a JSON-LD export with the wrong content type", async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse({ "@context": "https://fluxora.dev/ns/v1" }),
+    );
+
+    await expect(getStreamJsonLd("STR-1")).rejects.toMatchObject({
+      kind: "shape",
+    });
+  });
+
+  it("returns null when the JSON-LD export receives a 404", async () => {
+    fetchMock.mockResolvedValue(
+      new Response("missing", { status: 404, statusText: "Not Found" }),
+    );
+
+    await expect(getStreamJsonLd("STR-404")).resolves.toBeNull();
   });
 
   it("forwards AbortSignal to fetch and rejects when aborted", async () => {
@@ -354,12 +735,12 @@ describe("streamsService live mode", () => {
 
   it("falls back to the default base URL when VITE_API_URL is blank", async () => {
     vi.stubEnv("VITE_API_URL", "   ");
-    fetchMock.mockResolvedValue(jsonResponse({ data: [] }));
+    fetchMock.mockResolvedValue(jsonResponse(backendStreamsEnvelope([])));
 
     await getStreams();
 
     const requestedUrl = fetchMock.mock.calls[0]![0] as string;
-    expect(requestedUrl.startsWith("http://localhost:8787")).toBe(true);
+    expect(requestedUrl.startsWith("http://localhost:3000/api/streams")).toBe(true);
   });
 
   it("rejects malformed metric entries with a diagnosable shape error", async () => {
@@ -400,7 +781,7 @@ describe("streamsService live mode", () => {
 
     fetchMock
       .mockRejectedValueOnce(new Error("connection refused"))
-      .mockResolvedValueOnce(jsonResponse({ data: [] }));
+      .mockResolvedValueOnce(jsonResponse(backendStreamsEnvelope([])));
 
     const promise = getStreams();
     // Explicit 0 must schedule an immediate retry — advancing 0ms is enough.
@@ -411,14 +792,14 @@ describe("streamsService live mode", () => {
   });
 
   it("computes deterministic bounded retry delays with jitter", () => {
-    const first = getRetryDelayMs("/streams", 1, 500, 0.2);
-    const second = getRetryDelayMs("/streams", 1, 500, 0.2);
+    const first = getRetryDelayMs("/api/streams", 1, 500, 0.2);
+    const second = getRetryDelayMs("/api/streams", 1, 500, 0.2);
 
     expect(first).toBe(second);
     expect(first).toBeGreaterThanOrEqual(1000);
     expect(first).toBeLessThanOrEqual(1200);
-    expect(getRetryDelayMs("/streams", 10, 500, 1)).toBe(8000);
-    expect(getRetryDelayMs("/streams", 2, 500, 0)).toBe(2000);
+    expect(getRetryDelayMs("/api/streams", 10, 500, 1)).toBe(8000);
+    expect(getRetryDelayMs("/api/streams", 2, 500, 0)).toBe(2000);
   });
 
   it("waits for the deterministic jittered retry delay before retrying", async () => {
@@ -429,10 +810,10 @@ describe("streamsService live mode", () => {
 
     fetchMock
       .mockRejectedValueOnce(new Error("connection refused"))
-      .mockResolvedValueOnce(jsonResponse({ data: [] }));
+      .mockResolvedValueOnce(jsonResponse(backendStreamsEnvelope([])));
 
     const promise = getStreams();
-    const delayMs = getRetryDelayMs("/streams", 0, 100, 0.5);
+    const delayMs = getRetryDelayMs("/api/streams", 0, 100, 0.5);
 
     await vi.advanceTimersByTimeAsync(delayMs - 1);
     expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -503,7 +884,7 @@ describe("streamsService live mode", () => {
     fetchMock.mockImplementation(
       () =>
         new Promise((resolve) =>
-          setTimeout(() => resolve(jsonResponse({ data: [] })), 2000),
+          setTimeout(() => resolve(jsonResponse(backendStreamsEnvelope([]))), 2000),
         ),
     );
 
@@ -523,7 +904,7 @@ describe("streamsService live mode", () => {
     fetchMock.mockImplementation(
       () =>
         new Promise((resolve) =>
-          setTimeout(() => resolve(jsonResponse({ data: [] })), 2000),
+          setTimeout(() => resolve(jsonResponse(backendStreamsEnvelope([]))), 2000),
         ),
     );
 
@@ -539,7 +920,7 @@ describe("streamsService live mode", () => {
   });
 
   it("does not set timeout timer when timeoutMs is not finite", async () => {
-    fetchMock.mockResolvedValue(jsonResponse({ data: [] }));
+    fetchMock.mockResolvedValue(jsonResponse(backendStreamsEnvelope([])));
 
     await getStreams(undefined, { timeoutMs: NaN });
 
@@ -587,6 +968,20 @@ describe("streamsService mock mode", () => {
     expect(result).toBeNull();
   });
 
+  it("builds a JSON-LD document from seeded data in mock mode", async () => {
+    const seed = streamRecords[0]!;
+    const result = await getStreamJsonLd(seed.id);
+
+    expect(result).toMatchObject({
+      "@context": "https://fluxora.dev/ns/v1",
+      "@type": "PaymentStream",
+      identifier: seed.id,
+      sender: seed.treasuryAddress,
+      recipient: seed.recipientAddress,
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("filters seeded streams to a single recipient address", async () => {
     const seed = streamRecords[0]!;
     const recipient = seed.recipientAddress;
@@ -622,6 +1017,39 @@ describe("streamsService mock mode", () => {
 
     const withdrawable = metrics.find((m) => m.label === "Withdrawable")!;
     expect(withdrawable.value).toMatch(/^[\d,.]+ USDC$/);
+  });
+
+  it("serves deterministic pages of seeded streams in mock mode", async () => {
+    const first = await getStreamsPage({ limit: 2, includeTotal: true });
+    expect(first.streams).toEqual(streamRecords.slice(0, 2));
+    expect(first.hasMore).toBe(true);
+    expect(first.nextCursor).toBe("2");
+    expect(first.total).toBe(streamRecords.length);
+
+    const second = await getStreamsPage({ limit: 2, cursor: "2" });
+    expect(second.streams).toEqual(streamRecords.slice(2, 4));
+    expect(second.nextCursor).toBe(second.hasMore ? "4" : null);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("filters mock-mode pages by lowercase status, sender, and recipient", async () => {
+    const seed = streamRecords.find((record) => record.status === "Active")!;
+    const page = await getStreamsPage({
+      status: "active",
+      sender: seed.treasuryAddress,
+      recipient: seed.recipientAddress,
+      includeTotal: true,
+    });
+    expect(page.streams.length).toBeGreaterThan(0);
+    expect(
+      page.streams.every(
+        (record) =>
+          record.status === "Active" &&
+          record.treasuryAddress === seed.treasuryAddress &&
+          record.recipientAddress === seed.recipientAddress,
+      ),
+    ).toBe(true);
+    expect(page.total).toBe(page.streams.length);
   });
 
   it("filters seeded streams by recipient and treasury filters", async () => {
