@@ -120,3 +120,94 @@ These variables define the timing characteristics of the transaction-status conf
 - **Format**: Positive integer in the range `[100, 30000]`.
 - **Maximum total wait**: ≈ `VITE_TX_CONFIRMATION_MAX_RETRIES × VITE_TX_CONFIRMATION_DELAY_MS`
 - **Example**: `1500`
+
+---
+
+## API Service Configuration
+
+### `VITE_API_TIMEOUT_MS`
+- **Purpose**: Request timeout in milliseconds for API service calls (streams, newsletter). If a request does not complete within this time, it is aborted and a timeout error is thrown.
+- **Required/Optional**: Optional. Defaults to `10000`.
+- **Format**: Positive integer. Use `0` or `Infinity` to disable timeout.
+- **Example**: `10000`
+
+### `VITE_FETCH_MAX_RETRIES`
+- **Purpose**: Maximum number of retry attempts on transient network errors for API requests. Timeouts and caller aborts are NOT retried.
+- **Required/Optional**: Optional. Defaults to `3`.
+- **Format**: Non-negative integer.
+- **Example**: `3`
+
+### `VITE_FETCH_INITIAL_DELAY_MS`
+- **Purpose**: Initial delay in milliseconds before the first retry attempt. Subsequent retries use exponential backoff (capped at 8000ms).
+- **Required/Optional**: Optional. Defaults to `500`.
+- **Format**: Non-negative integer.
+- **Example**: `500`
+
+### `VITE_FETCH_JITTER_RATIO`
+- **Purpose**: Deterministic jitter ratio applied to retry delays. The same request path and attempt always produce the same delay, keeping tests stable.
+- **Required/Optional**: Optional. Defaults to `0.2`.
+- **Format**: Floating-point number between 0 and 1.
+- **Example**: `0.2`
+
+---
+
+## Logging Configuration
+
+### `VITE_LOG_LEVEL`
+- **Purpose**: Minimum log level for client-side logging. Falls back to `error` in production builds and `debug` in development builds.
+- **Required/Optional**: Optional.
+- **Format**: One of: `debug`, `info`, `warn`, `error`.
+- **Example**: `warn`
+
+---
+
+## Additional Runtime Tuning
+
+### `VITE_TX_BASE_FEE`
+- **Purpose**: Base fee in stroops for Stellar transactions.
+- **Required/Optional**: Optional. Defaults to `100`.
+- **Format**: Positive integer.
+- **Example**: `100`
+
+### `VITE_TX_POLL_DEADLINE_MS`
+- **Purpose**: Wall-clock ceiling in milliseconds for a single transaction-status polling run, measured from the first attempt. Independent of `VITE_TX_POLL_MAX_ATTEMPTS` — because `VITE_TX_POLL_BACKOFF_FACTOR` grows the delay between attempts, attempt count alone does not reliably bound real time. Once this deadline (or `VITE_TX_POLL_MAX_ATTEMPTS`) is reached without confirmation, the transaction is reported as indeterminate, not failed.
+- **Required/Optional**: Optional. Defaults to `30000`.
+- **Format**: Positive integer greater than or equal to `1`.
+- **Example**: `30000`
+
+### `VITE_WALLET_WATCH_INTERVAL_MS`
+- **Purpose**: How often (in milliseconds) the wallet watcher polls Freighter for account changes.
+- **Required/Optional**: Optional. Defaults to `2000`.
+- **Format**: Positive integer greater than or equal to `500` (values below are clamped up). Increase on slow networks or in CI.
+- **Example**: `2000`
+
+---
+
+## Embed Widget Framing Trust
+
+### `VITE_EMBED_ALLOWED_ORIGINS`
+- **Purpose**: Comma-separated list of origins allowed to frame `/embed/streams/*`. The widget only renders balances, progress, and timeline figures when the framing page's origin is in this list; otherwise it degrades to a figure-free state. This mirrors the server-side `frame-ancestors` CSP allowlist and should be kept in sync with it.
+- **Required/Optional**: Optional. When unset, framed embeds fail closed (degraded).
+- **Format**: Comma-separated absolute origins (no paths, no trailing slash).
+- **Example**: `https://app.example.com,https://partner.example.com`
+
+---
+
+## Test-only Flags
+
+> [!WARNING]
+> **DO NOT SET THESE IN PRODUCTION**
+> 
+> The following variables are exclusively for test environments. Setting them in production can bypass security controls or introduce test-only behavior.
+
+### `VITE_E2E`
+- **Purpose**: Signals that the app is running under Playwright e2e tests. Guards consume this to allow wallet-gated flows without browser wallet extensions.
+- **Required/Optional**: Test-only. Never set in production.
+- **Format**: Must be exactly `true` to enable.
+- **Example**: `true`
+
+### `VITE_E2E_FORCE_SHARE_FAILURE`
+- **Purpose**: Forces share/copy operations to fail in development mode for e2e testing error paths. Only active when both `VITE_E2E_FORCE_SHARE_FAILURE` is set AND the build is in DEV mode.
+- **Required/Optional**: Test-only. Never set in production. Ignored in production builds.
+- **Format**: Boolean-equivalent string: `true` or `1` resolves to true.
+- **Example**: `true`
