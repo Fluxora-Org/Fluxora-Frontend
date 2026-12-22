@@ -425,6 +425,47 @@ export const es: Partial<TranslationCatalog> = {
   "csvUpload.mapping.title": "Asigne sus columnas",
   "csvUpload.mapping.subtitle":
     "No pudimos detectar automáticamente todas las columnas requeridas. Asigne cada campo obligatorio a una columna de su archivo.",
+  // CSV upload
+  "csvUpload.mode.title": "¿Cómo le gustaría crear los flujos?",
+  "csvUpload.mode.single": "Crear un solo flujo",
+  "csvUpload.mode.singleDesc": "Configure el destinatario, la tasa y el cronograma para un flujo.",
+  "csvUpload.mode.bulk": "Carga masiva desde CSV",
+  "csvUpload.mode.bulkDesc": "Cargue un archivo CSV para crear varios flujos a la vez.",
+  "csvUpload.upload.title": "Cargar CSV de destinatarios",
+  "csvUpload.upload.subtitle": "Cargue un archivo CSV con direcciones de destinatarios y detalles de los flujos.",
+  "csvUpload.upload.dropzone": "Arrastre y suelte su CSV aquí",
+  "csvUpload.upload.browse": "o haga clic para buscar archivos",
+  "csvUpload.upload.accepts": "Acepta .csv · máx. {max} filas",
+  "csvUpload.upload.templateLink": "Descargar plantilla CSV",
+  "csvUpload.upload.parsing": "Procesando archivo…",
+  "csvUpload.upload.parsingPercent": "Procesando archivo… {percent}%",
+  "csvUpload.upload.parsingProgress":
+    "Procesando archivo… {processed} de {total} filas ({percent}%)",
+  "csvUpload.upload.rowsProgress": "{processed} de {total} filas",
+  "csvUpload.upload.dropToUpload": "Suelte para cargar",
+  "csvUpload.upload.fileUploaded": "Archivo cargado",
+  "csvUpload.upload.success": "{fileName} — {rowCount} filas detectadas",
+  "csvUpload.upload.success_one": "{fileName} — {rowCount} fila detectada",
+  "csvUpload.upload.success_other": "{fileName} — {rowCount} filas detectadas",
+  "csvUpload.upload.errorType": "Solo se aceptan archivos .csv.",
+  "csvUpload.upload.errorEmpty": "El archivo CSV no tiene filas de datos.",
+  "csvUpload.upload.errorTooLarge":
+    "Este CSV tiene {rowCount} filas. El máximo es {max}.",
+  "csvUpload.upload.errorSize":
+    "El archivo es demasiado grande. El tamaño máximo es {maxSize}.",
+  "csvUpload.upload.errorMultiple": "Solo se puede cargar un archivo a la vez.",
+  "csvUpload.upload.errorRead": "No se pudo leer el archivo. Inténtelo de nuevo.",
+  "csvUpload.upload.inputAriaLabel":
+    "Cargar archivo CSV. Acepta formato .csv, máximo {max} filas.",
+  "csvUpload.upload.zoneAriaLabel":
+    "Cargar archivo CSV. Arrastre y suelte o haga clic para buscar.",
+  "csvUpload.upload.parsingProgressAria":
+    "Progreso de procesamiento del CSV",
+  "csvUpload.upload.templateAriaLabel":
+    "Descargar archivo de plantilla CSV",
+  "csvUpload.mapping.title": "Asigne sus columnas",
+  "csvUpload.mapping.subtitle":
+    "No pudimos detectar automáticamente todas las columnas requeridas. Asigne cada campo requerido a una columna de su archivo.",
   "csvUpload.mapping.fieldRecipient": "Dirección del destinatario",
   "csvUpload.mapping.fieldDeposit": "Cantidad del depósito (USDC)",
   "csvUpload.mapping.fieldRate": "Tasa (USDC/día)",
@@ -443,6 +484,20 @@ export const es: Partial<TranslationCatalog> = {
   "csvUpload.preview.colRate": "Tasa/día",
   "csvUpload.preview.colDuration": "Duración",
   "csvUpload.preview.colStatus": "Estado",
+  "csvUpload.mapping.selectPlaceholder": "-- Seleccione columna --",
+  "csvUpload.mapping.colField": "Campo",
+  "csvUpload.mapping.colSelect": "Su columna CSV",
+  "csvUpload.mapping.errorRequired": "{field} es obligatorio",
+  "csvUpload.mapping.errorDuplicate": "Cada columna solo se puede usar una vez.",
+  "csvUpload.mapping.errorDuplicateGroup":
+    "Cada columna solo se puede usar una vez. Seleccione una columna única para cada campo.",
+  "csvUpload.mapping.applyBtn": "Aplicar asignación",
+  "csvUpload.step.upload": "Cargar",
+  "csvUpload.step.mapping": "Asignar columnas",
+  "csvUpload.step.review": "Revisar",
+  "csvUpload.preview.title": "Revisar {total} flujos",
+  "csvUpload.preview.reviewing_one": "Revisando {count} flujo",
+  "csvUpload.preview.reviewing_other": "Revisando {count} flujos",
   "csvUpload.preview.statusValid": "Válido",
   "csvUpload.preview.statusNeedsFix": "Requiere arreglo",
   "csvUpload.preview.statusDuplicate": "Duplicado",

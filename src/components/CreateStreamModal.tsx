@@ -1129,6 +1129,13 @@ export default function CreateStreamModal({
             <h2 id="create-stream-title">{t("createStream.title")}</h2>
             <p id="create-stream-description" className="modal-description">
               {flowMode === 'single' && !wizardMode
+              {flowMode === 'bulk'
+                ? (bulkStep === 'upload'
+                    ? t("csvUpload.upload.subtitle")
+                    : bulkStep === 'mapping'
+                      ? t("csvUpload.mapping.subtitle")
+                      : t("csvUpload.preview.reviewing", { count: bulkRows.length }))
+                : flowMode === 'single' && !wizardMode
                   ? 'All fields in a single view — configure recipient, rate, schedule, and cliff.'
                   : t("createStream.description")}
             </p>
@@ -1191,14 +1198,14 @@ export default function CreateStreamModal({
           <>
             <hr className="divider" />
             <div className="section-header">
-              <h3>How would you like to create streams?</h3>
+              <h3>{t("csvUpload.mode.title")}</h3>
             </div>
             <div className="mode-selection">
               <button
                 type="button"
                 className="mode-card"
                 onClick={() => setFlowMode('single')}
-                aria-label="Create a single stream: step through recipient, rate, and schedule"
+                aria-label={`${t("csvUpload.mode.single")}: ${t("csvUpload.mode.singleDesc")}`}
               >
                 <span className="mode-card__icon" aria-hidden="true">
                   <svg width="24" height="24" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.75">
@@ -1206,8 +1213,8 @@ export default function CreateStreamModal({
                   </svg>
                 </span>
                 <div className="mode-card__body">
-                  <span className="mode-card__title">Create a single stream</span>
-                  <span className="mode-card__desc">Step through recipient, rate, and schedule for one stream.</span>
+                  <span className="mode-card__title">{t("csvUpload.mode.single")}</span>
+                  <span className="mode-card__desc">{t("csvUpload.mode.singleDesc")}</span>
                 </div>
                 <svg width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2" aria-hidden="true" className="mode-card__chevron">
                   <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
@@ -1218,7 +1225,7 @@ export default function CreateStreamModal({
                 type="button"
                 className="mode-card"
                 onClick={() => setFlowMode('bulk')}
-                aria-label="Bulk create from CSV: upload a CSV file to create multiple streams at once"
+                aria-label={`${t("csvUpload.mode.bulk")}: ${t("csvUpload.mode.bulkDesc")}`}
               >
                 <span className="mode-card__icon" aria-hidden="true">
                   <svg width="24" height="24" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.75">
@@ -1226,8 +1233,8 @@ export default function CreateStreamModal({
                   </svg>
                 </span>
                 <div className="mode-card__body">
-                  <span className="mode-card__title">Bulk create from CSV</span>
-                  <span className="mode-card__desc">Upload a CSV file to create multiple streams at once.</span>
+                  <span className="mode-card__title">{t("csvUpload.mode.bulk")}</span>
+                  <span className="mode-card__desc">{t("csvUpload.mode.bulkDesc")}</span>
                 </div>
                 <svg width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2" aria-hidden="true" className="mode-card__chevron">
                   <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
@@ -1249,6 +1256,115 @@ export default function CreateStreamModal({
             onCancel={() => setFlowMode('choose')}
             onClose={handleClose}
           />
+          <>
+            {/* Bulk progress tracker */}
+            <div className="progress-tracker">
+              <div className="progress-line">
+                <div
+                  className="progress-line-fill"
+                  style={{
+                    width: bulkStep === 'upload' ? '0%' : bulkStep === 'mapping' ? '50%' : '100%',
+                  }}
+                />
+              </div>
+              {(['upload', 'mapping', 'preview'] as BulkStep[]).map((step, idx) => {
+                const labels = [
+                  t("csvUpload.step.upload"),
+                  t("csvUpload.step.mapping"),
+                  t("csvUpload.step.review"),
+                ];
+                const isActive = bulkStep === step;
+                const isPast =
+                  (step === 'upload' && (bulkStep === 'mapping' || bulkStep === 'preview')) ||
+                  (step === 'mapping' && bulkStep === 'preview');
+                return (
+                  <div key={step} className={`step-item ${isActive ? 'active' : ''} ${isPast ? 'completed' : ''}`}>
+                    <div className="step-circle">
+                      {isPast ? (
+                        <svg width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3}>
+                          <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                        </svg>
+                      ) : idx + 1}
+                    </div>
+                    <div className="step-label">{labels[idx]}</div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="modal-body-scroll">
+              <hr className="divider" />
+              <div className="section-header">
+                <h3>
+                  {bulkStep === 'upload' ? t("csvUpload.upload.title")
+                    : bulkStep === 'mapping' ? t("csvUpload.mapping.title")
+                    : t("csvUpload.preview.title", { total: bulkRows.length })}
+                </h3>
+              </div>
+
+              {bulkStep === 'upload' && (
+                <CsvDropZone onParsed={handleBulkParsed} />
+              )}
+
+              {bulkStep === 'mapping' && bulkParseResult && (
+                <ColumnMappingStep
+                  detectedHeaders={bulkParseResult.detectedHeaders}
+                  initialMapping={bulkMapping}
+                  onMappingConfirmed={handleBulkMappingConfirmed}
+                />
+              )}
+
+              {bulkStep === 'preview' && (
+                  <PreviewValidateStep
+                    rows={bulkRows}
+                    onRowsChange={setBulkRows}
+                    onReview={handleBulkReview}
+                    onReplaceFile={handleBulkReplaceFile}
+                    isLoading={isBulkReparsing}
+                    error={bulkPreviewError}
+                    onRetry={() => {
+                      if (bulkMapping && Object.keys(bulkMapping).length > 0) {
+                        handleBulkMappingConfirmed(bulkMapping as ColumnMapping);
+                      }
+                    }}
+                  />
+                )}
+
+                {bulkStep === 'dryRun' && renderDryRunStep()}
+            </div>
+
+            {/* Bulk footer — hidden on preview step (PreviewValidateStep has its own) */}
+            {bulkStep !== 'preview' && bulkStep !== 'dryRun' && (
+              <div className="modal-footer">
+                <button
+                  type="button"
+                  className="btn btn-back"
+                  onClick={handleBulkBack}
+                  disabled={isBulkSubmitting}
+                >
+                  {t("createStream.button.back")}
+                </button>
+                {bulkStep === 'upload' && (
+                  <button
+                    type="button"
+                    className="btn btn-next"
+                    disabled={!bulkParseResult || Boolean(bulkParseResult.parseError)}
+                    onClick={() => {
+                      if (!bulkParseResult) return;
+                      if (bulkParseResult.headersMatch) {
+                        setBulkRows(bulkParseResult.rows);
+                        setBulkStep('preview');
+                      } else {
+                        setBulkStep('mapping');
+                      }
+                    }}
+                  >
+                    {t("createStream.button.next")}
+                  </button>
+                )}
+              </div>
+            )}
+          </>
         )}
 
         {/* ── Mode: single (existing 3-step flow) ──────────────────────── */}
