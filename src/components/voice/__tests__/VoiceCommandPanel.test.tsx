@@ -17,11 +17,15 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { render, screen, fireEvent, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { VoiceCommandPanel } from "../VoiceCommandPanel";
 import * as VoiceContextModule from "../VoiceContext";
 import type { VoiceContextValue, VoiceState, VoiceCommandDef } from "../voiceTypes";
+import { VOICE_STATUS_HEX, VOICE_STATUS_TOKENS } from "../voiceStatusTokens";
+import { contrastRatio, THEME_BACKGROUNDS } from "../../../utils/contrastUtils";
 
 // ─── Mock helpers ──────────────────────────────────────────────────────────────
 
@@ -551,4 +555,52 @@ describe("VoiceCommandPanel — static header content", () => {
     render(<VoiceCommandPanel />);
     expect(screen.getByText("Command Grammar Reference")).toBeInTheDocument();
   });
+});
+
+
+// ─── Theme token + contrast guardrails (issue #2288) ─────────────────────────
+
+describe("VoiceCommandPanel — theme tokens and contrast", () => {
+  const PALETTE_CLASS =
+    /(?<![\w-])(?:bg|text|border|ring|shadow|from|to|via)-(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose|black|white)(?:-\d+)?(?:\/\d+)?(?![\w-])/;
+
+  it("contains no Tailwind palette colour classes in the three voice components", () => {
+    const files = [
+      "src/components/voice/VoiceCommandPanel.tsx",
+      "src/components/voice/VoiceConfirmModal.tsx",
+      "src/components/voice/VoiceMicButton.tsx",
+    ];
+    for (const file of files) {
+      const source = readFileSync(resolve(process.cwd(), file), "utf8");
+      expect(source, file).not.toMatch(PALETTE_CLASS);
+    }
+  });
+
+  it("maps every state onto shared status or surface tokens", () => {
+    for (const [state, entry] of Object.entries(VOICE_STATUS_TOKENS)) {
+      expect(entry.badge, state).not.toMatch(PALETTE_CLASS);
+      if (entry.tone === "neutral") {
+        expect(entry.badge, state).toMatch(/var\(--(surface|text|border)/);
+      } else {
+        expect(entry.badge, state).toContain(`var(--status-${entry.tone})`);
+        expect(entry.badge, state).toContain(`var(--status-${entry.tone}-bg)`);
+      }
+    }
+  });
+
+  it.each(Object.keys(VOICE_STATUS_TOKENS) as VoiceState[])(
+    "state=%s badge text meets 4.5:1 in light and dark themes",
+    (state) => {
+      const { tone } = VOICE_STATUS_TOKENS[state];
+      if (tone === "neutral") return;
+      for (const theme of ["light", "dark"] as const) {
+        const ratio = contrastRatio(
+          VOICE_STATUS_HEX[theme][tone],
+          THEME_BACKGROUNDS[theme],
+        );
+        expect(ratio, `${state} in ${theme}`).not.toBeNull();
+        expect(ratio as number).toBeGreaterThanOrEqual(4.5);
+      }
+    },
+  );
 });

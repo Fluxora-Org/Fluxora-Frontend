@@ -34,6 +34,7 @@ vi.mock("../../components/wallet-connect/Walletcontext", () => ({
 
 const mockStream: StreamRecord = {
   id: "STR-001",
+  onChainStreamId: "42",
   name: "Dev Grant - Alice",
   summary: "Core grant stream for protocol engineering.",
   recipientName: "Alice M.",
@@ -121,6 +122,22 @@ describe("StreamDetail pause and cancel actions", () => {
       expect(screen.queryByTestId("pause-stream-btn")).not.toBeInTheDocument();
       expect(screen.queryByTestId("cancel-stream-btn")).not.toBeInTheDocument();
     });
+
+    it("disables stream actions and explains when the on-chain stream ID is missing", async () => {
+      renderStreamDetail({ ...mockStream, onChainStreamId: undefined });
+
+      expect(
+        await screen.findByTestId("stream-controls-unavailable-no-chain-id"),
+      ).toHaveTextContent(/numeric on-chain stream ID/i);
+      expect(screen.getByTestId("pause-stream-btn")).toBeDisabled();
+      expect(screen.getByTestId("cancel-stream-btn")).toBeDisabled();
+      expect(
+        screen.getByTestId("top-up-unavailable-no-chain-id"),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: "Submit Top Up" }),
+      ).toBeDisabled();
+    });
   });
 
   describe("confirmation modal and focus management", () => {
@@ -183,7 +200,7 @@ describe("StreamDetail pause and cancel actions", () => {
           "paused",
         );
       });
-      expect(pauseSpy).toHaveBeenCalledWith(SENDER_ADDRESS, "STR-001");
+      expect(pauseSpy).toHaveBeenCalledWith(SENDER_ADDRESS, "42");
 
       // Resolve transaction and verify receipt announcement
       resolveTx({ txHash: "TX_PAUSE_HASH_123" });
@@ -221,6 +238,29 @@ describe("StreamDetail pause and cancel actions", () => {
         "data-status",
         "active",
       );
+    });
+
+    it("submits cancelStream with the numeric on-chain stream ID", async () => {
+      const cancelSpy = vi
+        .spyOn(txModule, "cancelStream")
+        .mockResolvedValue(
+          { txHash: "TX_CANCEL_HASH_123" } as never,
+        );
+      vi.spyOn(txModule, "getTransactionStatus").mockResolvedValue("confirmed");
+
+      renderStreamDetail();
+
+      fireEvent.click(await screen.findByTestId("cancel-stream-btn"));
+      fireEvent.click(screen.getByTestId("confirm-modal-explicit-checkbox"));
+      fireEvent.click(
+        within(screen.getByRole("dialog")).getByRole("button", {
+          name: "Cancel stream",
+        }),
+      );
+
+      await waitFor(() => {
+        expect(cancelSpy).toHaveBeenCalledWith(SENDER_ADDRESS, "42");
+      });
     });
 
     it("rolls back optimistic status when wallet rejects cancel signature", async () => {

@@ -38,6 +38,7 @@ import {
   type WalletProviderId,
 } from "./walletProvider";
 import { getWalletProvider } from "./walletProviders";
+import { setStreamCacheAccountContext } from "../../lib/api/streamCache";
 
 /**
  * Safe wallet restore error categories exposed to the UI. Raw wallet errors
@@ -228,6 +229,10 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     if (!next.connected) clearAccountBrowserStorage();
     accountChangeGenerationRef.current += 1;
     stateRef.current = next;
+    setStreamCacheAccountContext(
+      next.connected ? next.address : null,
+      next.connected ? next.network : null,
+    );
     // Any account change (including a disconnect) supersedes a dropped link
     // and any recovery check still in flight for the previous context.
     checkPromiseRef.current = null;

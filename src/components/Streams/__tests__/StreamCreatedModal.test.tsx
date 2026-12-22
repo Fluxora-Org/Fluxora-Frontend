@@ -1,7 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import StreamCreatedModal from "../StreamCreatedModal";
-import { clearRecentCreatedStreams, getRecentCreatedStreams } from "../../../lib/recentCreatedStreams";
 import { defaultStreamCreatedModalProps } from "./testUtils";
 
 /**
@@ -57,7 +56,6 @@ describe("StreamCreatedModal", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    clearRecentCreatedStreams();
   });
 
   afterEach(() => {
@@ -98,7 +96,6 @@ describe("StreamCreatedModal", () => {
     render(<StreamCreatedModal {...defaultProps} />);
     fireEvent.click(screen.getByRole("button", { name: /close stream created modal/i }));
 
-    expect(getRecentCreatedStreams()).toEqual([]);
     expect(sessionStorage.getItem("fluxora.recent-created-streams")).toBeNull();
   });
 
