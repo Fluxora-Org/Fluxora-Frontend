@@ -12,6 +12,7 @@ import {
   SAFE_EXTERNAL_LINK_ATTRIBUTES,
 } from "../../lib/safeExternalUrl";
 import { rememberCreatedStream } from "../../lib/recentCreatedStreams";
+import { logger } from "../../lib/logger";
 import {
   type ShareFlowState,
   type ShareProvider,
@@ -295,20 +296,17 @@ export default function StreamCreatedModal({
       try {
         const parsedUrl = new URL(streamUrl);
         if (parsedUrl.protocol !== "https:") {
-          // eslint-disable-next-line no-console
-          console.error("Invalid URL scheme. Only https is allowed.");
+          logger.warn("Invalid URL scheme. Only https is allowed.");
           announce("Invalid stream URL. Only secure links are allowed.", 3000);
           return;
         }
       } catch {
-        // eslint-disable-next-line no-console
-        console.error("Invalid URL provided.");
+        logger.warn("Invalid URL provided.");
         announce("Invalid stream URL. Please try again.", 3000);
         return;
       }
 
-      // eslint-disable-next-line no-console
-      console.error("Invalid URL provided.");
+      logger.warn("Invalid URL provided.");
       announce("Invalid stream URL. Please try again.", 3000);
       return;
     }
