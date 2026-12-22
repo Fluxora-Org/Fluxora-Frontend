@@ -26,9 +26,12 @@ import { VoiceCommandPanel } from "./components/voice/VoiceCommandPanel";
 import { VoiceConfirmModal } from "./components/voice/VoiceConfirmModal";
 import { VoiceProvider } from "./components/voice/VoiceContext";
 import { WalletProvider } from "./components/wallet-connect/Walletcontext";
+import { AdminSessionProvider } from "./context/AdminSessionContext";
+import { BackendSessionProvider } from "./components/wallet-connect/BackendSessionProvider";
 import WalletConnectionNotice from "./components/wallet-connect/WalletConnectionNotice";
 import OfflineStatusNotice from "./components/OfflineStatusNotice";
 import { I18nProvider } from "./i18n";
+import { useServiceWorkerUpdate } from "./hooks/useServiceWorkerUpdate";
 import { configError } from "./lib/config";
 import ConnectWallet from "./pages/ConnectWallet";
 import ErrorPage from "./pages/ErrorPage";
@@ -42,6 +45,8 @@ const Streams = lazy(() => import("./pages/Streams"));
 const StreamDetail = lazy(() => import("./pages/StreamDetail"));
 const Recipient = lazy(() => import("./pages/Recipient"));
 const TreasuryPage = lazy(() => import("./pages/TreasuryPage"));
+const AdminConsole = lazy(() => import("./pages/AdminConsole"));
+const AdminDlq = lazy(() => import("./pages/AdminDlq"));
 const EmbedStreamWidget = lazy(() => import("./pages/EmbedStreamWidget"));
 
 const EmptyStateDemo = IS_DEV
@@ -74,6 +79,11 @@ function lazyAppRoute(
   load?: () => Promise<{ default: ComponentType }>,
 ) {
   return <RouteErrorBoundary load={load}>{element}</RouteErrorBoundary>;
+}
+
+function ServiceWorkerUpdateWatcher() {
+  useServiceWorkerUpdate();
+  return null;
 }
 
 export default function App() {
@@ -127,6 +137,10 @@ export default function App() {
           <VoiceProvider>
             <WalletProvider>
               <ToastProvider>
+                <ServiceWorkerUpdateWatcher />
+              <AdminSessionProvider>
+              <BackendSessionProvider>
+                <ToastProvider>
                 <a href="#main-content" className="skip-link">
                   Skip to content
                 </a>
@@ -215,6 +229,17 @@ export default function App() {
                           () => import("./pages/TreasuryPage"),
                         )}
                       />
+                      <Route
+                        path="admin"
+                        element={lazyAppRoute(
+                          <AdminConsole />,
+                          () => import("./pages/AdminConsole"),
+                        path="admin/dlq"
+                        element={lazyAppRoute(
+                          <AdminDlq />,
+                          () => import("./pages/AdminDlq"),
+                        )}
+                      />
                       <Route path="error" element={<ErrorPage />} />
                       {IS_DEV && (
                         <Route
@@ -269,6 +294,8 @@ export default function App() {
                 <VoiceCommandPanel />
                 <VoiceConfirmModal />
               </ToastProvider>
+              </AdminSessionProvider>
+              </BackendSessionProvider>
             </WalletProvider>
           </VoiceProvider>
         </BrowserRouter>

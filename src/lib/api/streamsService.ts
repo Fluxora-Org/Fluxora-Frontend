@@ -13,6 +13,14 @@ import {
 } from "../../data/streamRecords";
 import { formatAssetAmount } from "../formatters";
 import { logger } from "../logger";
+import {
+  clearSession,
+  createSession,
+  getSessionAbortSignal,
+  getSessionState,
+  getSessionToken,
+  SessionError,
+} from "./session";
 import { getOrFetchCachedStream } from "./streamCache";
 
 const DEFAULT_BASE_URL = "http://localhost:8787";
@@ -34,6 +42,36 @@ export interface StreamsFilters {
   recipient?: string;
   treasury?: string;
   period?: TreasuryPeriod;
+}
+
+/**
+ * Parameters accepted by {@link getStreamsPage}. Mirrors the backend list
+ * endpoint: a keyset `cursor` (opaque, scope-bound to the requested tenant /
+ * filters / sort), a `limit`, and the `status` / `sender` / `recipient`
+ * filters. `includeTotal` asks the backend to return the total match count.
+ */
+export interface StreamsPageParams {
+  limit?: number;
+  /** Opaque cursor from a previous page's `nextCursor`; omit for page 1. */
+  cursor?: string | null;
+  /** Backend status value (lowercase, e.g. `"active"`). */
+  status?: string;
+  /** Treasury wallet that created the streams. */
+  sender?: string;
+  recipient?: string;
+  includeTotal?: boolean;
+}
+
+/**
+ * A single cursor-paged slice of the streams list. `hasMore` mirrors the
+ * backend's `has_more`, `nextCursor` its `next_cursor` (`null` when the list
+ * is exhausted), and `total` the optional `include_total` count.
+ */
+export interface StreamsPage {
+  streams: StreamRecord[];
+  hasMore: boolean;
+  nextCursor: string | null;
+  total?: number;
 }
 
 /**
@@ -218,7 +256,7 @@ export function getRetryDelayMs(
 }
 
 /** Options controlling retry and timeout behaviour of {@link fetchJson}. */
-export interface FetchJsonOptions extends StreamsRequestOptions {}
+export type FetchJsonOptions = StreamsRequestOptions;
 
 interface FetchJsonMetadata<T> {
   data: T;
@@ -231,25 +269,92 @@ interface FetchJsonMetadata<T> {
  * `AbortSignal` fires first — in which case the returned promise rejects with
  * an `AbortError` so callers can stop the retry loop without leaking timers.
  */
-function sleepWithAbort(ms: number, signal?: AbortSignal): Promise<void> {
+function sleepWithAbort(
+  ms: number,
+  signal?: AbortSignal,
+  secondarySignal?: AbortSignal,
+): Promise<void> {
   return new Promise<void>((resolve, reject) => {
-    if (signal?.aborted) {
+    if (signal?.aborted || secondarySignal?.aborted) {
       reject(new DOMException("Aborted", "AbortError"));
       return;
     }
 
     const timer = setTimeout(() => {
       signal?.removeEventListener("abort", onAbort);
+      secondarySignal?.removeEventListener("abort", onAbort);
       resolve();
     }, ms);
 
     function onAbort() {
       clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
+      secondarySignal?.removeEventListener("abort", onAbort);
       reject(new DOMException("Aborted", "AbortError"));
     }
 
     signal?.addEventListener("abort", onAbort, { once: true });
+    secondarySignal?.addEventListener("abort", onAbort, { once: true });
   });
+}
+
+function waitWithAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    let settled = false;
+    const onAbort = () => {
+      if (settled) return;
+      settled = true;
+      reject(new DOMException("Aborted", "AbortError"));
+    };
+    if (signal.aborted) {
+      onAbort();
+    } else {
+      signal.addEventListener("abort", onAbort, { once: true });
+    }
+    promise.then(
+      (value) => {
+        if (settled) return;
+        settled = true;
+        signal.removeEventListener("abort", onAbort);
+        resolve(value);
+      },
+      (error: unknown) => {
+        if (settled) return;
+        settled = true;
+        signal.removeEventListener("abort", onAbort);
+        reject(error);
+      },
+    );
+  });
+}
+
+function mergeRequestHeaders(
+  input: HeadersInit | undefined,
+  token: string | null,
+): Record<string, string> {
+  const headers: Record<string, string> = { Accept: "application/json" };
+  if (input) {
+    if (typeof Headers !== "undefined" && input instanceof Headers) {
+      input.forEach((value, key) => {
+        headers[key] = value;
+      });
+    } else if (Array.isArray(input)) {
+      for (const [key, value] of input) {
+        headers[key] = value;
+      }
+    } else {
+      Object.assign(headers, input as Record<string, string>);
+    }
+  }
+  if (token) {
+    for (const key of Object.keys(headers)) {
+      if (key.toLowerCase() === "authorization") {
+        delete headers[key];
+      }
+    }
+    headers.Authorization = `Bearer ${token}`;
+  }
+  return headers;
 }
 
 /**
@@ -260,7 +365,7 @@ function sleepWithAbort(ms: number, signal?: AbortSignal): Promise<void> {
  * exponential backoff (capped at 8 seconds). HTTP, shape, and timeout errors
  * are propagated immediately without retrying because they are not transient.
  *
- * @param path - API path, e.g. `/streams`.
+ * @param path - API path, e.g. `/api/streams`.
  * @param init - Optional `RequestInit` merged into every fetch call.
  * @param options - Retry, timeout, and abort configuration.
  *
@@ -268,6 +373,12 @@ function sleepWithAbort(ms: number, signal?: AbortSignal): Promise<void> {
  *   or HTTP / shape errors.
  * @throws {DOMException} With `name === "AbortError"` if caller aborts.
  */
+export async function fetchJson<T>(
+async function fetchWithPolicy(
+  path: string,
+  init?: RequestInit,
+  options: FetchJsonOptions = {},
+): Promise<Response> {
 async function fetchJsonWithMetadata<T>(
   path: string,
   init?: RequestInit,
@@ -335,6 +446,7 @@ async function fetchJsonWithMetadata<T>(
   const effectiveSignal = timeoutController.signal;
 
   let attempt = 0;
+  let sessionRetryUsed = false;
 
   try {
     while (true) {
@@ -348,17 +460,40 @@ async function fetchJsonWithMetadata<T>(
         );
       }
 
+      const sessionToken = getSessionToken();
+      const sessionSignal = getSessionAbortSignal();
+      const attemptController = new AbortController();
+      const onBaseAbort = () => attemptController.abort();
+      const onSessionAbort = () => attemptController.abort();
+
+      if (effectiveSignal.aborted) {
+        attemptController.abort();
+      } else {
+        effectiveSignal.addEventListener("abort", onBaseAbort, { once: true });
+      }
+      if (sessionSignal.aborted) {
+        attemptController.abort();
+      } else {
+        sessionSignal.addEventListener("abort", onSessionAbort, { once: true });
+      }
+
+      const cleanupAttempt = () => {
+        effectiveSignal.removeEventListener("abort", onBaseAbort);
+        sessionSignal.removeEventListener("abort", onSessionAbort);
+      };
+
       let response: Response;
       try {
-        response = await fetch(url, {
-          ...init,
-          signal: effectiveSignal,
-          headers: {
-            Accept: "application/json",
-            ...(init?.headers ?? {}),
-          },
-        });
+        response = await waitWithAbort(
+          fetch(url, {
+            ...init,
+            signal: attemptController.signal,
+            headers: mergeRequestHeaders(init?.headers, sessionToken),
+          }),
+          attemptController.signal,
+        );
       } catch (error) {
+        cleanupAttempt();
         // If timed out, throw timeout error immediately (not retried)
         if (timedOut) {
           throw new StreamsServiceError(
@@ -367,8 +502,13 @@ async function fetchJsonWithMetadata<T>(
           );
         }
 
-        // Caller-initiated abort must propagate immediately without retrying.
-        if (callerSignal?.aborted || (error instanceof DOMException && error.name === "AbortError" && !timedOut)) {
+        // Caller or session lifecycle aborts must propagate immediately.
+        if (
+          callerSignal?.aborted ||
+          sessionSignal.aborted ||
+          ((error instanceof DOMException || error instanceof Error) &&
+            error.name === "AbortError")
+        ) {
           throw new DOMException("Aborted", "AbortError");
         }
 
@@ -397,9 +537,54 @@ async function fetchJsonWithMetadata<T>(
           );
         }
 
-        await sleepWithAbort(delayMs, effectiveSignal);
+        await sleepWithAbort(delayMs, effectiveSignal, sessionSignal);
         continue;
       }
+      cleanupAttempt();
+
+      if (sessionSignal.aborted) {
+        throw new DOMException("Aborted", "AbortError");
+      }
+
+      if (!response.ok) {
+        if (response.status === 401) {
+          const current = getSessionState();
+          const address = current.address;
+          if (!sessionRetryUsed && address) {
+            sessionRetryUsed = true;
+            clearSession();
+            try {
+              await createSession({
+                address,
+                role: current.requestedRole,
+              });
+            } catch (sessionError) {
+              if (
+                (sessionError instanceof DOMException ||
+                  sessionError instanceof Error) &&
+                sessionError.name === "AbortError"
+              ) {
+                throw new DOMException("Aborted", "AbortError");
+              }
+              if (sessionError instanceof SessionError) {
+                throw new StreamsServiceError(
+                  sessionError.message,
+                  "http",
+                  sessionError.status,
+                );
+              }
+              throw new StreamsServiceError(
+                sessionError instanceof Error
+                  ? sessionError.message
+                  : "Failed to re-establish backend session",
+                "http",
+                401,
+              );
+            }
+            continue;
+          }
+          clearSession();
+        }
 
       if (!response.ok && !(allowNotModified && response.status === 304)) {
         // HTTP errors (4xx / 5xx) are not transient — propagate immediately.
@@ -416,13 +601,24 @@ async function fetchJsonWithMetadata<T>(
 
       let payload: unknown;
       try {
-        payload = await response.json();
-      } catch {
+        payload = await waitWithAbort(response.json(), sessionSignal);
+      } catch (error) {
+        if (
+          sessionSignal.aborted ||
+          ((error instanceof DOMException || error instanceof Error) &&
+            error.name === "AbortError")
+        ) {
+          throw new DOMException("Aborted", "AbortError");
+        }
         // Shape errors are not transient — propagate immediately.
         throw new StreamsServiceError(
           "Streams service returned a non-JSON payload",
           "shape",
         );
+      }
+
+      if (sessionSignal.aborted) {
+        throw new DOMException("Aborted", "AbortError");
       }
 
       if (!payload || typeof payload !== "object" || !("data" in payload)) {
@@ -432,6 +628,8 @@ async function fetchJsonWithMetadata<T>(
         );
       }
 
+      return (payload as { data: T }).data;
+      return response;
       return {
         data: (payload as { data: T }).data,
         status: response.status,
@@ -454,6 +652,29 @@ async function fetchJson<T>(
   init?: RequestInit,
   options: FetchJsonOptions = {},
 ): Promise<T> {
+  const response = await fetchWithPolicy(path, init, options);
+
+  let payload: unknown;
+  try {
+    payload = await response.json();
+  } catch {
+    // Shape errors are not transient — propagate immediately.
+    throw new StreamsServiceError(
+      "Streams service returned a non-JSON payload",
+      "shape",
+    );
+  }
+
+  if (!payload || typeof payload !== "object" || !("data" in payload)) {
+    throw new StreamsServiceError(
+      "Streams service returned an unexpected payload shape",
+      "shape",
+    );
+  }
+
+  return (payload as { data: T }).data;
+}
+
   const response = await fetchJsonWithMetadata<T>(path, init, options);
   return response.data;
 }
@@ -484,20 +705,26 @@ function deriveMockMetrics(records: StreamRecord[]): Metric[] {
     {
       icon: metricIcon(IconActive, "active streams"),
       label: "Active Streams",
+      labelKey: "treasury.metrics.activeStreams.label",
       value: String(active.length),
       desc: "streams currently accruing",
+      descKey: "treasury.metrics.activeStreams.desc",
     },
     {
       icon: metricIcon(IconTotal, "total streaming"),
       label: "Total Streaming",
+      labelKey: "treasury.metrics.totalStreaming.label",
       value: formatUsdc(totalStreaming),
       desc: "combined deposit in active streams",
+      descKey: "treasury.metrics.totalStreaming.desc",
     },
     {
       icon: metricIcon(IconWithdrawable, "withdrawable"),
       label: "Withdrawable",
+      labelKey: "treasury.metrics.withdrawable.label",
       value: formatUsdc(withdrawable),
       desc: "available for recipients to withdraw",
+      descKey: "treasury.metrics.withdrawable.desc",
     },
   ];
 }
@@ -623,6 +850,70 @@ function validateStreamEntry(raw: unknown, path: string): StreamRecord {
   return record;
 }
 
+/**
+ * Validates a cursor-paged list envelope (`{ streams, has_more, next_cursor,
+ * total? }`) returned by the backend list endpoint. The stream rows reuse the
+ * same schema as {@link validateStreamEntries}; the pagination fields are read
+ * tolerantly so a backend that omits `has_more` still yields a usable page.
+ */
+function validateStreamsPage(raw: unknown, path: string): StreamsPage {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    throw shapeError(path, "expected a page object", [
+      `expected a page object, received ${describeValue(raw)}`,
+    ]);
+  }
+
+  const source = raw as Record<string, unknown>;
+  const streams = validateStreamEntries(source.streams, path);
+  const nextCursor =
+    typeof source.next_cursor === "string" && source.next_cursor.length > 0
+      ? source.next_cursor
+      : null;
+  const hasMore =
+    typeof source.has_more === "boolean" ? source.has_more : nextCursor !== null;
+  const total =
+    typeof source.total === "number" && Number.isFinite(source.total)
+      ? source.total
+      : undefined;
+
+  return { streams, hasMore, nextCursor, total };
+}
+
+/**
+ * Serves a deterministic page from the seeded records in mock mode. The cursor
+ * is the numeric offset of the next row, so repeated reads stay stable without
+ * a backend.
+ */
+function mockStreamsPage(params: StreamsPageParams): StreamsPage {
+  const filtered = seededStreamRecords.filter((record) => {
+    if (params.status && record.status.toLowerCase() !== params.status.toLowerCase()) {
+      return false;
+    }
+    if (params.sender && record.treasuryAddress !== params.sender) return false;
+    if (params.recipient && record.recipientAddress !== params.recipient) {
+      return false;
+    }
+    return true;
+  });
+
+  const limit =
+    params.limit !== undefined && params.limit > 0
+      ? params.limit
+      : filtered.length || 1;
+  const parsedStart = params.cursor ? Number.parseInt(params.cursor, 10) : 0;
+  const start = Number.isFinite(parsedStart) && parsedStart > 0 ? parsedStart : 0;
+  const streams = filtered.slice(start, start + limit);
+  const nextIndex = start + streams.length;
+  const hasMore = nextIndex < filtered.length;
+
+  return {
+    streams,
+    hasMore,
+    nextCursor: hasMore ? String(nextIndex) : null,
+    total: params.includeTotal ? filtered.length : undefined,
+  };
+}
+
 function applyStreamFilters(
   records: StreamRecord[],
   filters?: StreamsFilters,
@@ -699,6 +990,43 @@ export async function getStreams(
 }
 
 /**
+ * Fetch a single cursor-paged slice of the streams list. This is the paginated
+ * counterpart of {@link getStreams}: it forwards `limit`, `cursor`, `status`,
+ * `sender` and `recipient` to the backend list endpoint and reads the
+ * `has_more` / `next_cursor` / `total` envelope.
+ *
+ * Cursors are scope-bound: a cursor issued for one set of filters is rejected
+ * by the backend (HTTP 400) if reused with different filters. Callers must
+ * reset to page 1 (omit `cursor`) whenever the filters change.
+ *
+ * @param params - Page size, cursor, and filter values.
+ * @param options - Timeout, cancellation signal, and retry configuration.
+ */
+export async function getStreamsPage(
+  params: StreamsPageParams = {},
+  options?: StreamsRequestOptions,
+): Promise<StreamsPage> {
+  if (isMockMode()) {
+    return mockStreamsPage(params);
+  }
+
+  const search = new URLSearchParams();
+  if (params.limit !== undefined && Number.isFinite(params.limit)) {
+    search.set("limit", String(params.limit));
+  }
+  if (params.cursor) search.set("cursor", params.cursor);
+  if (params.status) search.set("status", params.status);
+  if (params.sender) search.set("sender", params.sender);
+  if (params.recipient) search.set("recipient", params.recipient);
+  if (params.includeTotal) search.set("include_total", "true");
+
+  const query = search.toString();
+  const path = `/api/streams${query ? `?${query}` : ""}`;
+  const raw = await fetchJson<unknown>(path, undefined, options);
+  return validateStreamsPage(raw, path);
+}
+
+/**
  * Fetch a single stream by its identifier. Returns `null` when the upstream
  * service reports the stream does not exist (HTTP 404). The identifier is
  * URL-encoded before being interpolated into the path.
@@ -759,6 +1087,104 @@ export async function getStreamById(
         };
       },
     );
+  } catch (error) {
+    if (error instanceof StreamsServiceError && error.status === 404) {
+      return null;
+    }
+    throw error;
+  }
+}
+
+export interface StreamJsonLd {
+  "@context": "https://fluxora.dev/ns/v1";
+  "@type": "PaymentStream";
+  "@id": string;
+  identifier: string;
+  sender: string;
+  recipient: string;
+  depositAmount: string;
+  streamedAmount: string;
+  remainingAmount: string;
+  ratePerSecond: string;
+  startTime: number;
+  endTime: number;
+  status: string;
+  contractId: string;
+  transactionHash: string;
+}
+
+function toMockStreamJsonLd(record: StreamRecord): StreamJsonLd {
+  const toUnixSeconds = (date: string) => {
+    const parsed = Date.parse(`${date}T00:00:00Z`);
+    return Number.isFinite(parsed) ? Math.floor(parsed / 1000) : 0;
+  };
+
+  return {
+    "@context": "https://fluxora.dev/ns/v1",
+    "@type": "PaymentStream",
+    "@id": `https://fluxora.dev/streams/${record.id}`,
+    identifier: record.id,
+    sender: record.treasuryAddress,
+    recipient: record.recipientAddress,
+    depositAmount: String(record.depositAmount),
+    streamedAmount: String(record.streamedAmount),
+    remainingAmount: String(record.remainingAmount),
+    ratePerSecond: String(record.monthlyRate / (30 * 24 * 60 * 60)),
+    startTime: toUnixSeconds(record.startDate),
+    endTime: toUnixSeconds(record.endDate),
+    status: record.status,
+    contractId: record.onChainStreamId ?? "",
+    transactionHash: "",
+  };
+}
+
+/**
+ * Download a stream's JSON-LD document. The endpoint returns raw JSON-LD (no
+ * data envelope), so this bypasses {@link fetchJson} while reusing the same
+ * timeout, abort and retry policy. Returns `null` on HTTP 404.
+ */
+export async function getStreamJsonLd(
+  id: string,
+  options: StreamsRequestOptions = {},
+): Promise<StreamJsonLd | null> {
+  if (typeof id !== "string" || id.length === 0) return null;
+  if (isMockMode()) {
+    const record = seededStreamRecords.find((entry) => entry.id === id);
+    return record ? toMockStreamJsonLd(record) : null;
+  }
+
+  const path = `/streams/${encodeURIComponent(id)}/export.jsonld`;
+  try {
+    const response = await fetchWithPolicy(
+      path,
+      { headers: { Accept: "application/ld+json" } },
+      options,
+    );
+    const contentType = response.headers.get("content-type") ?? "";
+    if (!contentType.toLowerCase().includes("ld+json")) {
+      throw shapeError(path, "expected an application/ld+json payload", [
+        `unexpected content-type: ${contentType || "(missing)"}`,
+      ]);
+    }
+
+    let payload: unknown;
+    try {
+      payload = await response.json();
+    } catch {
+      throw new StreamsServiceError(
+        "Streams service returned a non-JSON payload",
+        "shape",
+      );
+    }
+
+    if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+      throw new StreamsServiceError(
+        "Streams service returned an unexpected payload shape",
+        "shape",
+      );
+    }
+
+    return payload as StreamJsonLd;
   } catch (error) {
     if (error instanceof StreamsServiceError && error.status === 404) {
       return null;

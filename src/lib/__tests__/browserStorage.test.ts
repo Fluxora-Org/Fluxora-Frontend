@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  PREFERENCE_STORAGE_KEYS,
+  clearAccountBrowserStorage,
   createStorageWriteStatus,
   getBrowserStorage,
   readBrowserStorage,
@@ -111,6 +113,27 @@ describe("getBrowserStorage", () => {
       expect(getBrowserStorage(name)).toBeNull();
     },
   );
+});
+
+describe("clearAccountBrowserStorage", () => {
+  it("keeps every registered preference key while clearing sensitive data", () => {
+    localStorage.clear();
+    for (const key of PREFERENCE_STORAGE_KEYS) {
+      localStorage.setItem(key, "kept");
+    }
+    localStorage.setItem("fluxora_backup_pin", "1234");
+
+    try {
+      clearAccountBrowserStorage();
+
+      for (const key of PREFERENCE_STORAGE_KEYS) {
+        expect(localStorage.getItem(key)).toBe("kept");
+      }
+      expect(localStorage.getItem("fluxora_backup_pin")).toBeNull();
+    } finally {
+      localStorage.clear();
+    }
+  });
 });
 
 describe("createStorageWriteStatus", () => {

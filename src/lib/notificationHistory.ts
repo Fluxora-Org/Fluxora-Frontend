@@ -1,6 +1,11 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { subscribeToAccountContext } from "./accountContextSync";
 import { hashIdentifier, redactIdentifiers } from "./stellar/telemetry";
+import {
+  getBrowserStorage,
+  readBrowserStorage,
+  writeBrowserStorage,
+} from "./browserStorage";
 
 export const NOTIFICATION_HISTORY_STORAGE_KEY =
   "fluxora:notification-history:v1";
@@ -119,21 +124,18 @@ function sanitizeEntry(entry: NotificationHistoryEntry): NotificationHistoryEntr
 }
 
 function safeGetItem(): string | null {
-  if (typeof window === "undefined") return null;
-  try {
-    return window.localStorage.getItem(NOTIFICATION_HISTORY_STORAGE_KEY);
-  } catch {
-    return null;
-  }
+  return readBrowserStorage(
+    NOTIFICATION_HISTORY_STORAGE_KEY,
+    getBrowserStorage("localStorage"),
+  );
 }
 
 function safeSetItem(value: string): void {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.setItem(NOTIFICATION_HISTORY_STORAGE_KEY, value);
-  } catch {
-    return;
-  }
+  writeBrowserStorage(
+    NOTIFICATION_HISTORY_STORAGE_KEY,
+    value,
+    getBrowserStorage("localStorage"),
+  );
 }
 
 function readScopes(): Record<string, NotificationHistoryEntry[]> {
