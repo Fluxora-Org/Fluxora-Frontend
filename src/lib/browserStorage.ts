@@ -3,6 +3,30 @@ type StorageLike = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 export const ACCOUNT_BROWSER_STORAGE_CLEARED_EVENT =
   "fluxora:account-browser-storage-cleared";
 
+export const LOCALE_STORAGE_KEY = "fluxora:locale";
+export const SHORTCUTS_DISABLED_KEY = "FLUXORA_SHORTCUTS_DISABLED";
+export const ALERTS_STORAGE_KEY = "fluxora.stream-alerts.enabled";
+export const COMMAND_PALETTE_RECENTS_STORAGE_KEY =
+  "fluxora_command_palette_recents";
+
+/** Non-sensitive preference keys preserved when account data is cleared. */
+export const PREFERENCE_STORAGE_KEYS: readonly string[] = [
+  LOCALE_STORAGE_KEY,
+  SHORTCUTS_DISABLED_KEY,
+  ALERTS_STORAGE_KEY,
+  COMMAND_PALETTE_RECENTS_STORAGE_KEY,
+  "theme",
+  "easy-read-font",
+  "theme:custom",
+  "fluxora:treasury:heatmap-view",
+  "fluxora:treasury:sankey-view",
+  "fluxora:treasury:widget-layout",
+  "toast-sound",
+  "pwa-banner-dismissed",
+  "fluxora_onboarding_progress",
+  "fluxora_onboarding_dismissed",
+];
+
 const fallbackValues = new WeakMap<object, Map<string, string>>();
 
 function getFallbackValues(storage: object): Map<string, string> {
@@ -112,7 +136,6 @@ export function clearAccountBrowserStorage(): void {
     "fluxora_security_gate_enabled",
     "fluxora-share-workspaces",
     "fluxora:session-recovery",
-    "fluxora_command_palette_recents",
   ]);
   try {
     const keys = Array.from({ length: local.length }, (_, index) => local.key(index))
@@ -173,8 +196,6 @@ export function createStorageWriteStatus() {
   };
 }
 
-export const COMMAND_PALETTE_RECENTS_STORAGE_KEY =
-  "fluxora_command_palette_recents";
 export const MAX_COMMAND_PALETTE_RECENTS = 5;
 
 /** Read stored recent command palette item IDs (up to MAX_COMMAND_PALETTE_RECENTS). */
