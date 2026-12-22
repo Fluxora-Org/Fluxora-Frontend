@@ -1,7 +1,9 @@
-import { render, waitFor } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { render, screen, waitFor } from "@testing-library/react";
+import { describe, expect, it, vi, beforeEach } from "vitest";
 import { HelmetProvider } from "react-helmet-async";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { MetaTags } from "../components/MetaTags";
+import StreamDetail from "./StreamDetail";
 import { StreamRecord } from "../data/streamRecords";
 
 const mockStream: StreamRecord = {
@@ -28,6 +30,34 @@ const mockStream: StreamRecord = {
   tags: ["Engineering"],
   timeline: [],
 };
+
+let liveOnUpdate: ((s: StreamRecord) => void) | undefined;
+vi.mock("../hooks/useStreamLiveUpdates", () => ({
+  useStreamLiveUpdates: (opts: { onUpdate: (s: StreamRecord) => void }) => {
+    liveOnUpdate = opts.onUpdate;
+    return { status: "live", lastEventId: "1" };
+  },
+}));
+
+vi.mock("../lib/api/streamsService", () => ({
+  getStreamById: vi.fn(async () => mockStream),
+}));
+
+vi.mock("../hooks/usePresenceViewers", () => ({
+  usePresenceViewers: () => ({ viewers: [], isLoading: false, isPresenceEnabled: false, presenceStatus: "unavailable" }),
+}));
+
+vi.mock("../components/wallet-connect/Walletcontext", () => ({
+  useWallet: () => ({ address: null, accountId: null, connected: false }),
+}));
+
+vi.mock("../hooks/useTransactionSubmission", () => ({
+  useTransactionSubmission: () => ({ status: "idle", isSubmitting: false, txHash: null, error: null, reset: vi.fn(), submit: vi.fn() }),
+}));
+
+vi.mock("../hooks/useOptimisticStreams", () => ({
+  useOptimisticStreams: ({ streams }: { streams: StreamRecord[] }) => ({ streams }),
+}));
 
 describe("StreamDetail MetaTags Integration", () => {
   it("injects dynamic per-stream Open Graph and Twitter meta tags into document head", async () => {
@@ -121,6 +151,33 @@ describe("StreamDetail MetaTags Integration", () => {
       expect(twitterContent).not.toContain("v=NaN");
       expect(imageContent).toContain(`${window.location.origin}/og-image/STR-001.png`);
       expect(twitterContent).toContain(`${window.location.origin}/og-image/STR-001.png`);
+    });
+  });
+});
+
+describe("StreamDetail live updates", () => {
+  beforeEach(() => {
+    liveOnUpdate = undefined;
+  });
+
+  it("applies incoming stream updates without reload", async () => {
+    render(
+      <HelmetProvider>
+        <MemoryRouter initialEntries={["/app/streams/STR-001"]}>
+          <Routes>
+            <Route path="/app/streams/:streamId" element={<StreamDetail />} />
+          </Routes>
+        </MemoryRouter>
+      </HelmetProvider>,
+    );
+
+    await screen.findByRole("heading", { name: "Dev Grant - Alice" });
+    expect(screen.getByTestId("stream-live-indicator")).toHaveTextContent("Live updates on");
+
+    liveOnUpdate?.({ ...mockStream, status: "Paused" as StreamRecord["status"] });
+
+    await waitFor(() => {
+      expect(screen.getByTestId("stream-status")).toHaveAttribute("data-status", "paused");
     });
   });
 });

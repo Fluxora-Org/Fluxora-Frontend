@@ -7,6 +7,7 @@ import ConnectWalletModal from "../components/ConnectWalletModal";
 import { sanitizeReturnTo } from "../components/RequireWallet";
 import { useWallet } from "../components/wallet-connect/Walletcontext";
 import { MetaTags } from "../components/MetaTags";
+import { useI18n, type TranslationKey } from "../i18n";
 
 /**
  * Wallet failure categories for onboarding.
@@ -63,6 +64,50 @@ export interface ConnectWalletProps {
   initialError?: WalletFailureType | null;
 }
 
+type WalletFailureTranslator = (
+  key: TranslationKey,
+  params?: Record<string, string | number>,
+) => string;
+
+const WALLET_FAILURE_I18N: Record<
+  WalletFailureType,
+  { titleKey: TranslationKey; actionKey: TranslationKey; testId: string }
+> = {
+  rejected: {
+    titleKey: "connectWallet.onboarding.rejected.title",
+    actionKey: "connectWallet.onboarding.rejected.action",
+    testId: "wallet-error-rejected",
+  },
+  timeout: {
+    titleKey: "connectWallet.onboarding.timeout.title",
+    actionKey: "connectWallet.onboarding.timeout.action",
+    testId: "wallet-error-timeout",
+  },
+  wrong_network: {
+    titleKey: "connectWallet.onboarding.wrongNetwork.title",
+    actionKey: "connectWallet.onboarding.wrongNetwork.action",
+    testId: "wallet-error-wrong-network",
+  },
+  missing_extension: {
+    titleKey: "connectWallet.onboarding.missingExtension.title",
+    actionKey: "connectWallet.onboarding.missingExtension.action",
+    testId: "wallet-error-missing-extension",
+  },
+};
+
+function getLocalizedWalletFailureDetails(
+  failureType: WalletFailureType,
+  expectedNetworkLabel: string,
+  t: WalletFailureTranslator,
+): WalletFailureInfo {
+  const spec = WALLET_FAILURE_I18N[failureType];
+  return {
+    title: t(spec.titleKey),
+    actionText: t(spec.actionKey, { network: expectedNetworkLabel }),
+    testId: spec.testId,
+  };
+}
+
 /**
  * Connect Wallet onboarding page.
  *
@@ -71,6 +116,7 @@ export interface ConnectWalletProps {
  * for rejection, timeout, wrong network, and missing extension.
  */
 export default function ConnectWallet({ initialError }: ConnectWalletProps = {}) {
+  const { t } = useI18n();
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isCtaFocused, setIsCtaFocused] = useState(false);
   const [modalError, setModalError] = useState<WalletFailureType | null>(null);
@@ -106,7 +152,11 @@ export default function ConnectWallet({ initialError }: ConnectWalletProps = {})
   }
 
   const activeError = failureType
-    ? getWalletFailureDetails(failureType, wallet.expectedNetworkLabel)
+    ? getLocalizedWalletFailureDetails(
+        failureType,
+        wallet.expectedNetworkLabel,
+        t,
+      )
     : null;
 
   return (

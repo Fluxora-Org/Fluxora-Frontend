@@ -2,12 +2,15 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { transactionPollingConfig } from "../lib/transactionConfig";
 import {
   getTransactionStatus as getOnChainStatus,
+  TransactionError,
 } from "../lib/stellar/tx";
+import { getTransactionErrorKey } from "../lib/stellar/errorMessages";
 import {
   clearPendingTx,
   loadPendingTx,
   savePendingTx,
 } from "../lib/stellar/idempotency";
+import { useI18n } from "../i18n";
 
 export type TxStatus =
   "idle" | "submitting" | "pending" | "confirmed" | "timeout" | "failed";
@@ -73,6 +76,20 @@ export function useTransactionSubmission(
   const onResolvedRef = useRef(onResolved);
   onResolvedRef.current = onResolved;
 
+  const { t } = useI18n();
+  const tRef = useRef(t);
+  tRef.current = t;
+
+  const formatError = useCallback((err: unknown): string => {
+    if (typeof TransactionError === "function" && err instanceof TransactionError) {
+      return tRef.current(getTransactionErrorKey(err), err.params);
+    }
+    if (err instanceof Error && err.message) {
+      return err.message;
+    }
+    return tRef.current("txError.unknown");
+  }, []);
+
   const [status, setStatus] = useState<TxStatus>("idle");
   const [attempts, setAttempts] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -136,7 +153,7 @@ export function useTransactionSubmission(
           if (nextStatus === "failed") {
             if (mountedRef.current) {
               setStatus("failed");
-              setError("Transaction failed on-chain.");
+              setError(tRef.current("txError.polling.failed"));
             }
             clearPendingTx();
             stopTracking();
@@ -147,7 +164,7 @@ export function useTransactionSubmission(
           if (currentAttempt >= maxAttempts) {
             if (mountedRef.current) {
               setStatus("timeout");
-              setError("Transaction confirmation timed out.");
+              setError(tRef.current("txError.polling.timeout"));
             }
             stopTracking();
             onResolvedRef.current?.("timeout", hash);
@@ -167,8 +184,8 @@ export function useTransactionSubmission(
             setStatus("failed");
             setError(
               caughtError instanceof Error
-                ? caughtError.message
-                : "Transaction status polling failed.",
+                ? formatError(caughtError)
+                : tRef.current("txError.polling.failed"),
             );
           }
           clearPendingTx();
@@ -182,6 +199,7 @@ export function useTransactionSubmission(
     [
       backoffFactor,
       clearPendingTx,
+      formatError,
       getStatus,
       maxAttempts,
       pollIntervalMs,
@@ -320,17 +338,20 @@ export function useTransactionSubmission(
         return;
       }
       clearPendingTx();
-      const message =
-        err instanceof Error ? err.message : "Transaction submission failed.";
+      const message = formatError(err);
       if (mountedRef.current) {
         setStatus("failed");
         setError(message);
       }
       // Submission errors (e.g. wallet rejection) do not have a txHash
       // to resolve, so we skip onResolved here.
+      if (typeof TransactionError === "function" && err instanceof TransactionError) {
+        throw err;
+      }
       // @ts-expect-error ES2022 ErrorOptions ({ cause }) is supported at runtime; tsconfig lib is ES2020.
       throw new Error(message, { cause: err });
     }
+  }, [clearPendingTx, formatError, params, poll, reconcileAndResume, submit]);
   }, [clearPendingTx, params, poll, reconcileAndResume, stopTracking, submit]);
 
   return {

@@ -22,6 +22,22 @@ export interface RegisterOptions {
   onUpdateAvailable?: (handle: ServiceWorkerHandle) => void;
 }
 
+/**
+ * Latest pending update handle. Stored at module level so a hook mounted
+ * after the `waiting` worker was detected can still pick it up.
+ */
+let pendingUpdate: ServiceWorkerHandle | null = null;
+
+/** Return the latest pending update handle, if any. */
+export function getPendingServiceWorkerUpdate(): ServiceWorkerHandle | null {
+  return pendingUpdate;
+}
+
+/** Clear the stored pending handle. Intended for tests only. */
+export function resetPendingServiceWorkerUpdateForTests(): void {
+  pendingUpdate = null;
+}
+
 function shouldRegister(): boolean {
   if (typeof window === 'undefined' || typeof navigator === 'undefined') return false;
   if (!('serviceWorker' in navigator)) return false;
@@ -39,7 +55,7 @@ function promptForUpdate(
   onUpdateAvailable?: (handle: ServiceWorkerHandle) => void,
 ): void {
   const waiting = registration.waiting;
-  if (!waiting || !onUpdateAvailable) return;
+  if (!waiting) return;
 
   const handle: ServiceWorkerHandle = {
     reload: () => {
@@ -53,7 +69,8 @@ function promptForUpdate(
       );
     },
   };
-  onUpdateAvailable(handle);
+  pendingUpdate = handle;
+  onUpdateAvailable?.(handle);
 }
 
 /**

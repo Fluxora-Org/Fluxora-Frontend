@@ -37,8 +37,15 @@
  */
 
 import { useCallback, useEffect, useState } from 'react';
+import {
+  SHORTCUTS_DISABLED_KEY,
+  getBrowserStorage,
+  readBrowserStorage,
+  removeBrowserStorage,
+  writeBrowserStorage,
+} from '../lib/browserStorage';
 
-export const SHORTCUTS_DISABLED_KEY = 'FLUXORA_SHORTCUTS_DISABLED';
+export { SHORTCUTS_DISABLED_KEY } from '../lib/browserStorage';
 
 export interface ShortcutDefinition {
   /** The `KeyboardEvent.key` value to match, e.g. `'?'`, `'Escape'`. */
@@ -82,22 +89,18 @@ export interface UseKeyboardShortcutsResult {
 }
 
 function readUserDisabled(): boolean {
-  try {
-    return localStorage.getItem(SHORTCUTS_DISABLED_KEY) === 'true';
-  } catch {
-    return false;
-  }
+  return (
+    readBrowserStorage(SHORTCUTS_DISABLED_KEY, getBrowserStorage('localStorage')) ===
+    'true'
+  );
 }
 
 function writeUserDisabled(value: boolean): void {
-  try {
-    if (value) {
-      localStorage.setItem(SHORTCUTS_DISABLED_KEY, 'true');
-    } else {
-      localStorage.removeItem(SHORTCUTS_DISABLED_KEY);
-    }
-  } catch {
-    // localStorage unavailable (e.g. private browsing, SSR) — ignore.
+  const storage = getBrowserStorage('localStorage');
+  if (value) {
+    writeBrowserStorage(SHORTCUTS_DISABLED_KEY, 'true', storage);
+  } else {
+    removeBrowserStorage(SHORTCUTS_DISABLED_KEY, storage);
   }
 }
 
@@ -124,13 +127,21 @@ function detectScreenReader(): boolean {
  * the user's typing.
  */
 export function isTextFieldTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof Element)) return false;
+  if (!(target instanceof HTMLElement)) return false;
   const tag = target.tagName;
-  return (
-    tag === 'INPUT' ||
-    tag === 'TEXTAREA' ||
-    target.hasAttribute('contenteditable')
-  );
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+  if (target.isContentEditable) return true;
+
+  // jsdom does not implement isContentEditable, so check the enumerated
+  // attribute values while respecting inherited editable state and boundaries.
+  let element: HTMLElement | null = target;
+  while (element) {
+    const value = element.getAttribute('contenteditable')?.toLowerCase();
+    if (value === 'false') return false;
+    if (value === '' || value === 'true' || value === 'plaintext-only') return true;
+    element = element.parentElement;
+  }
+  return false;
 }
 
 export function useKeyboardShortcuts(

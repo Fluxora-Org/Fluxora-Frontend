@@ -17,7 +17,7 @@ import {
   fireEvent,
   waitFor,
 } from "@testing-library/react";
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
   isConnected,
   requestAccess,
@@ -619,12 +619,36 @@ describe("ConnectWalletModal — accessibility", () => {
 // ─── 13. Design-QA toolbar (showStateSwitcher) ────────────────────────────────
 
 describe("ConnectWalletModal — Design QA toolbar", () => {
-  it("toolbar is rendered when showStateSwitcher is true (default)", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("toolbar is rendered by default in development builds", () => {
+    vi.stubEnv("DEV", true);
     render(<ConnectWalletModal isOpen={true} onClose={noop} />);
     expect(screen.getByTestId("design-qa-toolbar")).toBeInTheDocument();
   });
 
+  it("toolbar is hidden by default in production builds", () => {
+    vi.stubEnv("DEV", false);
+    render(<ConnectWalletModal isOpen={true} onClose={noop} />);
+    expect(screen.queryByTestId("design-qa-toolbar")).not.toBeInTheDocument();
+  });
+
+  it("toolbar is rendered in production builds when showStateSwitcher is explicitly true", () => {
+    vi.stubEnv("DEV", false);
+    render(
+      <ConnectWalletModal
+        isOpen={true}
+        onClose={noop}
+        showStateSwitcher={true}
+      />,
+    );
+    expect(screen.getByTestId("design-qa-toolbar")).toBeInTheDocument();
+  });
+
   it("toolbar is hidden when showStateSwitcher is false", () => {
+    vi.stubEnv("DEV", true);
     renderModal({ showStateSwitcher: false });
     expect(screen.queryByTestId("design-qa-toolbar")).not.toBeInTheDocument();
   });

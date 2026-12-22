@@ -112,6 +112,11 @@ function buildProps(
     currentPage: 1,
     itemsPerPage: 10,
     totalItems: 0,
+    pagedMode: false,
+    hasMore: false,
+    loadingMore: false,
+    totalCount: null,
+    onLoadMore: vi.fn(),
     paginatedStreams: [],
     selectedStreamIds: new Set(),
     selectedStreams: [],
@@ -473,6 +478,52 @@ describe("StreamsListPanel — bulk selection and actions", () => {
     expect(onSelectAllFiltered).toHaveBeenCalledOnce();
     expect(onBulkAction).toHaveBeenNthCalledWith(1, "pause");
     expect(onBulkAction).toHaveBeenNthCalledWith(2, "cancel");
+  });
+
+  it("renders Load more with the include_total count in paged mode", () => {
+    const onLoadMore = vi.fn();
+    const streams = [makeStream({ id: "STR-A" }), makeStream({ id: "STR-B" })];
+    seq = 0;
+    render(
+      <StreamsListPanel
+        {...buildProps({
+          pagedMode: true,
+          hasMore: true,
+          totalCount: 9,
+          onLoadMore,
+          paginatedStreams: streams,
+        })}
+      />,
+    );
+
+    expect(screen.getByText("Showing 2 of 9 streams")).toBeInTheDocument();
+    const loadMore = screen.getByRole("button", { name: "Load more" });
+    expect(loadMore).toBeEnabled();
+    fireEvent.click(loadMore);
+    expect(onLoadMore).toHaveBeenCalledOnce();
+  });
+
+  it("disables the Load more control while loading another page or when exhausted", () => {
+    const { rerender } = render(
+      <StreamsListPanel
+        {...buildProps({ pagedMode: true, hasMore: true, loadingMore: true })}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Loading…" })).toBeDisabled();
+
+    rerender(
+      <StreamsListPanel
+        {...buildProps({
+          pagedMode: true,
+          hasMore: false,
+          loadingMore: false,
+          paginatedStreams: [makeStream({ id: "STR-A" })],
+          totalCount: null,
+        })}
+      />,
+    );
+    expect(screen.getByText("Showing 1 streams")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "No more streams" })).toBeDisabled();
   });
 
   it("disables completed stream selection and retries failed results only", () => {
