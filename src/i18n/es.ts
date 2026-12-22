@@ -632,4 +632,16 @@ export const es: Partial<TranslationCatalog> = {
   "treasury.reportBuilder.presetRenameError": "Error al renombrar el preajuste.",
   "treasury.reportBuilder.presetRenamedAnnouncement": "Preajuste renombrado a \"{name}\".",
   "treasury.reportBuilder.presetDeletedAnnouncement": "Preajuste \"{name}\" eliminado.",
+
+  // ─── Time Presentation (#2332) ───────────────────────────────────────────
+  "time.noDate": "Sin fecha",
+  "time.notSet": "No establecido",
+  "time.notScheduled": "Sin programar",
+  "time.navbarFallback": "--:--",
+
+  // Cliff status labels
+  "time.cliff.passed": "superado",
+  "time.cliff.soon": "próximamente",
+  "time.cliff.upcoming": "pendiente",
+  "time.cliff.none": "sin cliff",
 };

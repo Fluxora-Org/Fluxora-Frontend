@@ -945,4 +945,16 @@ export const en = {
   "treasury.reportBuilder.presetRenameError": "Failed to rename preset.",
   "treasury.reportBuilder.presetRenamedAnnouncement": "Renamed preset to \"{name}\".",
   "treasury.reportBuilder.presetDeletedAnnouncement": "Deleted preset \"{name}\".",
+  // ─── Time Presentation (#2332) ───────────────────────────────────────────
+  // Relative-time sentinel labels (non-Intl output — invalid/missing date)
+  "time.noDate": "No date",
+  "time.notSet": "Not set",
+  "time.notScheduled": "Not scheduled",
+  "time.navbarFallback": "--:--",
+
+  // Cliff status labels
+  "time.cliff.passed": "passed",
+  "time.cliff.soon": "soon",
+  "time.cliff.upcoming": "upcoming",
+  "time.cliff.none": "no cliff",
 };
