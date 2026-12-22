@@ -648,33 +648,6 @@ export function getFormattedUTCOffset(
     return `UTC${formatTimezoneOffset(
       getTimezoneOffsetMinutes(date, timezone),
     )}`;
-    if (tz && tz !== "UTC") {
-      try {
-        const utcDateStr = date.toLocaleString("en-US", { timeZone: "UTC" });
-        const tzDateStr = date.toLocaleString("en-US", { timeZone: tz });
-        const utcEpoch = new Date(utcDateStr).getTime();
-        const tzEpoch = new Date(tzDateStr).getTime();
-        const offsetMinutesTotal = Math.round(
-          (tzEpoch - utcEpoch) / (60 * 1000),
-        );
-        const sign = offsetMinutesTotal >= 0 ? "+" : "-";
-        const absMin = Math.abs(offsetMinutesTotal);
-        const hours = Math.floor(absMin / 60);
-        const minutes = absMin % 60;
-        const pad = (n: number) => String(n).padStart(2, "0");
-        return `UTC${sign}${pad(hours)}:${pad(minutes)}`;
-      } catch {
-        // Fall back to local offset if custom tz calculation fails
-      }
-    }
-
-    const offsetMin = date.getTimezoneOffset();
-    const absOffsetMin = Math.abs(offsetMin);
-    const offsetHours = Math.floor(absOffsetMin / 60);
-    const offsetMinutes = absOffsetMin % 60;
-    const sign = offsetMin <= 0 ? "+" : "-";
-    const pad = (n: number) => String(n).padStart(2, "0");
-    return `UTC${sign}${pad(offsetHours)}:${pad(offsetMinutes)}`;
   } catch {
     return "UTC+00:00";
   }

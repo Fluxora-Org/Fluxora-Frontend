@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  computeStreamEndDate,
   formatLocalDateTime,
   isBeforeLocalDateTime,
   isDateTimeInPast,
   parseLocalDateTime,
+  validateCliffBeforeEnd,
 } from "../createStreamDates";
 
 const NOW = new Date("2026-06-20T12:00:00");
@@ -60,5 +62,49 @@ describe("create stream date helpers", () => {
     expect(result).toContain("2026");
     expect(result).toMatch(/7\/|07\.|07-/); // July in some locale format
     expect(result).toMatch(/15/); // minutes preserved
+  });
+});
+
+describe("computeStreamEndDate and validateCliffBeforeEnd", () => {
+  const START = new Date("2026-06-20T12:00:00Z");
+  const MONTH_MS = 30 * 24 * 60 * 60 * 1000;
+
+  it("computes the end date from start and duration in months", () => {
+    const end = computeStreamEndDate(START, 2);
+    expect(end?.getTime()).toBe(START.getTime() + 2 * MONTH_MS);
+  });
+
+  it("returns null for invalid start dates or durations", () => {
+    expect(computeStreamEndDate(new Date(NaN), 2)).toBeNull();
+    expect(computeStreamEndDate("2026-06-20" as unknown as Date, 2)).toBeNull();
+    expect(computeStreamEndDate(START, 0)).toBeNull();
+    expect(computeStreamEndDate(START, -1)).toBeNull();
+    expect(computeStreamEndDate(START, Infinity)).toBeNull();
+    expect(computeStreamEndDate(START, NaN)).toBeNull();
+  });
+
+  it("validates cliff dates against the end date", () => {
+    const end = computeStreamEndDate(START, 1)!;
+    expect(validateCliffBeforeEnd(new Date(NaN), end)).toBe("Cliff date is invalid.");
+    expect(validateCliffBeforeEnd("bad" as unknown as Date, end)).toBe(
+      "Cliff date is invalid.",
+    );
+    expect(validateCliffBeforeEnd(START, new Date(NaN))).toBe(
+      "Stream end date is invalid.",
+    );
+    expect(validateCliffBeforeEnd(START, "bad" as unknown as Date)).toBe(
+      "Stream end date is invalid.",
+    );
+    expect(validateCliffBeforeEnd(new Date(end.getTime() + 1), end)).toBe(
+      "Cliff date must be on or before the stream end date.",
+    );
+    expect(validateCliffBeforeEnd(START, end)).toBeNull();
+    expect(validateCliffBeforeEnd(end, end)).toBeNull();
+  });
+
+  it("treats an invalid datetime on either side as out of order", () => {
+    expect(isBeforeLocalDateTime("not-a-date", "2026-06-20T14:00")).toBe(true);
+    expect(isBeforeLocalDateTime("2026-06-20T13:00", "not-a-date")).toBe(true);
+    expect(isBeforeLocalDateTime("not-a-date", "not-a-date")).toBe(true);
   });
 });
