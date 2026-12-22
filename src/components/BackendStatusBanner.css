@@ -1,0 +1,39 @@
+.backend-status-banner {
+  position: sticky;
+  top: 0;
+  z-index: 1095;
+  min-height: 44px;
+  padding: 0.65rem 1rem;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  text-align: center;
+  font-size: 0.875rem;
+  color: var(--text);
+}
+
+.backend-status-banner--warning {
+  background: color-mix(in srgb, var(--status-warning, #f59e0b) 14%, var(--surface-raised, #1a1a1a));
+  border-bottom-color: color-mix(in srgb, var(--status-warning, #f59e0b) 35%, var(--border));
+}
+
+.backend-status-banner--danger {
+  background: color-mix(in srgb, #ef4444 12%, var(--surface-raised, #1a1a1a));
+  border-bottom-color: color-mix(in srgb, #ef4444 35%, var(--border));
+}
+
+.backend-status-banner__title {
+  color: var(--text);
+}
+
+.backend-status-banner__message {
+  color: var(--text);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .backend-status-banner {
+    transition: none;
+  }
+}

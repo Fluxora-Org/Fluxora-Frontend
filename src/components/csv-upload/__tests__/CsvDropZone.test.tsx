@@ -38,6 +38,8 @@ describe('CsvDropZone', () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
 
@@ -423,7 +425,8 @@ describe('CsvDropZone', () => {
     expect(zone).toHaveFocus();
   });
 
-  it('downloads the CSU template when the template button is clicked', () => {
+  it('downloads the CSV template and defers object URL revocation', () => {
+    vi.useFakeTimers();
     render(<CsvDropZone onParsed={onParsed} />);
 
     const createObjectURL = vi.fn().mockReturnValue('blob:mock-url');
@@ -448,6 +451,10 @@ describe('CsvDropZone', () => {
     expect(capturedAnchor).not.toBeNull();
     expect(capturedAnchor!.download).toBe('fluxora-streams-template.csv');
     expect(capturedAnchor!.click).toHaveBeenCalledTimes(1);
+    expect(revokeObjectURL).not.toHaveBeenCalled();
+
+    vi.advanceTimersByTime(1000);
+    expect(revokeObjectURL).toHaveBeenCalledTimes(1);
     expect(revokeObjectURL).toHaveBeenCalledWith('blob:mock-url');
   });
 });
@@ -459,6 +466,8 @@ describe('CsvDropZone — Accessibility', () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
 

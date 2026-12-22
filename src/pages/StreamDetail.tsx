@@ -1,23 +1,27 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, Link, useSearchParams } from "react-router-dom";
+import { getStreamById, getStreamJsonLd, StreamsServiceError } from "../lib/api/streamsService";
 import { getStreamById } from "../lib/api/streamsService";
+import { subscribeToStreamCacheContext } from "../lib/api/streamCache";
 import type { StreamRecord } from "../data/streamRecords";
-import { verifyStreamOnChain, type StreamVerification } from "../lib/stellar/read";
+import type { StreamVerification } from "../lib/stellar/read";
 import { formatAssetAmount } from "../lib/formatters";
 import Breadcrumb from "../components/navigation/Breadcrumb";
 import { Skeleton } from "../components/Skeleton";
 import StreamTimeline from "../components/StreamTimeline";
-import StreamComparePane from "../components/StreamComparePane";
 import { useTickingNow } from "../hooks/useTickingNow";
+import { useStreamLiveUpdates } from "../hooks/useStreamLiveUpdates";
 import { MetaTags } from "../components/MetaTags";
 import { usePresenceViewers } from "../hooks/usePresenceViewers";
 import { PresenceBadge, PresenceCursorOverlay } from "../components/presence";
 import { useWallet } from "../components/wallet-connect/Walletcontext";
 import { StreamOGPreviewModal } from "../components/StreamOGPreviewModal";
-import { Calendar, Pause, Share2, XCircle } from "lucide-react";
+import { Calendar, Download, Pause, Share2, XCircle } from "lucide-react";
 import { downloadStreamIcs } from "../lib/icsExport";
+import { Calendar, Pause, Share2, XCircle } from "lucide-react";
 import { ConfirmModal } from "../components/common/ConfirmModal";
 import RequireWalletAction from "../components/RequireWalletAction";
+import { useBackendHealth } from "../hooks/useBackendHealth";
 import { useTransactionSubmission } from "../hooks/useTransactionSubmission";
 import { useOptimisticStreams } from "../hooks/useOptimisticStreams";
 import { useLiveAnnouncer } from "../hooks/useLiveAnnouncer";
@@ -29,10 +33,13 @@ import {
 import {
   cancelStream,
   decodeContractError,
+  isValidOnChainStreamId,
   pauseStream,
+  requireOnChainStreamId,
   topUpStream,
   TransactionError,
 } from "../lib/stellar/tx";
+import { getTransactionErrorKey } from "../lib/stellar/errorMessages";
 import { InputField } from "../components/InputField";
 import { InputWithUnit } from "../components/InputWithUnit";
 import { ValidationMessage } from "../components/ValidationMessage";
@@ -44,6 +51,13 @@ import {
 import { compareAmountStrings } from "../lib/amountPrecision";
 import { useI18n, type TranslationKey } from "../i18n";
 import { en } from "../i18n/en";
+
+const StreamComparePane = lazy(() => import("../components/StreamComparePane"));
+const StreamOGPreviewModal = lazy(() =>
+  import("../components/StreamOGPreviewModal").then(({ StreamOGPreviewModal }) => ({
+    default: StreamOGPreviewModal,
+  })),
+);
 
 type StreamActionTranslator = ReturnType<typeof useI18n>["t"];
 
@@ -64,47 +78,36 @@ const CONTRACT_CATEGORY_I18N_KEYS = {
   unknown: "streamDetail.error.contract.unknown",
 } as const;
 
+function sanitizeStreamIdForFilename(id: string): string {
+  const cleaned = id.trim().replace(/[^A-Za-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "");
+  return cleaned || "stream";
+}
+
 function mapStreamActionError(
   err: unknown,
   t: StreamActionTranslator,
 ): string {
-  const resolveContractTxError = (txErr: TransactionError): string => {
-    const code = txErr.details.code;
-    if (code && code in CONTRACT_ERROR_I18N_KEYS) {
-      return t(
-        CONTRACT_ERROR_I18N_KEYS[code as keyof typeof CONTRACT_ERROR_I18N_KEYS],
-      );
-    }
-    const category = txErr.details.category ?? "unknown";
-    return t(
-      CONTRACT_CATEGORY_I18N_KEYS[
-        category as keyof typeof CONTRACT_CATEGORY_I18N_KEYS
-      ] ?? CONTRACT_CATEGORY_I18N_KEYS.unknown,
-    );
-  };
-
-  if (err instanceof TransactionError) {
-    if (err.type === "rejected") {
-      return t("streamDetail.error.rejected");
-    }
-    if (err.type === "contract") {
-      return resolveContractTxError(err);
-    }
+  if (typeof TransactionError === "function" && err instanceof TransactionError) {
+    return t(getTransactionErrorKey(err), err.params);
   }
 
   const decoded = decodeContractError(err);
   if (decoded) {
-    return resolveContractTxError(decoded);
+    return t(getTransactionErrorKey(decoded), decoded.params);
+  }
+
+  if (typeof err === "string" && err) {
+    return err;
   }
 
   if (err instanceof Error && err.message) {
     if (/declined by the user|user_rejected|signature request was declined/i.test(err.message)) {
-      return t("streamDetail.error.rejected");
+      return t("txError.rejected.signature_declined");
     }
     return err.message;
   }
 
-  return t("streamDetail.error.generic");
+  return t("txError.unknown");
 }
 
 /**
@@ -241,10 +244,23 @@ const FALLBACK_STREAM_LOAD_ERROR: string = en["streamDetail.error.fallbackMessag
  * - **success**   – full single stream detail layout
  */
 export default function StreamDetail() {
+  const [cacheContextVersion, setCacheContextVersion] = useState(0);
+  useEffect(
+    () =>
+      subscribeToStreamCacheContext(() => {
+        activeCancelRef.current?.();
+        setStream(undefined);
+        setLoading(true);
+        setError(null);
+        setCacheContextVersion((version) => version + 1);
+      }),
+    [],
+  );
   const { t } = useI18n();
   const { streamId } = useParams<{ streamId: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
   const { address: accountId, connected } = useWallet();
+  const { isUnavailable: isBackendUnavailable } = useBackendHealth();
   const { viewers, isPresenceEnabled, updateCursor, isLoading } =
     usePresenceViewers(streamId, undefined, accountId ?? undefined);
 
@@ -254,6 +270,12 @@ export default function StreamDetail() {
 
   const [isOgModalOpen, setIsOgModalOpen] = useState(false);
   const [calendarStatus, setCalendarStatus] = useState("");
+  const [jsonLdExporting, setJsonLdExporting] = useState(false);
+  const [jsonLdToast, setJsonLdToast] = useState<{
+    message: string;
+    variant: "success" | "error";
+    retryable: boolean;
+  } | null>(null);
   const shareTriggerRef = useRef<HTMLButtonElement>(null);
   const [stream, setStream] = useState<StreamRecord | null | undefined>(
     undefined,
@@ -285,16 +307,68 @@ export default function StreamDetail() {
   });
   const displayStream = optimisticStreams[0] ?? stream;
 
+  const handleDownloadJsonLd = async () => {
+    const target = displayStream ?? stream;
+    if (!target || jsonLdExporting) return;
+
+    setJsonLdExporting(true);
+    setJsonLdToast(null);
+
+    try {
+      const jsonLdDocument = await getStreamJsonLd(target.id);
+      if (!jsonLdDocument) {
+        setJsonLdToast({
+          message: t("streamDetail.exportJsonLd.notFound"),
+          variant: "error",
+          retryable: false,
+        });
+        return;
+      }
+
+      const blob = new Blob([JSON.stringify(jsonLdDocument, null, 2)], {
+        type: "application/ld+json;charset=utf-8",
+      });
+      const url = URL.createObjectURL(blob);
+      try {
+        const link = window.document.createElement("a");
+        link.href = url;
+        link.download = `fluxora-stream-${sanitizeStreamIdForFilename(target.id)}.jsonld`;
+        window.document.body.appendChild(link);
+        link.click();
+        window.document.body.removeChild(link);
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+
+      setJsonLdToast({
+        message: t("streamDetail.exportJsonLd.success"),
+        variant: "success",
+        retryable: false,
+      });
+    } catch (err) {
+      const retryable =
+        !(err instanceof StreamsServiceError) || err.kind === "network" || err.kind === "timeout";
+      setJsonLdToast({
+        message: t("streamDetail.exportJsonLd.error"),
+        variant: "error",
+        retryable,
+      });
+    } finally {
+      setJsonLdExporting(false);
+    }
+  };
+
   const txSubmission = useTransactionSubmission({
     submit: async () => {
       const action = activeActionRef.current;
       if (!action || !accountId || !stream) {
         throw new Error(t("streamDetail.error.generic"));
       }
+      const onChainStreamId = requireOnChainStreamId(stream.onChainStreamId);
       const response =
         action === "pause"
-          ? await pauseStream(accountId, stream.id)
-          : await cancelStream(accountId, stream.id);
+          ? await pauseStream(accountId, onChainStreamId)
+          : await cancelStream(accountId, onChainStreamId);
       const txHash =
         (response as { txHash?: string } | null | undefined)?.txHash ?? "";
       return { txHash };
@@ -331,7 +405,8 @@ export default function StreamDetail() {
       ) {
         throw new Error(t("streamDetail.topUp.validation.invalidAmount"));
       }
-      const response = await topUpStream(accountId, stream.id, scaledAmount);
+      const onChainStreamId = requireOnChainStreamId(stream.onChainStreamId);
+      const response = await topUpStream(accountId, onChainStreamId, scaledAmount);
       const txHash =
         (response as { txHash?: string } | null | undefined)?.txHash ?? "";
       return { txHash };
@@ -414,6 +489,41 @@ export default function StreamDetail() {
   // still-pending older one before it has a chance to resolve and
   // overwrite state.
   const activeCancelRef = useRef<(() => void) | null>(null);
+  const lastLiveUpdateRef = useRef<string | null>(null);
+
+  const fetchStream = (id: string, opts?: { silent?: boolean }) => {
+    activeCancelRef.current?.();
+    let cancelled = false;
+    const controller = new AbortController();
+    const cancelThisFetch = () => {
+      cancelled = true;
+      controller.abort();
+    };
+    activeCancelRef.current = cancelThisFetch;
+    if (!opts?.silent) {
+      setLoading(true);
+      setError(null);
+    }
+    getStreamById(decodeURIComponent(id), controller.signal)
+      .then((result) => {
+        if (!cancelled) {
+          setStream(result);
+          setLoading(false);
+          setError(null);
+        }
+        if (activeCancelRef.current === cancelThisFetch) activeCancelRef.current = null;
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) {
+          if (!opts?.silent) {
+            setError(err instanceof Error ? err.message : FALLBACK_STREAM_LOAD_ERROR);
+            setLoading(false);
+          }
+        }
+        if (activeCancelRef.current === cancelThisFetch) activeCancelRef.current = null;
+      });
+    return cancelThisFetch;
+  };
 
   useEffect(() => {
     // In compare mode the individual panes manage their own fetches
@@ -428,60 +538,29 @@ export default function StreamDetail() {
       return;
     }
 
-    // Cancel any still-pending fetch from a previous route/retry before
-    // starting this one.
-    activeCancelRef.current?.();
-
-    let cancelled = false;
-    const controller = new AbortController();
-    const cancelThisFetch = () => {
-      cancelled = true;
-      controller.abort();
-    };
-    activeCancelRef.current = cancelThisFetch;
-
-    setLoading(true);
-    setError(null);
-
-    getStreamById(decodeURIComponent(streamId), controller.signal)
-      .then((result) => {
-        if (!cancelled) {
-          setStream(result);
-          setLoading(false);
-        }
-        if (activeCancelRef.current === cancelThisFetch) {
-          activeCancelRef.current = null;
-        }
-      })
-      .catch((err: unknown) => {
-        if (!cancelled) {
-          setError(
-            err instanceof Error ? err.message : FALLBACK_STREAM_LOAD_ERROR,
-          );
-          setLoading(false);
-        }
-        if (activeCancelRef.current === cancelThisFetch) {
-          activeCancelRef.current = null;
-        }
-      });
-
+    const cancel = fetchStream(streamId);
     return () => {
-      cancelThisFetch();
-      if (activeCancelRef.current === cancelThisFetch) {
+      cancel();
+      if (activeCancelRef.current === cancel) {
         activeCancelRef.current = null;
       }
     };
-  }, [streamId, isCompareMode]);
+  }, [streamId, isCompareMode, cacheContextVersion]);
+
+  const streamRef = useRef<StreamRecord | null | undefined>(stream);
+  streamRef.current = stream;
+  const streamRecordId = stream?.id;
+  const onChainStreamId = stream?.onChainStreamId;
 
   // Best-effort, read-only verification. It never delays the API-backed page.
   useEffect(() => {
-    if (!stream || isCompareMode) {
+    const currentStream = streamRef.current;
+    if (!currentStream || !streamRecordId || isCompareMode) {
       setVerification({ status: "unavailable", reason: "No single stream is available to verify." });
       return;
     }
 
-    let cancelled = false;
-    if (!stream.onChainStreamId) {
+    if (!onChainStreamId) {
       setVerification({
         status: "unavailable",
         reason: "The API record does not include the numeric on-chain stream ID required by get_stream.",
@@ -489,10 +568,17 @@ export default function StreamDetail() {
       return;
     }
 
+    let cancelled = false;
+    const controller = new AbortController();
+
     setVerification({ status: "verifying" });
-    verifyStreamOnChain(stream)
+    verifyStreamOnChain(currentStream, { signal: controller.signal })
+    import("../lib/stellar/read")
+      .then(({ verifyStreamOnChain }) =>
+        cancelled ? null : verifyStreamOnChain(stream),
+      )
       .then((result) => {
-        if (!cancelled) setVerification(result);
+        if (!cancelled && result) setVerification(result);
       })
       .catch(() => {
         if (!cancelled) {
@@ -505,8 +591,9 @@ export default function StreamDetail() {
 
     return () => {
       cancelled = true;
+      controller.abort();
     };
-  }, [stream, isCompareMode]);
+  }, [streamRecordId, onChainStreamId, isCompareMode]);
 
   // Track local scroll position to broadcast cursorY
   useEffect(() => {
@@ -540,6 +627,22 @@ export default function StreamDetail() {
   }, [streamId, topUpSubmission.reset]);
 
   const { announcement, alertAnnouncement, announceStatus, announceAlert } = useLiveAnnouncer();
+  const live = useStreamLiveUpdates({
+    streamId: !isCompareMode ? (streamId ? decodeURIComponent(streamId) : undefined) : undefined,
+    enabled: !isCompareMode && Boolean(streamId),
+    token: undefined,
+    onUpdate: (next) => {
+      setStream((prev) => {
+        if (prev && prev.status !== next.status) {
+          announceStatus("Stream status updated to ${next.status}.");
+        }
+        return next;
+      });
+    },
+    onRefetch: () => {
+      if (streamId) fetchStream(streamId, { silent: true });
+    },
+  });
   const topUpStatus = topUpSubmission.status;
   const topUpIsBusy = topUpSubmission.isSubmitting || txSubmission.isSubmitting;
   const topUpAmountError = topUpValidationError;
@@ -573,14 +676,22 @@ export default function StreamDetail() {
           />
         </div>
 
-        <StreamComparePane
-          leftId={decodeURIComponent(streamId)}
-          rightId={decodeURIComponent(compareWithId)}
-          onExit={() => {
-            // Remove compare param — return to single-stream view
-            setSearchParams({});
-          }}
-        />
+        <Suspense
+          fallback={
+            <div role="status" aria-label="Loading stream comparison">
+              <Skeleton height={200} borderRadius={12} />
+            </div>
+          }
+        >
+          <StreamComparePane
+            leftId={decodeURIComponent(streamId)}
+            rightId={decodeURIComponent(compareWithId)}
+            onExit={() => {
+              // Remove compare param — return to single-stream view
+              setSearchParams({});
+            }}
+          />
+        </Suspense>
       </div>
     );
   }
@@ -612,45 +723,7 @@ export default function StreamDetail() {
   if (error) {
     const handleRetry = () => {
       if (!streamId) return;
-
-      // Same guard as the effect above: cancel any still-pending fetch
-      // before starting a new one, so a slow earlier retry (or a route
-      // change that happens before this retry resolves) can never
-      // overwrite the view with stale data.
-      activeCancelRef.current?.();
-
-      let cancelled = false;
-      const controller = new AbortController();
-      const cancelThisFetch = () => {
-        cancelled = true;
-        controller.abort();
-      };
-      activeCancelRef.current = cancelThisFetch;
-
-      setLoading(true);
-      setError(null);
-
-      getStreamById(decodeURIComponent(streamId), controller.signal)
-        .then((result) => {
-          if (!cancelled) {
-            setStream(result);
-            setLoading(false);
-          }
-          if (activeCancelRef.current === cancelThisFetch) {
-            activeCancelRef.current = null;
-          }
-        })
-        .catch((err: unknown) => {
-          if (!cancelled) {
-            setError(
-              err instanceof Error ? err.message : FALLBACK_STREAM_LOAD_ERROR,
-            );
-            setLoading(false);
-          }
-          if (activeCancelRef.current === cancelThisFetch) {
-            activeCancelRef.current = null;
-          }
-        });
+      fetchStream(streamId);
     };
 
     return (
@@ -768,8 +841,12 @@ export default function StreamDetail() {
       accountId.trim().toUpperCase() ===
         displayStream.treasuryAddress.trim().toUpperCase(),
   );
+  const hasOnChainStreamId = isValidOnChainStreamId(
+    displayStream.onChainStreamId,
+  );
 
   const openActionModal = (action: "pause" | "cancel") => {
+    if (!hasOnChainStreamId) return;
     setActionError(null);
     txSubmission.reset();
     activeActionRef.current = action;
@@ -785,6 +862,10 @@ export default function StreamDetail() {
 
   const handleConfirmAction = async () => {
     if (!activeAction || !accountId) return;
+    if (!isValidOnChainStreamId(displayStream.onChainStreamId)) {
+      setActionError(t("streamDetail.actions.unavailableNoChainId"));
+      return;
+    }
     setActionError(null);
     activeActionRef.current = activeAction;
     const nextStatus = (
@@ -823,6 +904,12 @@ export default function StreamDetail() {
     if (!accountId || !displayStream) {
       setTopUpValidationError(t("streamDetail.topUp.validation.walletRequired"));
       announceAlert(t("streamDetail.topUp.validation.walletRequired"));
+      return;
+    }
+    if (!isValidOnChainStreamId(displayStream.onChainStreamId)) {
+      const message = t("streamDetail.actions.unavailableNoChainId");
+      setTopUpValidationError(message);
+      announceAlert(message);
       return;
     }
 
@@ -894,6 +981,10 @@ export default function StreamDetail() {
         {alertAnnouncement}
       </div>
       <Breadcrumb items={breadcrumbItems} />
+      <div style={{ marginTop: "0.75rem", display: "flex", alignItems: "center", gap: "0.5rem", fontSize: "0.8125rem", color: "var(--color-text-secondary, #6b7280)" }} data-testid="stream-live-indicator">
+        <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: 9999, background: live.status === "live" ? "var(--color-success, #16a34a)" : live.status === "offline" ? "var(--color-error, #b91c1c)" : "var(--color-warning, #d97706)", display: "inline-block" }} />
+        <span role="status" aria-live="polite">{live.status === "live" ? "Live updates on" : live.status === "offline" ? "Offline - updates paused" : live.status === "connecting" ? "Connecting live updates..." : "Live updates paused"}</span>
+      </div>
       <MetaTags stream={displayStream} />
 
       {/* Header */}
@@ -937,8 +1028,41 @@ export default function StreamDetail() {
         >
           <button
             type="button"
+            onClick={handleDownloadJsonLd}
+            disabled={jsonLdExporting}
+            aria-busy={jsonLdExporting}
+            data-testid="download-jsonld-btn"
+            aria-label={t("streamDetail.exportJsonLd.ariaLabel", { name: stream.name })}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "0.5rem",
+              padding: "0.5rem 1rem",
+              borderRadius: "8px",
+              border: "1px solid var(--color-border, #e5e7eb)",
+              background: "var(--color-surface-1, #fff)",
+              color: "var(--color-text-primary, #111827)",
+              fontSize: "0.875rem",
+              fontWeight: 600,
+              cursor: jsonLdExporting ? "wait" : "pointer",
+              opacity: jsonLdExporting ? 0.6 : 1,
+              boxShadow: "0 1px 2px rgba(0, 0, 0, 0.05)",
+            }}
+          >
+            <Download size={16} aria-hidden="true" />
+            <span>
+              {jsonLdExporting
+                ? t("streamDetail.exportJsonLd.downloading")
+                : t("streamDetail.exportJsonLd.button")}
+            </span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => {
+            onClick={async () => {
               try {
+                const { downloadStreamIcs } = await import("../lib/icsExport");
                 const { hasCliff } = downloadStreamIcs(stream);
                 setCalendarStatus(
                   hasCliff
@@ -1003,6 +1127,69 @@ export default function StreamDetail() {
           >
             {calendarStatus}
           </span>
+
+          {jsonLdToast && (
+            <div
+              role={jsonLdToast.variant === "error" ? "alert" : "status"}
+              aria-live="polite"
+              data-testid="jsonld-export-toast"
+              style={{
+                position: "fixed",
+                right: "1.5rem",
+                bottom: "1.5rem",
+                zIndex: 60,
+                display: "flex",
+                alignItems: "center",
+                gap: "0.75rem",
+                padding: "0.75rem 1rem",
+                borderRadius: "8px",
+                border: "1px solid var(--color-border, #e5e7eb)",
+                background:
+                  jsonLdToast.variant === "error"
+                    ? "var(--color-error-subtle, #fef2f2)"
+                    : "var(--color-surface-1, #fff)",
+                color:
+                  jsonLdToast.variant === "error"
+                    ? "var(--color-error, #b91c1c)"
+                    : "var(--color-text-primary, #111827)",
+                boxShadow: "0 4px 12px rgba(0, 0, 0, 0.15)",
+              }}
+            >
+              <span>{jsonLdToast.message}</span>
+              {jsonLdToast.retryable && (
+                <button
+                  type="button"
+                  onClick={handleDownloadJsonLd}
+                  style={{
+                    padding: "0.25rem 0.5rem",
+                    borderRadius: "6px",
+                    border: "1px solid currentColor",
+                    background: "transparent",
+                    color: "inherit",
+                    fontWeight: 600,
+                    cursor: "pointer",
+                  }}
+                >
+                  {t("streamDetail.action.tryAgain")}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setJsonLdToast(null)}
+                aria-label={t("streamDetail.exportJsonLd.dismiss")}
+                style={{
+                  border: "none",
+                  background: "transparent",
+                  color: "inherit",
+                  cursor: "pointer",
+                  fontSize: "1rem",
+                  lineHeight: 1,
+                }}
+              >
+                ×
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
@@ -1080,6 +1267,18 @@ export default function StreamDetail() {
       {/* Top-Up Flow */}
       <div style={{ marginBottom: "1.5rem", padding: "1rem", background: "var(--color-surface-2, #f3f4f6)", borderRadius: "8px" }}>
         <h2 style={{ fontSize: "1rem", fontWeight: 600, marginBottom: "0.75rem", margin: 0 }}>{t("streamDetail.topUp.title")}</h2>
+        {!hasOnChainStreamId && (
+          <p
+            data-testid="top-up-unavailable-no-chain-id"
+            style={{
+              margin: "0 0 0.75rem",
+              fontSize: "0.875rem",
+              color: "var(--color-text-secondary, #6b7280)",
+            }}
+          >
+            {t("streamDetail.actions.unavailableNoChainId")}
+          </p>
+        )}
         <form
           onSubmit={(event) => {
             event.preventDefault();
@@ -1103,27 +1302,37 @@ export default function StreamDetail() {
                 if (topUpValidationError) setTopUpValidationError(null);
               }}
               placeholder={t("streamDetail.topUp.amountPlaceholder")}
-              disabled={topUpIsBusy}
+              disabled={topUpIsBusy || !hasOnChainStreamId}
+              disabled={topUpIsBusy || isBackendUnavailable}
               hasError={Boolean(topUpAmountError)}
               aria-label={t("streamDetail.topUp.amountAriaLabel")}
             />
           </InputField>
           <button
             type="submit"
-            disabled={topUpIsBusy || !topUpAmount}
+            disabled={topUpIsBusy || !topUpAmount || !hasOnChainStreamId}
+            disabled={topUpIsBusy || !topUpAmount || isBackendUnavailable}
+            title={isBackendUnavailable ? t("backendStatus.actionDisabled") : undefined}
             style={{
               marginTop: "0.5rem",
               padding: "0.5rem 1rem",
               borderRadius: "4px",
               background: "var(--color-text-primary, #111827)",
               color: "var(--color-surface-1, #fff)",
-              cursor: topUpIsBusy ? "not-allowed" : "pointer",
+              cursor:
+                topUpIsBusy || !hasOnChainStreamId ? "not-allowed" : "pointer",
+              cursor: topUpIsBusy || isBackendUnavailable ? "not-allowed" : "pointer",
               fontWeight: 500,
             }}
           >
             {topUpIsBusy ? t("streamDetail.topUp.submitting") : t("streamDetail.topUp.submit")}
           </button>
         </form>
+        {isBackendUnavailable && (
+          <p style={{ marginTop: "0.5rem", fontSize: "0.8125rem", color: "var(--color-warning, #d97706)" }}>
+            {t("backendStatus.actionDisabled")}
+          </p>
+        )}
         {topUpError && (
           <ValidationMessage
             id="stream-detail-top-up-tx-error"
@@ -1257,54 +1466,74 @@ export default function StreamDetail() {
               })}
             </p>
           ) : (
-            <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap" }}>
-              {!isPausedStatus && (
+            <>
+              {!hasOnChainStreamId && (
+                <p
+                  data-testid="stream-controls-unavailable-no-chain-id"
+                  style={{
+                    margin: "0 0 0.75rem",
+                    fontSize: "0.875rem",
+                    color: "var(--color-text-secondary, #6b7280)",
+                  }}
+                >
+                  {t("streamDetail.actions.unavailableNoChainId")}
+                </p>
+              )}
+              <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap" }}>
+                {!isPausedStatus && (
+                  <button
+                    type="button"
+                    data-testid="pause-stream-btn"
+                    onClick={() => openActionModal("pause")}
+                    disabled={txSubmission.isSubmitting || !hasOnChainStreamId}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "0.5rem",
+                      padding: "0.5rem 1rem",
+                      borderRadius: "8px",
+                      border: "1px solid var(--color-warning, #d97706)",
+                      background: "var(--color-surface-1, #fff)",
+                      color: "var(--color-warning, #d97706)",
+                      fontSize: "0.875rem",
+                      fontWeight: 600,
+                      cursor:
+                        txSubmission.isSubmitting || !hasOnChainStreamId
+                          ? "not-allowed"
+                          : "pointer",
+                    }}
+                  >
+                    <Pause size={16} aria-hidden="true" />
+                    <span>{t("streamDetail.actions.pauseBtn")}</span>
+                  </button>
+                )}
                 <button
                   type="button"
-                  data-testid="pause-stream-btn"
-                  onClick={() => openActionModal("pause")}
-                  disabled={txSubmission.isSubmitting}
+                  data-testid="cancel-stream-btn"
+                  onClick={() => openActionModal("cancel")}
+                  disabled={txSubmission.isSubmitting || !hasOnChainStreamId}
                   style={{
                     display: "inline-flex",
                     alignItems: "center",
                     gap: "0.5rem",
                     padding: "0.5rem 1rem",
                     borderRadius: "8px",
-                    border: "1px solid var(--color-warning, #d97706)",
-                    background: "var(--color-surface-1, #fff)",
-                    color: "var(--color-warning, #d97706)",
+                    border: "1px solid var(--color-error, #b91c1c)",
+                    background: "var(--color-error, #b91c1c)",
+                    color: "#fff",
                     fontSize: "0.875rem",
                     fontWeight: 600,
-                    cursor: txSubmission.isSubmitting ? "not-allowed" : "pointer",
+                    cursor:
+                      txSubmission.isSubmitting || !hasOnChainStreamId
+                        ? "not-allowed"
+                        : "pointer",
                   }}
                 >
-                  <Pause size={16} aria-hidden="true" />
-                  <span>{t("streamDetail.actions.pauseBtn")}</span>
+                  <XCircle size={16} aria-hidden="true" />
+                  <span>{t("streamDetail.actions.cancelBtn")}</span>
                 </button>
-              )}
-              <button
-                type="button"
-                data-testid="cancel-stream-btn"
-                onClick={() => openActionModal("cancel")}
-                disabled={txSubmission.isSubmitting}
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: "0.5rem",
-                  padding: "0.5rem 1rem",
-                  borderRadius: "8px",
-                  border: "1px solid var(--color-error, #b91c1c)",
-                  background: "var(--color-error, #b91c1c)",
-                  color: "#fff",
-                  fontSize: "0.875rem",
-                  fontWeight: 600,
-                  cursor: txSubmission.isSubmitting ? "not-allowed" : "pointer",
-                }}
-              >
-                <XCircle size={16} aria-hidden="true" />
-                <span>{t("streamDetail.actions.cancelBtn")}</span>
-              </button>
-            </div>
+              </div>
+            </>
           )}
         </RequireWalletAction>
       </section>
@@ -1434,12 +1663,16 @@ export default function StreamDetail() {
       {isPresenceEnabled && <PresenceCursorOverlay viewers={viewers} />}
 
       {/* Open Graph Social Preview Modal */}
-      <StreamOGPreviewModal
-        stream={displayStream}
-        isOpen={isOgModalOpen}
-        onClose={() => setIsOgModalOpen(false)}
-        triggerRef={shareTriggerRef}
-      />
+      {isOgModalOpen && (
+        <Suspense fallback={null}>
+          <StreamOGPreviewModal
+            stream={displayStream}
+            isOpen={isOgModalOpen}
+            onClose={() => setIsOgModalOpen(false)}
+            triggerRef={shareTriggerRef}
+          />
+        </Suspense>
+      )}
 
       {/* Pause / Cancel Confirmation Modal */}
       <ConfirmModal

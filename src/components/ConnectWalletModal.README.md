@@ -86,7 +86,7 @@ const walletOptions = [
     name: 'Freighter',
     description: 'Stellar browser extension wallet.',
     icon: '🚀', // Replace with custom icon component
-    onClick: onConnectFreighter || (() => console.log('Freighter clicked')),
+    onClick: onConnectFreighter || (() => undefined),
   },
   // ...
 ];

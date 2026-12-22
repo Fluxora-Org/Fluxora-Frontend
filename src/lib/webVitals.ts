@@ -9,7 +9,7 @@ type VitalEntry = PerformanceEntry & {
 type VitalName = "LCP" | "CLS" | "INP";
 
 const SAMPLE_RATE = 0.1;
-const ROUTE_PATTERNS = [
+export const ROUTE_PATTERNS = [
   "/",
   "/dashboard",
   "/streams",
@@ -78,14 +78,19 @@ export function initWebVitals(): void {
 
   if (!entryTypes.some(canObserve)) return;
 
-  let lcp: number | undefined;
-  let clsWindowStart = 0;
-  let clsLastShift = 0;
-  let clsWindowValue = 0;
-  let maxCls = 0;
-  const interactions = new Map<number, number>();
+  let lcp: { value: number; route: string } | undefined;
+  const clsByRoute = new Map<
+    string,
+    {
+      windowStart: number;
+      lastShift: number;
+      windowValue: number;
+      max: number;
+    }
+  >();
+  const interactionsByRoute = new Map<string, Map<number, number>>();
   const observers: PerformanceObserver[] = [];
-  const route = getRoutePattern(window.location.pathname);
+  const currentRoute = () => getRoutePattern(window.location.pathname);
   let reported = false;
 
   const observe = (
@@ -113,7 +118,7 @@ export function initWebVitals(): void {
 
   observe("largest-contentful-paint", (list) => {
     for (const entry of list.getEntries()) {
-      lcp = entry.startTime;
+      lcp = { value: entry.startTime, route: currentRoute() };
     }
   });
 
@@ -122,18 +127,30 @@ export function initWebVitals(): void {
       const entry = rawEntry as VitalEntry;
       if (entry.hadRecentInput || typeof entry.value !== "number") continue;
 
-      if (
-        clsWindowValue === 0 ||
-        entry.startTime - clsLastShift >= 1000 ||
-        entry.startTime - clsWindowStart > 5000
-      ) {
-        clsWindowStart = entry.startTime;
-        clsWindowValue = 0;
+      const route = currentRoute();
+      let state = clsByRoute.get(route);
+      if (!state) {
+        state = {
+          windowStart: entry.startTime,
+          lastShift: entry.startTime,
+          windowValue: 0,
+          max: 0,
+        };
+        clsByRoute.set(route, state);
       }
 
-      clsWindowValue += entry.value;
-      clsLastShift = entry.startTime;
-      maxCls = Math.max(maxCls, clsWindowValue);
+      if (
+        state.windowValue === 0 ||
+        entry.startTime - state.lastShift >= 1000 ||
+        entry.startTime - state.windowStart > 5000
+      ) {
+        state.windowStart = entry.startTime;
+        state.windowValue = 0;
+      }
+
+      state.windowValue += entry.value;
+      state.lastShift = entry.startTime;
+      state.max = Math.max(state.max, state.windowValue);
     }
   });
 
@@ -148,6 +165,12 @@ export function initWebVitals(): void {
         continue;
       }
 
+      const route = currentRoute();
+      let interactions = interactionsByRoute.get(route);
+      if (!interactions) {
+        interactions = new Map<number, number>();
+        interactionsByRoute.set(route, interactions);
+      }
       interactions.set(
         entry.interactionId,
         Math.max(interactions.get(entry.interactionId) ?? 0, entry.duration),
@@ -163,14 +186,26 @@ export function initWebVitals(): void {
     document.removeEventListener("visibilitychange", report);
     observers.forEach((observer) => observer.disconnect());
 
-    const metrics: Array<[VitalName, number]> = [];
-    if (lcp !== undefined) metrics.push(["LCP", lcp]);
-    if (observesLayoutShift) metrics.push(["CLS", maxCls]);
-    const inp = getInp(interactions);
-    if (inp !== undefined) metrics.push(["INP", inp]);
+    const metrics: Array<[VitalName, number, string]> = [];
+    if (lcp !== undefined) metrics.push(["LCP", lcp.value, lcp.route]);
 
-    for (const [name, value] of metrics) {
-      logger.info("Web vital", { name, value, route });
+    if (observesLayoutShift) {
+      if (clsByRoute.size === 0) {
+        metrics.push(["CLS", 0, currentRoute()]);
+      } else {
+        for (const [route, state] of clsByRoute) {
+          metrics.push(["CLS", state.max, route]);
+        }
+      }
+    }
+
+    for (const [route, interactions] of interactionsByRoute) {
+      const inp = getInp(interactions);
+      if (inp !== undefined) metrics.push(["INP", inp, route]);
+    }
+
+    for (const [name, value, route] of metrics) {
+      logger.metric(name, value, { route });
     }
   };
 

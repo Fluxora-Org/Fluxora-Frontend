@@ -541,11 +541,10 @@ describe("breakpoint values are defined once", () => {
     // ones importing the module; the rest re-derived their own widths.
     const consumers = [
       "src/components/Navbar.tsx",
-      "src/components/Sidebar.tsx",
       "src/components/ConnectWalletModal.tsx",
       "src/components/InfoTooltip.tsx",
       "src/components/treasuryOverviewPage/Metrics.tsx",
-      "src/components/treasuryOverviewPage/TreasuryFlowSankey.tsx",
+      "src/components/treasuryOverviewPage/TreasuryChartShell.tsx",
       "src/components/landing-page/HeroSection.tsx",
       "src/pages/Home.tsx",
       "src/theme/ThemeEditorPanel.tsx",

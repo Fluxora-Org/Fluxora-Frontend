@@ -90,6 +90,68 @@ describe("computeAccrualSchedule", () => {
     }
     expect(points[points.length - 1].accrued).toBe(500n);
   });
+
+  it("treats non-finite timestamps and segment counts as safe defaults", () => {
+    const points = computeAccrualSchedule({
+      total: 100n,
+      startMs: NaN,
+      cliffMs: NaN,
+      endMs: NaN,
+      segments: NaN,
+    });
+    expect(points).toEqual([
+      { at: 0, accrued: 0n },
+      { at: 0, accrued: 100n },
+    ]);
+
+    const defaulted = computeAccrualSchedule({
+      total: 100n,
+      startMs: START,
+      endMs: START + 100 * DAY_MS,
+      segments: NaN,
+    });
+    expect(defaulted).toHaveLength(DEFAULT_ACCRUAL_SEGMENTS + 1);
+    expect(defaulted[defaulted.length - 1].accrued).toBe(100n);
+  });
+
+  it("falls back to default segments for non-positive values and caps large values", () => {
+    const zeroSegments = computeAccrualSchedule({
+      total: 100n,
+      startMs: START,
+      endMs: START + 100 * DAY_MS,
+      segments: 0,
+    });
+    expect(zeroSegments).toHaveLength(DEFAULT_ACCRUAL_SEGMENTS + 1);
+
+    const negativeSegments = computeAccrualSchedule({
+      total: 100n,
+      startMs: START,
+      endMs: START + 100 * DAY_MS,
+      segments: -5,
+    });
+    expect(negativeSegments).toHaveLength(DEFAULT_ACCRUAL_SEGMENTS + 1);
+
+    const capped = computeAccrualSchedule({
+      total: 100n,
+      startMs: START,
+      endMs: START + 100 * DAY_MS,
+      segments: 1000,
+    });
+    expect(capped).toHaveLength(241);
+    expect(capped[capped.length - 1].accrued).toBe(100n);
+  });
+
+  it("clamps an end date that precedes the start date", () => {
+    const points = computeAccrualSchedule({
+      total: 50n,
+      startMs: START,
+      endMs: START - DAY_MS,
+    });
+    expect(points).toEqual([
+      { at: START, accrued: 0n },
+      { at: START, accrued: 50n },
+    ]);
+  });
 });
 
 /**
