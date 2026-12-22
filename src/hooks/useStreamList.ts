@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchStreams, type StreamFilters } from "../api/streams";
 import type { StreamRecord } from "../data/streamRecords";
+import { flushPendingStreamRegistration, STREAM_REGISTERED_EVENT } from "../lib/api/registerConfirmedStream";
 
 interface UseStreamListResult {
   streams: StreamRecord[];
@@ -102,6 +103,12 @@ export function useStreamList(filters: StreamFilters): UseStreamListResult {
       setError(null);
 
       try {
+        if (cursor === null) {
+          // Retry any queued backend registration before the list read so the
+          // newly created stream is visible immediately (write-fence pin is
+          // attached by fetchStreams to follow-up reads).
+          await flushPendingStreamRegistration({ signal });
+        }
         const data = await fetchStreams(filters, signal, cursor);
         if (epoch !== epochRef.current || signal.aborted) return;
 
@@ -186,6 +193,12 @@ export function useStreamList(filters: StreamFilters): UseStreamListResult {
     setError(null);
     void loadPage(null);
   }, [loadPage]);
+
+  useEffect(() => {
+    const onRegistered = () => refetch();
+    window.addEventListener(STREAM_REGISTERED_EVENT, onRegistered);
+    return () => window.removeEventListener(STREAM_REGISTERED_EVENT, onRegistered);
+  }, [refetch]);
 
   const retry = useCallback(() => {
     void loadPage(cursorRef.current);

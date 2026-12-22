@@ -16,7 +16,21 @@ import { useToast } from './toast/ToastProvider';
 import { useTransactionSubmission } from '../hooks/useTransactionSubmission';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import { createStream } from '../lib/stellar/tx';
-import { addOptimistic, confirmOptimistic, rollbackOptimistic } from '../lib/optimisticTransactions';
+import { addOptimistic, confirmOptimistic, patchOptimisticData, rollbackOptimistic } from '../lib/optimisticTransactions';
+import {
+  clearPendingStreamRegistration,
+  savePendingStreamRegistration,
+  updatePendingStreamRegistrationTxHash,
+} from '../lib/api/pendingStreamRegistration';
+import { generateIdempotencyKey } from '../lib/stellar/idempotency';
+import { registerConfirmedStreamCreation } from '../lib/api/registerConfirmedStream';
+import { getBackendSessionToken, type CreateStreamInput } from '../lib/api/streamsService';
+import {
+  dailyRateToPerSecondString,
+  depositToPerSecondString,
+  parseAmountExact,
+  smallestUnitsToDecimalString,
+} from '../lib/createStreamAmounts';
 import { isValidStellarAddress } from '../lib/stellar';
 import {
   dequeueAction,
@@ -196,6 +210,26 @@ interface StreamSubmissionPayload {
   start: number;
   end: number;
   cliffTime?: number;
+  /** Exact decimal form values used for the backend registration payload. */
+  depositAmountDecimal?: string;
+  ratePerSecond?: string;
+}
+
+/** Build an exact-decimal backend registration input from a captured submission. */
+function createStreamInputFromSubmission(payload: StreamSubmissionPayload): CreateStreamInput {
+  const depositAmount =
+    payload.depositAmountDecimal ??
+    smallestUnitsToDecimalString(payload.amount, USDC_DECIMAL_PLACES);
+  return {
+    sender: payload.sender,
+    recipient: payload.recipient,
+    depositAmount,
+    ratePerSecond:
+      payload.ratePerSecond ??
+      depositToPerSecondString(depositAmount, payload.end - payload.start),
+    startTime: payload.start,
+    endTime: payload.end,
+  };
 }
 
 interface CreateStreamModalProps {
@@ -218,6 +252,8 @@ interface CreateStreamModalProps {
    * so a completed or abandoned draft is never left resumable.
    */
   onDraftChange?: (draft: StreamDraftSnapshot | null) => void;
+  /** Backend session bearer token used to register confirmed creations. */
+  authToken?: string | null;
 }
 
 export default function CreateStreamModal({
@@ -225,6 +261,7 @@ export default function CreateStreamModal({
   onClose,
   onStreamCreated,
   onStreamError,
+  authToken,
   initialDraft,
   onDraftChange,
 }: CreateStreamModalProps) {
@@ -329,9 +366,12 @@ export default function CreateStreamModal({
   // Set while a queued offline submission is being flushed so the shared
   // submit pipeline sends the payload captured at queue time, not live form state.
   const flushPayloadRef = useRef<StreamSubmissionPayload | null>(null);
+  // Backend registration kicked off on on-chain confirmation; the confirm
+  // effect awaits it so the optimistic row is reconciled before modal close.
+  const registrationPromiseRef = useRef<Promise<void> | null>(null);
 
   const txSubmission = useTransactionSubmission({
-    submit: async () => {
+    submit: async (idempotencyKey) => {
       const sender = wallet.address!;
       const parsedAmount = parseStreamNumber(depositAmount) || 0;
       // Convert the exact entered decimal string into USDC smallest units
@@ -348,26 +388,51 @@ export default function CreateStreamModal({
         : undefined;
       const queued = flushPayloadRef.current;
       flushPayloadRef.current = null;
-      const response = queued
-        ? await createStream(
-            queued.sender,
-            queued.recipient,
-            queued.amount,
-            queued.start,
-            queued.end,
-            queued.cliffTime,
-          )
-        : await createStream(
+      const registrationPayload: CreateStreamInput = queued
+        ? createStreamInputFromSubmission(queued)
+        : {
             sender,
-            recipient.trim(),
-            amountStr,
-            start,
-            end,
-            cliffTime,
-          );
-      if (!response.txHash) {
-        throw new Error("Missing transaction hash from Stellar RPC.");
+            recipient: recipient.trim(),
+            depositAmount: parseAmountExact(depositAmount) || "0",
+            ratePerSecond: dailyRateToPerSecondString(accrualRate),
+            startTime: start,
+            endTime: end,
+          };
+      // Persist the registration with the same Idempotency-Key as the pending
+      // tx so retries/reloads reuse it and never create duplicate backend rows.
+      savePendingStreamRegistration({
+        idempotencyKey,
+        payload: registrationPayload,
+        txHash: null,
+        createdAt: Date.now(),
+      });
+      let response;
+      try {
+        response = queued
+          ? await createStream(
+              queued.sender,
+              queued.recipient,
+              queued.amount,
+              queued.start,
+              queued.end,
+              queued.cliffTime,
+            )
+          : await createStream(
+              sender,
+              recipient.trim(),
+              amountStr,
+              start,
+              end,
+              cliffTime,
+            );
+        if (!response.txHash) {
+          throw new Error("Missing transaction hash from Stellar RPC.");
+        }
+      } catch (error) {
+        clearPendingStreamRegistration();
+        throw error;
       }
+      updatePendingStreamRegistrationTxHash(response.txHash);
       // Register an optimistic row so the stream list immediately shows
       // the new stream.  The row is rolled back if the receipt polling
       // reports rejection or timeout, or confirmed when it succeeds.
@@ -420,9 +485,39 @@ export default function CreateStreamModal({
       const opId = optimisticOpIdRef.current;
       if (outcome === "confirmed") {
         setSubmittedTxHash(resolvedTxHash);
-        if (opId) {
-          confirmOptimistic(opId);
-        }
+        // Only confirmed on-chain creations are registered with the backend,
+        // reusing the idempotency key stored with the pending tx.
+        registrationPromiseRef.current = (async () => {
+          try {
+            const registered = await registerConfirmedStreamCreation({
+              authToken: authToken ?? getBackendSessionToken(),
+            });
+            if (registered?.status === "registered" || registered?.status === "replayed") {
+              if (opId) {
+                patchOptimisticData(opId, {
+                  id: registered.result.stream.id,
+                  backendStreamId: registered.result.stream.id,
+                });
+                confirmOptimistic(opId);
+              }
+            } else if (registered?.status === "conflict_mismatch") {
+              const message = registered.error.message;
+              setStreamError(message);
+              addToast(t("createStream.error.failedWithMessage", { message }), "error", {
+                timeout: 0,
+                persist: { kind: "transaction-failed" },
+              });
+              onStreamError?.(registered.error);
+              if (opId) {
+                confirmOptimistic(opId);
+              }
+            }
+            // `queued` keeps the pending registration and optimistic row for
+            // retry (e.g. 503 idempotency-store unavailable).
+          } finally {
+            if (opId) optimisticOpIdRef.current = null;
+          }
+        })();
       } else {
         if (opId) {
           rollbackOptimistic(opId, `Transaction ${outcome}: ${resolvedTxHash}`);
@@ -430,8 +525,8 @@ export default function CreateStreamModal({
         // Also record the hash on failure/timeout so the failed-status effect
         // below can surface the error and offer a retry.
         setSubmittedTxHash(resolvedTxHash);
+        optimisticOpIdRef.current = null;
       }
-      optimisticOpIdRef.current = null;
     },
   });
   // A dropped wallet connection keeps the form mounted (#1678) but must not
@@ -553,6 +648,8 @@ export default function CreateStreamModal({
       amount,
       start,
       end,
+      depositAmountDecimal: parseAmountExact(depositAmount) || "0",
+      ratePerSecond: dailyRateToPerSecondString(accrualRate),
       ...(cliffTime !== undefined ? { cliffTime } : {}),
     };
   };
@@ -574,6 +671,12 @@ export default function CreateStreamModal({
       if (!response.txHash) {
         throw new Error("Missing transaction hash from Stellar RPC.");
       }
+      savePendingStreamRegistration({
+        idempotencyKey: generateIdempotencyKey(),
+        payload: createStreamInputFromSubmission(payload),
+        txHash: response.txHash,
+        createdAt: Date.now(),
+      });
       setSubmittedTxHash(response.txHash);
     } catch (err) {
       const message = getStreamErrorMessage(err);
@@ -598,49 +701,74 @@ export default function CreateStreamModal({
 
     setHasCompletedConfirmation(true);
 
-    const createdData: StreamCreatedData = {
-      txHash: submittedTxHash,
-      amount: formatReceiptAmount(
-        amountToSmallestUnits(depositAmount, USDC_DECIMAL_PLACES),
-        USDC_DECIMAL_PLACES,
-        "USDC",
-      ),
-      rate: `${accrualRate} USDC/day`,
-      sender: wallet.address ?? "",
-      recipient,
+    let cancelled = false;
+    const finishConfirmation = async () => {
+      // Let backend registration settle first so the optimistic row is
+      // reconciled with the returned backend stream id and follow-up reads
+      // carry the write-fence pin.
+      if (registrationPromiseRef.current) {
+        try {
+          await registrationPromiseRef.current;
+        } catch {
+          // Registration errors are handled in onResolved; never block close.
+        }
+      }
+      if (cancelled) return;
+
+      const createdData: StreamCreatedData = {
+        txHash: submittedTxHash,
+        amount: formatReceiptAmount(
+          amountToSmallestUnits(depositAmount, USDC_DECIMAL_PLACES),
+          USDC_DECIMAL_PLACES,
+          "USDC",
+        ),
+        rate: `${accrualRate} USDC/day`,
+        sender: wallet.address ?? "",
+        recipient,
+      };
+
+      if (flushedFromQueueRef.current) {
+        flushedFromQueueRef.current = false;
+        addToast(t("createStream.queue.flushSuccessToast"), "success", {
+          timeout: 0,
+          action: {
+            label: t("createStream.queue.viewStreamAction"),
+            onClick: () => onStreamCreated?.(createdData),
+          },
+          persist: {
+            kind: "stream-created",
+            reference: submittedTxHash ?? undefined,
+          },
+        });
+      } else {
+        addToast(t("createStream.success.message"), "success", {
+          timeout: 0,
+          persist: {
+            kind: "stream-created",
+            reference: submittedTxHash ?? undefined,
+          },
+        });
+      }
+      onStreamCreated?.(createdData);
+      onClose();
     };
 
-    if (flushedFromQueueRef.current) {
-      flushedFromQueueRef.current = false;
-      addToast(t("createStream.queue.flushSuccessToast"), "success", {
-        timeout: 0,
-        action: {
-          label: t("createStream.queue.viewStreamAction"),
-          onClick: () => onStreamCreated?.(createdData),
-        },
-        persist: {
-          kind: "stream-created",
-          reference: submittedTxHash ?? undefined,
-        },
-      });
-    } else {
-      addToast(t("createStream.success.message"), "success", {
-        timeout: 0,
-        persist: {
-          kind: "stream-created",
-          reference: submittedTxHash ?? undefined,
-        },
-      });
-    }
-    onStreamCreated?.(createdData);
-    onClose();
+    void finishConfirmation();
+    return () => {
+      cancelled = true;
+    };
   }, [
     addToast,
+    accrualRate,
+    depositAmount,
     hasCompletedConfirmation,
     onClose,
     onStreamCreated,
+    recipient,
+    submittedTxHash,
     t,
     txSubmission.status,
+    wallet.address,
   ]);
 
   useEffect(() => {
