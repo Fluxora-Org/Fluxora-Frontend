@@ -4,6 +4,7 @@ import ConnectWalletModal from "./ConnectWalletModal";
 import Footer from "./Footer";
 import { KeyboardShortcutsModal } from "./KeyboardShortcutsModal";
 import { InstallPWABanner } from "./InstallPWABanner";
+import BackendStatusBanner from "./BackendStatusBanner";
 import { useRouteFocus } from "../hooks/useRouteFocus";
 import {
   ColorBlindSimulationProvider,
@@ -64,6 +65,7 @@ export default function Layout() {
   return (
     <div>
       <a href="#main-content" className="skip-link" onClick={handleSkipLinkClick}>Skip to main content</a>
+      <BackendStatusBanner />
       <InstallPWABanner />
       <div
         className={[
