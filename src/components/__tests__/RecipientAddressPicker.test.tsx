@@ -52,6 +52,9 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   localStorage.clear();
   window.dispatchEvent(new Event(ACCOUNT_BROWSER_STORAGE_CLEARED_EVENT));
 });
@@ -221,5 +224,40 @@ describe("RecipientAddressPicker", () => {
         Reflect.deleteProperty(URL, "revokeObjectURL");
       }
     }
+  it("defers object URL revocation when exporting the address book JSON", () => {
+    vi.useFakeTimers();
+
+    const createObjectURL = vi.fn().mockReturnValue("blob:mock-address-book");
+    const revokeObjectURL = vi.fn();
+    vi.stubGlobal("URL", { ...URL, createObjectURL, revokeObjectURL });
+
+    let capturedAnchor: HTMLAnchorElement | null = null;
+    const realCreateElement = document.createElement.bind(document);
+    vi.spyOn(document, "createElement").mockImplementation((tag: string) => {
+      const el = realCreateElement(tag);
+      if (tag === "a") {
+        capturedAnchor = el as HTMLAnchorElement;
+        el.click = vi.fn();
+      }
+      return el;
+    });
+
+    addAddressBookEntry(ADDRESS, "Treasury");
+    render(<PickerHarness />);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /manage saved recipients/i }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: /export json/i }));
+
+    expect(createObjectURL).toHaveBeenCalledTimes(1);
+    expect(capturedAnchor).not.toBeNull();
+    expect(capturedAnchor!.download).toBe("fluxora-address-book.json");
+    expect(capturedAnchor!.click).toHaveBeenCalledTimes(1);
+    expect(revokeObjectURL).not.toHaveBeenCalled();
+
+    vi.advanceTimersByTime(1000);
+    expect(revokeObjectURL).toHaveBeenCalledTimes(1);
+    expect(revokeObjectURL).toHaveBeenCalledWith("blob:mock-address-book");
   });
 });
