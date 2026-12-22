@@ -10,6 +10,7 @@ import {
   ColorBlindToggle,
 } from "./colorBlindSimulation";
 import { IS_DEV } from "../utils/env";
+import { useAdminSession } from "../context/AdminSessionContext";
 import "./Layout.css";
 
 /**
@@ -39,6 +40,11 @@ const NAV_ITEMS: NavItem[] = [
 
 export default function Layout() {
   const location = useLocation();
+  const { hasAdminKey } = useAdminSession();
+
+  const navItems: NavItem[] = hasAdminKey
+    ? [...NAV_ITEMS, { to: "/app/admin", label: "Admin", shortLabel: "A" }]
+    : NAV_ITEMS;
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
@@ -115,7 +121,7 @@ export default function Layout() {
 
           {/* NAV */}
           <nav className="app-nav" aria-label="Main navigation">
-            {NAV_ITEMS.map((item) => (
+            {navItems.map((item) => (
               <NavLink
                 key={item.to}
                 to={item.to}
