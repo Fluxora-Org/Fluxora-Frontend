@@ -54,6 +54,9 @@ describe("receiptGenerator utility", () => {
       "public",
     );
     expect(resolveReceiptExplorerSegment("Testnet")).toBe("testnet");
+    expect(resolveReceiptExplorerSegment("Futurenet")).toBe("futurenet");
+    expect(resolveReceiptExplorerSegment("STANDALONE")).toBeNull();
+    expect(buildReceiptExplorerUrl("abc123hash", "STANDALONE")).toBeNull();
     expect(
       buildReceiptExplorerUrl("abc123hash", "Public Network (Mainnet)"),
     ).toBe("https://stellar.expert/explorer/public/tx/abc123hash");

@@ -290,6 +290,31 @@ describe("Soroban transaction layer (tx.ts)", () => {
       expect(passphrase).toBe("Public Global Stellar Network ; September 2015");
     });
 
+    it("returns FUTURENET passphrase for FUTURENET and lowercase futurenet", () => {
+      expect(getNetworkPassphrase("FUTURENET")).toBe(
+        "Test SDF Future Network ; October 2022",
+      );
+      expect(getNetworkPassphrase("futurenet")).toBe(
+        "Test SDF Future Network ; October 2022",
+      );
+    });
+
+    it("returns STANDALONE passphrase and honors VITE_NETWORK_PASSPHRASE", () => {
+      vi.stubEnv("VITE_NETWORK_PASSPHRASE", "");
+      expect(getNetworkPassphrase("STANDALONE")).toBe(
+        "Standalone Network ; February 2017",
+      );
+      expect(getNetworkPassphrase("standalone")).toBe(
+        "Standalone Network ; February 2017",
+      );
+
+      vi.stubEnv("VITE_NETWORK_PASSPHRASE", "Custom Local Network ; 2026");
+      expect(getNetworkPassphrase("STANDALONE")).toBe(
+        "Custom Local Network ; 2026",
+      );
+      vi.unstubAllEnvs();
+    });
+
     it("throws TransactionError for unsupported network", () => {
       expect(() => getNetworkPassphrase("CUSTOM")).toThrowError(
         new TransactionError("network_mismatch", "Unsupported network configuration: CUSTOM"),

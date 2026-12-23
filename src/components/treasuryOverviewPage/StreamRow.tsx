@@ -452,22 +452,28 @@ export default function StreamRow({
                   <span>{t("treasury.streamRow.copyAddress")}</span>
                 </button>
               </li>
-              <li role="none">
-                <button
-                  type="button"
-                  role="menuitem"
-                  data-index={2}
-                  tabIndex={focusedIndex === 2 ? 0 : -1}
-                  className="context-menu__item"
-                  onClick={() => {
-                    setIsMenuOpen(false);
-                    window.open(stellarExplorerUrl(stream.recipient), "_blank", "noopener,noreferrer");
-                  }}
-                >
-                  <ExternalLink size={16} aria-hidden="true" />
-                  <span>{t("treasury.streamRow.viewInExplorer")}</span>
-                </button>
-              </li>
+              {(() => {
+                const explorerUrl = stellarExplorerUrl(stream.recipient);
+                if (!explorerUrl) return null;
+                return (
+                  <li role="none">
+                    <button
+                      type="button"
+                      role="menuitem"
+                      data-index={2}
+                      tabIndex={focusedIndex === 2 ? 0 : -1}
+                      className="context-menu__item"
+                      onClick={() => {
+                        setIsMenuOpen(false);
+                        window.open(explorerUrl, "_blank", "noopener,noreferrer");
+                      }}
+                    >
+                      <ExternalLink size={16} aria-hidden="true" />
+                      <span>{t("treasury.streamRow.viewInExplorer")}</span>
+                    </button>
+                  </li>
+                );
+              })()}
               <li role="none">
                 <button
                   type="button"

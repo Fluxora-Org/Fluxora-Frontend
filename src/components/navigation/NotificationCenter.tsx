@@ -86,12 +86,11 @@ function NotificationReference({
     );
   }
 
-  const explorerUrl = getSafeExternalUrl(
-    buildReceiptExplorerUrl(
-      trimmed,
-      network ?? getExpectedStellarNetwork(),
-    ),
+  const rawExplorerUrl = buildReceiptExplorerUrl(
+    trimmed,
+    network ?? getExpectedStellarNetwork(),
   );
+  const explorerUrl = rawExplorerUrl ? getSafeExternalUrl(rawExplorerUrl) : null;
   if (!explorerUrl) {
     return (
       <p className="notification-center__reference">{reference}</p>

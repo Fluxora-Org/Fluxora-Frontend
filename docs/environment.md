@@ -40,17 +40,25 @@ notice instead of silently using an unknown API contract.
 
 ### `VITE_NETWORK`
 - **Purpose**: The expected Stellar network for wallet validation and connection. Used by the wallet state manager to verify that the connected Freighter/Albedo/WalletConnect extension is configured for the matching network.
-- **Required/Optional**: Optional. If missing or invalid, the application fails safe and defaults to `TESTNET`.
-- **Format**: Case-insensitive string matching the network enum values: `PUBLIC` (Mainnet) or `TESTNET`.
-- **Expected Values**: 
-  - `TESTNET` (resolves label: "Testnet", passphrase: "Test SDF Network ; September 2015")
-  - `PUBLIC` (resolves label: "Public Network (Mainnet)", passphrase: "Public Global Stellar Network ; September 2015")
+- **Required/Optional**: Required outside demo mode. In demo mode, missing values default to `TESTNET`.
+- **Format**: Case-insensitive string matching the network registry (`STELLAR_NETWORKS` in `src/lib/stellarNetwork.ts`): `PUBLIC`, `TESTNET`, `FUTURENET`, or `STANDALONE`.
+- **Expected Values**:
+  - `TESTNET` (label: "Testnet", passphrase: `"Test SDF Network ; September 2015"`, explorer: `testnet`, Freighter name: `"TESTNET"`)
+  - `PUBLIC` (label: "Public Network (Mainnet)", passphrase: `"Public Global Stellar Network ; September 2015"`, explorer: `public`, Freighter names: `"PUBLIC"`, `"MAINNET"`)
+  - `FUTURENET` (label: "Futurenet", passphrase: `"Test SDF Future Network ; October 2022"`, explorer: `futurenet`, Freighter name: `"FUTURENET"`)
+  - `STANDALONE` (label: "Standalone (Local)", default passphrase: `"Standalone Network ; February 2017"` overridden by `VITE_NETWORK_PASSPHRASE`, explorer: none / links hidden, Freighter name: `"STANDALONE"`)
 - **Example**: `VITE_NETWORK=TESTNET`
+
+### `VITE_NETWORK_PASSPHRASE`
+- **Purpose**: Custom Stellar network passphrase for local standalone nodes (e.g. `stellar/quickstart`).
+- **Required/Optional**: Optional for `PUBLIC`, `TESTNET`, and `FUTURENET` (which use their canonical registry passphrases). **Required** when `VITE_NETWORK=STANDALONE`.
+- **Format**: Non-empty Stellar network passphrase string.
+- **Example**: `VITE_NETWORK_PASSPHRASE=Standalone Network ; February 2017`
 
 ### `VITE_RPC_URL`
 - **Purpose**: Soroban RPC server endpoint used by the Stellar SDK client to simulate and submit transactions.
 - **Required/Optional**: Optional during build, but required at runtime for live wallet transactions.
-- **Format**: A valid absolute URL including the protocol (`http://` or `https://`).
+- **Format**: A valid absolute HTTPS URL including the protocol. `http://localhost` and `http://127.0.0.1` are permitted in development builds only; production builds require HTTPS.
 - **Example**: `https://soroban-testnet.stellar.org`
 
 ### `VITE_STREAM_CONTRACT_ID`

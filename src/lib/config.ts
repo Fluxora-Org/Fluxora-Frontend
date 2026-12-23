@@ -1,6 +1,9 @@
 import {
+  SUPPORTED_STELLAR_NETWORKS,
   getExpectedStellarNetwork,
   getNetworkExplorerPath,
+  getNetworkLabel,
+  getNetworkPassphrase,
   type StellarNetwork,
 } from "./stellarNetwork";
 
@@ -26,16 +29,6 @@ export const E2E_FORCE_SHARE_FAILURE =
 export function isE2EEnabled(env: ImportMetaEnv = import.meta.env): boolean {
   return env.VITE_E2E === "true";
 }
-
-const NETWORK_LABELS: Record<StellarNetwork, string> = {
-  PUBLIC: "Public Network (Mainnet)",
-  TESTNET: "Testnet",
-};
-
-const NETWORK_PASSPHRASES: Record<StellarNetwork, string> = {
-  PUBLIC: "Public Global Stellar Network ; September 2015",
-  TESTNET: "Test SDF Network ; September 2015",
-};
 
 export interface AppConfig {
   apiUrl: string | null;
@@ -78,6 +71,7 @@ export class ConfigValidationError extends Error {
 export function validateUrl(
   field: string,
   value: string,
+  allowLocalHttp = !isProductionBuild(),
 ): string | ConfigError {
   const trimmed = value.trim();
   let parsed: URL;
@@ -94,7 +88,14 @@ export function validateUrl(
     parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1";
 
   if (parsed.protocol === "https:") return trimmed;
-  if (parsed.protocol === "http:" && isLocal) return trimmed;
+  if (parsed.protocol === "http:" && isLocal && allowLocalHttp) return trimmed;
+
+  if (parsed.protocol === "http:" && isLocal && !allowLocalHttp) {
+    return {
+      field,
+      message: `${field} must use HTTPS in production builds; http: is only allowed for localhost during development.`,
+    };
+  }
 
   return {
     field,
@@ -105,10 +106,11 @@ export function validateUrl(
 function optionalUrl(
   field: string,
   value: string | undefined,
+  allowLocalHttp = !isProductionBuild(),
 ): string | null | ConfigError {
   const trimmed = value?.trim();
   if (!trimmed) return null;
-  return validateUrl(field, trimmed);
+  return validateUrl(field, trimmed, allowLocalHttp);
 }
 
 /**
@@ -219,42 +221,60 @@ function validateBooleanFlag(field: string, value: string | undefined): ConfigEr
 function networkHintMismatch(network: StellarNetwork, rpcUrl: string): boolean {
   const hostname = new URL(rpcUrl).hostname.toLowerCase();
   const isTestnet = hostname.includes("testnet");
+  const isFuturenet = hostname.includes("futurenet");
   const isPublic = hostname.includes("mainnet") || hostname.includes("public");
-  return (network === "TESTNET" && isPublic) || (network === "PUBLIC" && isTestnet);
+
+  if (network === "TESTNET") return isPublic || isFuturenet;
+  if (network === "PUBLIC") return isTestnet || isFuturenet;
+  if (network === "FUTURENET") return isPublic || isTestnet;
+  return false;
 }
 
-export function getNetworkLabel(network: StellarNetwork): string {
-  return NETWORK_LABELS[network];
-}
-
-export function getNetworkPassphrase(network: StellarNetwork): string {
-  return NETWORK_PASSPHRASES[network];
-}
-
-export { getNetworkExplorerPath };
+export { getNetworkLabel, getNetworkPassphrase, getNetworkExplorerPath };
 
 export function createConfig(env: ImportMetaEnv): AppConfig {
   const demoMode = parseBooleanFlag(env.VITE_DEMO_MODE);
   const useMocks = parseBooleanFlag(env.VITE_USE_MOCKS);
   const normalizedNetwork = env.VITE_NETWORK?.trim().toUpperCase();
+  const isSupportedNetwork =
+    !!normalizedNetwork &&
+    (SUPPORTED_STELLAR_NETWORKS as readonly string[]).includes(normalizedNetwork);
   const network = getExpectedStellarNetwork(env.VITE_NETWORK);
+  const allowLocalHttp =
+    env.DEV !== undefined ? !!env.DEV && !isProductionBuild(env) : !isProductionBuild(env);
+  const allowedNetworksList = SUPPORTED_STELLAR_NETWORKS.join(", ");
 
   const apiUrlResult = optionalUrl("apiUrl", env.VITE_API_URL);
-  const rpcUrlResult = optionalUrl("rpcUrl", env.VITE_RPC_URL);
+  const rpcUrlResult = optionalUrl("rpcUrl", env.VITE_RPC_URL, allowLocalHttp);
   const logEndpointResult = optionalUrl(
     "logEndpoint",
     env.VITE_LOG_ENDPOINT,
+    true,
   );
   const contractIdResult = optionalContractId(
     "streamContractId",
     env.VITE_STREAM_CONTRACT_ID,
   );
+  const rawNetworkPassphrase = env.VITE_NETWORK_PASSPHRASE?.trim() ?? "";
 
   const errors: ConfigError[] = [];
   if (!demoMode && !normalizedNetwork) {
-    errors.push({ field: "VITE_NETWORK", message: "VITE_NETWORK is required outside demo mode; set it to PUBLIC or TESTNET." });
-  } else if (normalizedNetwork && !["PUBLIC", "TESTNET"].includes(normalizedNetwork)) {
-    errors.push({ field: "VITE_NETWORK", message: "VITE_NETWORK must be PUBLIC or TESTNET." });
+    errors.push({
+      field: "VITE_NETWORK",
+      message: `VITE_NETWORK is required outside demo mode; set it to one of: ${allowedNetworksList}.`,
+    });
+  } else if (normalizedNetwork && !isSupportedNetwork) {
+    errors.push({
+      field: "VITE_NETWORK",
+      message: `VITE_NETWORK must be one of: ${allowedNetworksList}.`,
+    });
+  }
+  if (isSupportedNetwork && network === "STANDALONE" && !rawNetworkPassphrase) {
+    errors.push({
+      field: "VITE_NETWORK_PASSPHRASE",
+      message:
+        "VITE_NETWORK_PASSPHRASE is required when VITE_NETWORK is STANDALONE.",
+    });
   }
   for (const booleanError of [
     validateBooleanFlag("VITE_DEMO_MODE", env.VITE_DEMO_MODE),
@@ -301,7 +321,7 @@ export function createConfig(env: ImportMetaEnv): AppConfig {
     logEndpoint: logEndpointResult as string | null,
     network,
     networkLabel: getNetworkLabel(network),
-    networkPassphrase: getNetworkPassphrase(network),
+    networkPassphrase: getNetworkPassphrase(network, rawNetworkPassphrase),
     rpcUrl: rpcUrlResult as string | null,
     streamContractId: contractIdResult as string | null,
     useMocks,

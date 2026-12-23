@@ -2,7 +2,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import { createConfig } from "../config";
-import { normalizeStellarNetwork } from "../stellarNetwork";
+import {
+  SUPPORTED_STELLAR_NETWORKS,
+  normalizeStellarNetwork,
+} from "../stellarNetwork";
 
 interface ParsedEnv {
   active: Record<string, string>;
@@ -86,7 +89,7 @@ describe("Environment Variables Verification", () => {
     it("should verify VITE_NETWORK example is a valid Stellar Network", () => {
       const normalized = normalizeStellarNetwork(examples.VITE_NETWORK);
       expect(normalized).not.toBeNull();
-      expect(["PUBLIC", "TESTNET"]).toContain(normalized);
+      expect(SUPPORTED_STELLAR_NETWORKS).toContain(normalized);
     });
 
     it("should verify VITE_STREAM_CONTRACT_ID example is a valid Stellar Contract ID", () => {

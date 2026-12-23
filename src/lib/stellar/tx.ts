@@ -3,11 +3,14 @@ import {
   Contract,
   ScInt,
   TransactionBuilder,
-  Networks,
   rpc as SorobanRpc,
   xdr,
 } from "@stellar/stellar-sdk";
 import { createConfig } from "../config";
+import {
+  getNetworkPassphrase as getRegistryNetworkPassphrase,
+  normalizeStellarNetwork,
+} from "../stellarNetwork";
 import { logger } from "../logger";
 import { WalletProviderError } from "../../components/wallet-connect/walletProvider";
 import { getActiveWalletProvider } from "../../components/wallet-connect/walletProviders";
@@ -306,23 +309,20 @@ function mapWalletSigningError(err: unknown, walletName: string): TransactionErr
 
 /**
  * Returns the appropriate network passphrase for a given network name.
- * @param networkName - The name of the network (e.g. "TESTNET", "PUBLIC").
+ * @param networkName - The name of the network (e.g. "TESTNET", "PUBLIC", "FUTURENET", "STANDALONE").
  */
 export function getNetworkPassphrase(networkName: string): string {
-  const normalized = networkName.toUpperCase();
-  if (normalized === "TESTNET") {
-    return Networks.TESTNET;
+  const normalized = normalizeStellarNetwork(networkName);
+  if (!normalized) {
+    throw new TransactionError(
+      "network_mismatch",
+      `Unsupported network configuration: ${networkName}`,
+      {},
+      "network_mismatch.unsupported_network",
+      { network: networkName },
+    );
   }
-  if (normalized === "PUBLIC" || normalized === "MAINNET") {
-    return Networks.PUBLIC;
-  }
-  throw new TransactionError(
-    "network_mismatch",
-    `Unsupported network configuration: ${networkName}`,
-    {},
-    "network_mismatch.unsupported_network",
-    { network: networkName },
-  );
+  return getRegistryNetworkPassphrase(normalized);
 }
 
 const ONCHAIN_STREAM_ID_PATTERN = /^(0|[1-9]\d*)$/;
@@ -490,8 +490,8 @@ async function validateNetwork(): Promise<void> {
     );
   }
 
-  // Wallets typically return "TESTNET" or "PUBLIC"
-  if ((connectedNet || "").toUpperCase() !== expectedNet.toUpperCase()) {
+  // Normalize wallet-reported names through the registry (e.g. MAINNET -> PUBLIC)
+  if (normalizeStellarNetwork(connectedNet) !== expectedNet) {
     const expected = expectedNet.toUpperCase();
     const actual = (connectedNet || "").toUpperCase() || "UNKNOWN";
     throw new TransactionError(

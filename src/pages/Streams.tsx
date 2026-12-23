@@ -575,17 +575,23 @@ function StreamDetail({
           >
             Copy recipient
           </button>
-          <a
-            className="streams-link-button"
-            href={stellarExplorerUrl(
+          {(() => {
+            const explorerUrl = stellarExplorerUrl(
               stream.recipientAddress,
               getExpectedStellarNetwork(),
-            )}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            View in explorer
-          </a>
+            );
+            if (!explorerUrl) return null;
+            return (
+              <a
+                className="streams-link-button"
+                href={explorerUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                View in explorer
+              </a>
+            );
+          })()}
           <button
             type="button"
             className="streams-primary-button"
