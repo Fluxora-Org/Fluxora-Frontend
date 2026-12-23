@@ -10,10 +10,10 @@ function readServiceWorker(): string {
   return fs.readFileSync(SERVICE_WORKER_PATH, "utf-8");
 }
 
-function extractShellUrls(source: string): string[] {
-  const match = source.match(/const\s+SHELL_URLS\s*=\s*\[([\s\S]*?)\];/);
+function extractPrecacheUrls(source: string): string[] {
+  const match = source.match(/const\s+PRECACHE_URLS\s*=\s*\[([\s\S]*?)\];/);
   if (!match) {
-    throw new Error("Could not find SHELL_URLS in public/sw.js");
+    throw new Error("Could not find PRECACHE_URLS in public/sw.js");
   }
 
   return Array.from(
@@ -23,13 +23,26 @@ function extractShellUrls(source: string): string[] {
 }
 
 describe("Service worker shell precache", () => {
+  it("keeps the generated block fenced by the build markers", () => {
+    const source = readServiceWorker();
+
+    const start = source.indexOf("/* @sw-precache-start */");
+    const end = source.indexOf("/* @sw-precache-end */");
+
+    expect(start).toBeGreaterThan(-1);
+    expect(end).toBeGreaterThan(start);
+    // The generated block holds exactly one cache version and precache list.
+    expect(source.match(/const\s+CACHE_VERSION\s*=/g)).toHaveLength(1);
+    expect(source.match(/const\s+PRECACHE_URLS\s*=/g)).toHaveLength(1);
+  });
+
   it("only precaches URLs that exist in a production build", () => {
-    const shellUrls = extractShellUrls(readServiceWorker());
+    const precacheUrls = extractPrecacheUrls(readServiceWorker());
 
-    expect(shellUrls.length).toBeGreaterThan(0);
+    expect(precacheUrls.length).toBeGreaterThan(0);
 
-    for (const url of shellUrls) {
-      expect(url, "Dev-only /src/ path in SHELL_URLS").not.toContain("/src/");
+    for (const url of precacheUrls) {
+      expect(url, "Dev-only /src/ path in PRECACHE_URLS").not.toContain("/src/");
 
       if (url === "/" || url === "/index.html") continue;
 
@@ -43,26 +56,37 @@ describe("Service worker shell precache", () => {
   });
 
   it("includes the production icon paths used by index.html and the manifest", () => {
-    const shellUrls = extractShellUrls(readServiceWorker());
+    const precacheUrls = extractPrecacheUrls(readServiceWorker());
 
-    expect(shellUrls).toContain("/Icon.svg");
-    expect(shellUrls).toContain("/icons/icon-192.png");
+    expect(precacheUrls).toContain("/Icon.svg");
+    expect(precacheUrls).toContain("/icons/icon-192.png");
   });
 
-  it("bumps the cache version past the broken v1 shell", () => {
+  it("uses a dev-only cache version because builds replace it", () => {
     const source = readServiceWorker();
 
-    expect(source).toMatch(/const\s+CACHE_VERSION\s*=\s*['"]v2['"]/);
+    expect(source).toMatch(/const\s+CACHE_VERSION\s*=\s*['"]dev['"]/);
+  });
+
+  it("precaches each URL separately so one failure cannot abort install", () => {
+    const source = readServiceWorker();
+    const installHandler = source.slice(
+      source.indexOf("self.addEventListener(\"install\""),
+      source.indexOf("self.addEventListener(\"activate\""),
+    );
+
+    expect(installHandler).toMatch(/cache\.add\(url\)/);
+    expect(installHandler).not.toMatch(/cache\.addAll\(/);
   });
 
   it("only caches successful same-origin navigations as the offline shell", () => {
     const source = readServiceWorker();
     const navigateHandler = source.slice(
-      source.indexOf("if (req.mode === 'navigate')"),
+      source.indexOf('if (req.mode === "navigate")'),
     );
 
     expect(navigateHandler).toMatch(
-      /if\s*\(\s*res\.ok\s*&&\s*res\.type\s*===\s*['"]basic['"]\s*\)\s*\{[\s\S]*?cache\.put\(\s*['"]\/index\.html['"]/,
+      /if\s*\(\s*res\.ok\s*&&\s*res\.type\s*===\s*["']basic["']\s*\)\s*\{[\s\S]*?cache\.put\(\s*["']\/index\.html["']/,
     );
   });
 });

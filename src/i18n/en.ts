@@ -1145,7 +1145,6 @@ export const en = {
   "api.error.unknown": "We couldn't complete your request. Please try again.",
   "api.error.reference": "Reference: {requestId}",
   "api.error.retryAfter": "Please try again in {seconds}s.",
-};
   // ─── Navigation ───────────────────────────────────────────────────────────
   "nav.dashboard": "Dashboard",
   "nav.streams": "Streams",
