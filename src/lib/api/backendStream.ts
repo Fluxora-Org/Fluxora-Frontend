@@ -215,26 +215,22 @@ export function parseBackendEnvelope(
   }
 
   const meta: BackendResponseMeta = {};
-  if (source.meta !== undefined) {
-    if (!source.meta || typeof source.meta !== "object" || Array.isArray(source.meta)) {
-      issues.push(
-        `envelope 'meta' must be an object when present, received ${describeValue(source.meta)}`,
-      );
+  if (!source.meta || typeof source.meta !== "object" || Array.isArray(source.meta)) {
+    issues.push(
+      `envelope 'meta' must be an object, received ${describeValue(source.meta)}`,
+    );
+  } else {
+    const rawMeta = source.meta as Record<string, unknown>;
+    if (typeof rawMeta.timestamp === "string") {
+      meta.timestamp = rawMeta.timestamp;
     } else {
-      const rawMeta = source.meta as Record<string, unknown>;
-      if (rawMeta.timestamp !== undefined) {
-        if (typeof rawMeta.timestamp === "string") {
-          meta.timestamp = rawMeta.timestamp;
-        } else {
-          issues.push("envelope 'meta.timestamp' must be a string when present");
-        }
-      }
-      if (rawMeta.requestId !== undefined) {
-        if (typeof rawMeta.requestId === "string") {
-          meta.requestId = rawMeta.requestId;
-        } else {
-          issues.push("envelope 'meta.requestId' must be a string when present");
-        }
+      issues.push("envelope 'meta.timestamp' must be a string");
+    }
+    if (rawMeta.requestId !== undefined) {
+      if (typeof rawMeta.requestId === "string") {
+        meta.requestId = rawMeta.requestId;
+      } else {
+        issues.push("envelope 'meta.requestId' must be a string when present");
       }
     }
   }
@@ -354,7 +350,7 @@ export function adaptBackendStream(
     issues.push(`${field("endTime")} must be a non-negative Unix timestamp in seconds`);
   }
 
-  if (startValid && endValid && (source.endTime as number) < (source.startTime as number)) {
+  if (startValid && endValid && source.endTime !== 0 && (source.endTime as number) < (source.startTime as number)) {
     issues.push(`${field("endTime")} must be >= startTime`);
   }
 
@@ -406,7 +402,7 @@ export function adaptBackendStream(
     remainingAmount: toDisplayNumber(remainingAmountRaw),
     progress: computeProgressPercent(streamedAmountRaw, depositAmountRaw),
     startDate: new Date(startTime * 1000).toISOString(),
-    endDate: new Date(endTime * 1000).toISOString(),
+    endDate: new Date((endTime || startTime) * 1000).toISOString(),
     summary: BACKEND_STREAM_DEFAULTS.summary,
     health: statusMapping.health,
     healthNote: statusMapping.healthNote,

@@ -347,7 +347,7 @@ export function validateRestoreInput(
   };
 }
 
-function normalizePauseFlags(raw: unknown): AdminPauseFlags {
+export function normalizePauseFlags(raw: unknown): AdminPauseFlags {
   if (!raw || typeof raw !== "object") {
     throw new BackendFetchError(
       "Admin pause response had an unexpected shape",
@@ -457,6 +457,30 @@ function parseError(payload: unknown, status: number): AdminServiceError {
     started_at: optionalStringOrNull(candidate.started_at),
     completed_at: optionalStringOrNull(candidate.completed_at),
     error: optionalStringOrNull(candidate.error),
+  };
+}
+
+export function parseAdminStatusPayload(
+  payload: unknown,
+): AdminStatusResponse {
+  if (!isRecord(payload)) {
+    throw new BackendFetchError(
+      "Admin status response had an unexpected shape",
+      "shape",
+    );
+  }
+
+  const pauseFlags = normalizePauseFlags(payload);
+  if (!isRecord(payload.reindex)) {
+    throw new BackendFetchError(
+      "Admin status response must contain a reindex object",
+      "shape",
+    );
+  }
+
+  return {
+    pauseFlags,
+    reindex: payload.reindex as AdminReindexStatus,
   };
 }
 
@@ -918,20 +942,11 @@ export async function getAdminStatus(
     {
       method: "GET",
       headers: buildAdminHeaders(adminKey),
-      method: "POST",
-      body: JSON.stringify(payload),
     },
     options,
   );
-  const body = await parseJsonSafe(response, path);
 
-  const pauseFlags = normalizePauseFlags(payload);
-  const reindex =
-    payload && typeof payload === "object" && "reindex" in payload
-      ? (payload.reindex as AdminReindexStatus | null)
-      : undefined;
-
-  return { pauseFlags, reindex };
+  return parseAdminStatusPayload(payload);
 }
 
 export async function getAdminPause(

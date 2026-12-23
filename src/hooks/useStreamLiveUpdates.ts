@@ -49,10 +49,18 @@ function buildUrl(path: string, params: Record<string, string | undefined>): str
 
 
 
-function parseEnvelope(raw: unknown): { stream?: StreamRecord; eventId?: string; staleCursor?: boolean; terminal?: boolean } | null {
+export function parseEnvelope(raw: unknown): { stream?: StreamRecord; eventId?: string; staleCursor?: boolean; terminal?: boolean } | null {
   if (!raw || typeof raw !== "object") return null;
   const env = raw as StreamUpdateEnvelope & Record<string, unknown>;
   const type = typeof env.type === "string" ? env.type.toLowerCase() : "";
+  if (
+    type === "stream_update" &&
+    (typeof env.streamId !== "string" ||
+      typeof env.eventId !== "string" ||
+      !("payload" in env))
+  ) {
+    return null;
+  }
   const reason = typeof (env as { reason?: unknown }).reason === "string" ? String((env as { reason?: unknown }).reason).toLowerCase() : "";
   if (type === "stale_cursor" || reason === "stale_cursor" || type === "error" && reason.includes("stale")) {
     return { staleCursor: true };
