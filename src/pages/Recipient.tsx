@@ -17,6 +17,7 @@ import type { StreamRecord } from "../data/streamRecords";
 import { withdraw, TransactionError } from "../lib/stellar/tx";
 import { getTransactionErrorKey } from "../lib/stellar/errorMessages";
 import { logger } from "../lib/logger";
+import { getPrivacyConsent } from "../lib/api/privacyService";
 import { getStreamStatusNotificationContent } from "../components/ToastNotification";
 import { TransactionReceiptPreview } from "../components/receipt/TransactionReceiptPreview";
 import {
@@ -24,7 +25,6 @@ import {
   type ReceiptData,
 } from "../utils/receiptGenerator";
 import { config, readDemoModeFlag } from "../lib/config";
-import { config } from "../lib/config";
 import { toRecipientStream } from "../lib/recipientStreamMapper";
 import {
   Shield,
@@ -44,7 +44,6 @@ import { useModalAccessibility } from "../components/useModalAccessibility";
 import { useRecipientPageData } from "./useRecipientPageData";
 import { useI18n, type TranslationKey } from "../i18n";
 import { useSecurityGate } from "../hooks/useSecurityGate";
-import { useI18n } from "../i18n";
 import {
   ALERTS_STORAGE_KEY,
   getBrowserStorage,
@@ -229,7 +228,23 @@ export default function Recipient() {
     triggerBiometricVerification,
     handleEnrollPinKeyPress,
     handleVerifyPinKeyPress,
+    reset: resetSecurityGate,
+    setPinValue,
+    setConfirmPinValue,
+    setEnrollmentError,
+    setEnrollmentStep,
+    setIsEnrollmentModalOpen,
+    setIsSecurityGateEnabled,
   } = securityGate;
+
+  useEffect(() => {
+    const handlePrivacyChange = (event: Event) => {
+      const detail = (event as CustomEvent<{ biometric_processing_consent?: boolean }>).detail;
+      if (detail?.biometric_processing_consent === false) resetSecurityGate();
+    };
+    window.addEventListener("fluxora:privacy-consent", handlePrivacyChange);
+    return () => window.removeEventListener("fluxora:privacy-consent", handlePrivacyChange);
+  }, [resetSecurityGate]);
 
   // Connect accessibility focus trap/scroll lock hooks
   useModalAccessibility({
@@ -300,8 +315,7 @@ export default function Recipient() {
       : isDemoMode && !streamsError
         ? [demoWithdrawStream]
         : []
-      : config.demoMode ? [demoWithdrawStream] : []
-    : [];
+      : config.demoMode ? [demoWithdrawStream] : [];
   const pendingWithdrawalCount = withdrawStreamCandidates.filter(
     (stream) =>
       stream.status === "Active" &&
@@ -456,6 +470,15 @@ export default function Recipient() {
   const triggerBiometricEnrollment = async () => {
     setEnrollmentError(null);
     try {
+      if (!wallet.address) {
+        setEnrollmentError("Connect a wallet before enabling biometric unlock.");
+        return;
+      }
+      const privacyConsent = await getPrivacyConsent(wallet.address);
+      if (!privacyConsent.biometric_processing_consent) {
+        setEnrollmentError("Biometric processing consent is required. Enable it in Privacy settings first.");
+        return;
+      }
       if (
         typeof window !== "undefined" &&
         window.PublicKeyCredential &&

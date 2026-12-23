@@ -503,6 +503,26 @@ export function useSecurityGate(options: UseSecurityGateOptions = {}) {
     triggerBiometricVerification,
     handleEnrollPinKeyPress,
     handleVerifyPinKeyPress,
+    reset: resetGate,
+    // Compatibility setters for callers that render the enrollment modal
+    // themselves; all state transitions still pass through the reducer.
+    setPinValue,
+    setConfirmPinValue,
+    setEnrollmentError: (error: string | null) =>
+      dispatch({ type: "SET_ENROLLMENT_ERROR", error }),
+    setEnrollmentStep: (
+      step: "check-support" | "set-pin" | "confirm-pin" | "success",
+    ) => dispatch({ type: "SET_ENROLLMENT_STEP", step }),
+    setIsEnrollmentModalOpen: (open: boolean) =>
+      open
+        ? dispatch({
+            type: "OPEN_ENROLLMENT",
+            step: stateRef.current.enrollmentStep,
+          })
+        : dispatch({ type: "CLOSE_ENROLLMENT" }),
+    setIsSecurityGateEnabled: (enabled: boolean) => {
+      if (!enabled) dispatch({ type: "GATE_DISABLED" });
+    },
   };
 }
 
