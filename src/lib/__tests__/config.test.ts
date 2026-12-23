@@ -48,9 +48,68 @@ describe("config", () => {
   });
 
   it("rejects unsupported networks", () => {
-    expect(() => createConfig(env({ VITE_NETWORK: "futurenet" }))).toThrow(
+    expect(() => createConfig(env({ VITE_NETWORK: "devnet" }))).toThrow(
       /VITE_NETWORK/,
     );
+  });
+
+  it("accepts FUTURENET and exposes its label, passphrase, and explorer path", () => {
+    const config = createConfig(env({ VITE_NETWORK: "futurenet" }));
+
+    expect(config.network).toBe("FUTURENET");
+    expect(config.networkLabel).toBe("Futurenet");
+    expect(config.networkPassphrase).toBe("Test SDF Future Network ; October 2022");
+    expect(getNetworkExplorerPath("FUTURENET")).toBe("futurenet");
+  });
+
+  it("requires VITE_NETWORK_PASSPHRASE for STANDALONE and honors the custom passphrase", () => {
+    expect(() =>
+      createConfig(
+        env({
+          VITE_NETWORK: "STANDALONE",
+          VITE_NETWORK_PASSPHRASE: "",
+        }),
+      ),
+    ).toThrow(/VITE_NETWORK_PASSPHRASE/);
+
+    const config = createConfig(
+      env({
+        VITE_NETWORK: "STANDALONE",
+        VITE_NETWORK_PASSPHRASE: "Local Quickstart ; 2026",
+        VITE_RPC_URL: "http://localhost:8000/soroban/rpc",
+        DEV: true,
+      }),
+    );
+
+    expect(config.network).toBe("STANDALONE");
+    expect(config.networkLabel).toBe("Standalone (Local)");
+    expect(config.networkPassphrase).toBe("Local Quickstart ; 2026");
+    expect(getNetworkExplorerPath("STANDALONE")).toBeNull();
+  });
+
+  it("allows http://localhost RPC in DEV only and requires HTTPS in production", () => {
+    const devConfig = createConfig(
+      env({
+        VITE_NETWORK: "STANDALONE",
+        VITE_NETWORK_PASSPHRASE: "Standalone Network ; February 2017",
+        VITE_RPC_URL: "http://localhost:8000/soroban/rpc",
+        DEV: true,
+        PROD: false,
+      }),
+    );
+    expect(devConfig.rpcUrl).toBe("http://localhost:8000/soroban/rpc");
+
+    expect(() =>
+      createConfig(
+        env({
+          VITE_NETWORK: "STANDALONE",
+          VITE_NETWORK_PASSPHRASE: "Standalone Network ; February 2017",
+          VITE_RPC_URL: "http://localhost:8000/soroban/rpc",
+          DEV: false,
+          PROD: true,
+        }),
+      ),
+    ).toThrow(/HTTPS in production/);
   });
 
   it("exposes the E2E flag without components reading import.meta.env", () => {
@@ -274,6 +333,24 @@ describe("createConfig contract ID validation", () => {  it("leaves streamContra
       expect(() =>
         createConfig({
           VITE_NETWORK: "PUBLIC",
+          VITE_RPC_URL: "https://soroban-testnet.stellar.org",
+          VITE_STREAM_CONTRACT_ID: "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4",
+          VITE_USE_MOCKS: "false",
+        } as ImportMetaEnv),
+      ).toThrow(/different Stellar network/);
+
+      expect(() =>
+        createConfig({
+          VITE_NETWORK: "TESTNET",
+          VITE_RPC_URL: "https://rpc-futurenet.stellar.org",
+          VITE_STREAM_CONTRACT_ID: "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4",
+          VITE_USE_MOCKS: "false",
+        } as ImportMetaEnv),
+      ).toThrow(/different Stellar network/);
+
+      expect(() =>
+        createConfig({
+          VITE_NETWORK: "FUTURENET",
           VITE_RPC_URL: "https://soroban-testnet.stellar.org",
           VITE_STREAM_CONTRACT_ID: "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4",
           VITE_USE_MOCKS: "false",

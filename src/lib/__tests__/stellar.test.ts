@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { decodeBase32, isValidStellarAddress, maskAddress, stellarExplorerUrl } from "../stellar";
+import {
+  buildReceiptExplorerUrl,
+  decodeBase32,
+  isValidStellarAddress,
+  maskAddress,
+  resolveReceiptExplorerSegment,
+  stellarExplorerUrl,
+} from "../stellar";
 
 const BASE32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 const ED25519_PUBLIC_KEY_VERSION_BYTE = 6 << 3;
@@ -97,11 +104,18 @@ describe("stellarExplorerUrl", () => {
     ["PUBLIC", "public"],
     ["MAINNET", "public"],
     ["TESTNET", "testnet"],
+    ["FUTURENET", "futurenet"],
     [null, "testnet"],
   ])("maps %s to the %s explorer path", (network, expectedPath) => {
     expect(stellarExplorerUrl("GABC", network)).toBe(
       `https://stellar.expert/explorer/${expectedPath}/account/GABC`,
     );
+  });
+
+  it("returns null for STANDALONE across explorer helpers", () => {
+    expect(stellarExplorerUrl("GABC", "STANDALONE")).toBeNull();
+    expect(resolveReceiptExplorerSegment("STANDALONE")).toBeNull();
+    expect(buildReceiptExplorerUrl("abc123", "STANDALONE")).toBeNull();
   });
 
   it("encodes the account path segment", () => {

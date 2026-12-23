@@ -1,6 +1,5 @@
 import {
   Contract,
-  Networks,
   TransactionBuilder,
   rpc as SorobanRpc,
   scValToNative,
@@ -8,6 +7,7 @@ import {
 } from "@stellar/stellar-sdk";
 import type { StreamRecord } from "../../data/streamRecords";
 import { config } from "../config";
+import { getNetworkPassphrase } from "../stellarNetwork";
 
 export interface StreamMismatch {
   field: string;
@@ -261,7 +261,8 @@ export async function getOnChainStream(
       );
       const transaction = new TransactionBuilder(account, {
         fee: "100",
-        networkPassphrase: config.network === "PUBLIC" ? Networks.PUBLIC : Networks.TESTNET,
+        networkPassphrase:
+          config.networkPassphrase ?? getNetworkPassphrase(config.network),
       })
         .addOperation(operation)
         .setTimeout(30)

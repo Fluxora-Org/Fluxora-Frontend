@@ -292,13 +292,12 @@ export function drawReceiptToCanvas(
     ctx.font = "bold 13px monospace";
     ctx.fillText(data.txHash || "—", 90, 695);
 
-    ctx.fillStyle = "#94A3B8";
-    ctx.font = "11px monospace";
-    ctx.fillText(
-      `Explorer: ${buildReceiptExplorerUrl(data.txHash || "", data.network)}`,
-      90,
-      725,
-    );
+    const explorerUrl = buildReceiptExplorerUrl(data.txHash || "", data.network);
+    if (explorerUrl) {
+      ctx.fillStyle = "#94A3B8";
+      ctx.font = "11px monospace";
+      ctx.fillText(`Explorer: ${explorerUrl}`, 90, 725);
+    }
   }
 
   // 6. FOOTER & DISCLAIMER

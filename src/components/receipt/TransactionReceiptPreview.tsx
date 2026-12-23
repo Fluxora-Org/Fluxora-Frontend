@@ -182,13 +182,22 @@ export const TransactionReceiptPreview: React.FC<TransactionReceiptPreviewProps>
             </span>
             <div className="flex items-center justify-between gap-2 font-mono text-[11px] text-[var(--color-accent-primary)] truncate">
               <span className="truncate">{data.txHash}</span>
-              <a
-                href={buildReceiptExplorerUrl(data.txHash || "", data.network as string)}
-                {...SAFE_EXTERNAL_LINK_ATTRIBUTES}
-                className="inline-flex items-center gap-1 hover:underline flex-shrink-0 text-xs font-sans"
-              >
-                Explorer <ExternalLink size={12} />
-              </a>
+              {(() => {
+                const explorerUrl = buildReceiptExplorerUrl(
+                  data.txHash || "",
+                  data.network as string,
+                );
+                if (!explorerUrl) return null;
+                return (
+                  <a
+                    href={explorerUrl}
+                    {...SAFE_EXTERNAL_LINK_ATTRIBUTES}
+                    className="inline-flex items-center gap-1 hover:underline flex-shrink-0 text-xs font-sans"
+                  >
+                    Explorer <ExternalLink size={12} />
+                  </a>
+                );
+              })()}
             </div>
           </div>
         ) : isFailed ? (

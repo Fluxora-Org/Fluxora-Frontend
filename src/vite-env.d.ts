@@ -5,6 +5,11 @@ interface ImportMetaEnv {
   readonly VITE_STREAM_CONTRACT_ID?: string;
   readonly VITE_RPC_URL?: string;
   readonly VITE_NETWORK?: string;
+  /**
+   * Optional Stellar network passphrase override. Required when
+   * `VITE_NETWORK` is set to `STANDALONE`.
+   */
+  readonly VITE_NETWORK_PASSPHRASE?: string;
   readonly VITE_USE_MOCKS?: string;
   readonly VITE_TX_POLL_INTERVAL_MS?: string;
   readonly VITE_TX_POLL_MAX_ATTEMPTS?: string;

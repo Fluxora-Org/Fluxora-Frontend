@@ -9,6 +9,8 @@ import {
   Unlink,
 } from "lucide-react";
 import {
+  SUPPORTED_STELLAR_NETWORKS,
+  getNetworkLabel,
   isStellarNetworkMismatch,
   normalizeStellarNetwork,
 } from "../../lib/stellarNetwork";
@@ -41,8 +43,6 @@ interface WalletStatusProps {
   disabled?: boolean;
 }
 
-const SUPPORTED_NETWORKS = ["PUBLIC", "TESTNET"];
-
 export default function WalletStatus({
   address,
   network,
@@ -70,14 +70,17 @@ export default function WalletStatus({
 
   const networkUpper = normalizeStellarNetwork(network);
   const isWrongNetwork =
-    Boolean(isNetworkMismatch) || !networkUpper || !SUPPORTED_NETWORKS.includes(networkUpper);
-  const isTestnet = networkUpper === "TESTNET";
-  const networkLabel =
-    isWrongNetwork
-      ? t("wallet.status.network_badge_wrong")
-      : isTestnet
-        ? t("wallet.status.network_badge_testnet")
-        : t("wallet.status.network_badge_mainnet");
+    Boolean(isNetworkMismatch) ||
+    !networkUpper ||
+    !(SUPPORTED_STELLAR_NETWORKS as readonly string[]).includes(networkUpper);
+  const explorerUrl = stellarExplorerUrl(address, network);
+  const networkLabel = isWrongNetwork
+    ? t("wallet.status.network_badge_wrong")
+    : networkUpper === "TESTNET"
+      ? t("wallet.status.network_badge_testnet")
+      : networkUpper === "PUBLIC"
+        ? t("wallet.status.network_badge_mainnet")
+        : getNetworkLabel(networkUpper);
 
   const slackWorkspace = workspaces.find((w) => w.provider === "slack");
   const teamsWorkspace = workspaces.find((w) => w.provider === "teams");
@@ -402,21 +405,19 @@ export default function WalletStatus({
                   {copied ? t("wallet.status.copied") : t("wallet.status.copy_address")}
                 </button>
 
-                <button
-                  role="menuitem"
-                  onClick={() => {
-                    window.open(
-                      stellarExplorerUrl(address, network),
-                      "_blank",
-                      "noopener",
-                    );
-                    closeMenu();
-                  }}
-                  className="flex items-center gap-2.5 w-full px-3 py-2 text-sm text-[var(--text)] rounded-lg hover:bg-[var(--surface)] transition-colors outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-                >
-                  <ExternalLink size={16} />
-                  {t("wallet.status.view_in_explorer")}
-                </button>
+                {explorerUrl && (
+                  <button
+                    role="menuitem"
+                    onClick={() => {
+                      window.open(explorerUrl, "_blank", "noopener");
+                      closeMenu();
+                    }}
+                    className="flex items-center gap-2.5 w-full px-3 py-2 text-sm text-[var(--text)] rounded-lg hover:bg-[var(--surface)] transition-colors outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                  >
+                    <ExternalLink size={16} />
+                    {t("wallet.status.view_in_explorer")}
+                  </button>
+                )}
 
                 <div className="my-1 h-px bg-[var(--navbar-border)]" />
 
@@ -494,18 +495,19 @@ export default function WalletStatus({
               {copied ? "Copied!" : "Copy address"}
             </button>
 
-            <button
-              role="menuitem"
-              onClick={() => { 
-                const netPath = network?.toLowerCase() === "public" ? "public" : "testnet";
-                window.open(`https://stellar.expert/explorer/${netPath}/account/${address}`, "_blank", "noopener"); 
-                setOpen(false); 
-              }}
-              className="flex items-center gap-2.5 w-full px-3 py-2 text-sm text-[var(--text)] rounded-lg hover:bg-[var(--surface)] transition-colors outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-            >
-              <ExternalLink size={16} />
-              View in explorer
-            </button>
+            {explorerUrl && (
+              <button
+                role="menuitem"
+                onClick={() => {
+                  window.open(explorerUrl, "_blank", "noopener");
+                  setOpen(false);
+                }}
+                className="flex items-center gap-2.5 w-full px-3 py-2 text-sm text-[var(--text)] rounded-lg hover:bg-[var(--surface)] transition-colors outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+              >
+                <ExternalLink size={16} />
+                View in explorer
+              </button>
+            )}
 
             <div className="my-1 h-px bg-[var(--navbar-border)]" />
 

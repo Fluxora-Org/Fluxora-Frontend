@@ -87,13 +87,17 @@ export function maskAddress(value: string, prefix = 8, suffix = 4): string {
   return `${trimmed.slice(0, prefix)}...${trimmed.slice(-suffix)}`;
 }
 
-export function stellarExplorerUrl(address: string, network?: string | null) {
-  const normalizedNetwork = network ? normalizeStellarNetwork(network) : null;
-  const explorerNetwork = normalizedNetwork
-    ? getNetworkExplorerPath(normalizedNetwork)
-    : network?.toUpperCase() === "MAINNET"
-      ? "public"
-      : getNetworkExplorerPath(getExpectedStellarNetwork());
+export function stellarExplorerUrl(
+  address: string,
+  network?: string | null,
+): string | null {
+  const resolvedNetwork = network
+    ? normalizeStellarNetwork(network)
+    : getExpectedStellarNetwork();
+  const explorerNetwork = getNetworkExplorerPath(
+    resolvedNetwork ?? getExpectedStellarNetwork(),
+  );
+  if (!explorerNetwork) return null;
 
   return `https://stellar.expert/explorer/${explorerNetwork}/account/${encodeURIComponent(
     address,
@@ -101,17 +105,24 @@ export function stellarExplorerUrl(address: string, network?: string | null) {
 }
 
 /**
- * Maps a network value (code or label) to a stellar.expert path segment.
+ * Maps a network value (code or label) to a stellar.expert path segment, or
+ * returns `null` when the network has no public explorer (e.g. `STANDALONE`).
  */
 export function resolveReceiptExplorerSegment(
   network?: string | null,
-): string {
+): string | null {
   const normalized = normalizeStellarNetwork(network);
   if (normalized) return getNetworkExplorerPath(normalized);
 
   const label = network?.trim().toLowerCase() ?? "";
   if (label.includes("public") || label.includes("mainnet")) {
     return getNetworkExplorerPath("PUBLIC");
+  }
+  if (label.includes("future")) {
+    return getNetworkExplorerPath("FUTURENET");
+  }
+  if (label.includes("standalone") || label.includes("local")) {
+    return getNetworkExplorerPath("STANDALONE");
   }
   if (label.includes("test")) {
     return getNetworkExplorerPath("TESTNET");
@@ -121,12 +132,14 @@ export function resolveReceiptExplorerSegment(
 }
 
 /**
- * Builds a complete stellar.expert transaction explorer URL.
+ * Builds a complete stellar.expert transaction explorer URL, or returns `null`
+ * when the network has no public explorer (e.g. `STANDALONE`).
  */
 export function buildReceiptExplorerUrl(
   txHash: string,
   network?: string | null,
-): string {
+): string | null {
   const segment = resolveReceiptExplorerSegment(network);
+  if (!segment) return null;
   return `https://stellar.expert/explorer/${segment}/tx/${encodeURIComponent(txHash)}`;
 }

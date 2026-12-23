@@ -10,7 +10,7 @@ const mockContractCall = vi.fn(() => ({ type: "invokeHostFunction" }));
 const mockConfig: {
   rpcUrl: string | null;
   streamContractId: string | null;
-  network: "TESTNET" | "PUBLIC";
+  network: "TESTNET" | "PUBLIC" | "FUTURENET" | "STANDALONE";
 } = {
   rpcUrl: "https://soroban-testnet.stellar.org",
   streamContractId: "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4",
@@ -58,6 +58,8 @@ vi.mock("@stellar/stellar-sdk", () => {
     Networks: {
       PUBLIC: "Public Global Stellar Network ; September 2015",
       TESTNET: "Test SDF Network ; September 2015",
+      FUTURENET: "Test SDF Future Network ; October 2022",
+      STANDALONE: "Standalone Network ; February 2017",
     },
     TransactionBuilder: MockTransactionBuilder,
     rpc: {
