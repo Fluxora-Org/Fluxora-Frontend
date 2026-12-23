@@ -11,3 +11,4 @@ tsconfig.tsbuildinfo
 .vscode
 docs
 contracts
+src/lib/api/__contract__/openapi.json

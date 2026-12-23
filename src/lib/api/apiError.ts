@@ -180,7 +180,13 @@ export async function parseErrorEnvelope(
       ? (root.error as Record<string, unknown>)
       : null;
 
-  if (!errorObj) {
+  if (
+    root.success !== false ||
+    !errorObj ||
+    typeof errorObj.code !== "string" ||
+    errorObj.code.trim().length === 0 ||
+    typeof errorObj.message !== "string"
+  ) {
     return headerRequestId ? { requestId: headerRequestId } : {};
   }
 
