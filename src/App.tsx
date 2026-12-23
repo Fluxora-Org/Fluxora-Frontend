@@ -28,7 +28,6 @@ import { VoiceProvider } from "./components/voice/VoiceContext";
 import { WalletProvider } from "./components/wallet-connect/Walletcontext";
 import { AdminSessionProvider } from "./context/AdminSessionContext";
 import { BackendSessionProvider } from "./components/wallet-connect/BackendSessionProvider";
-import { AdminKeyProvider } from "./components/admin/AdminKeyContext";
 import WalletConnectionNotice from "./components/wallet-connect/WalletConnectionNotice";
 import OfflineStatusNotice from "./components/OfflineStatusNotice";
 import { BackendHealthProvider } from "./hooks/useBackendHealth";
@@ -42,6 +41,8 @@ import NotFound from "./pages/NotFound";
 import { getRecipientRouteKey } from "./pages/recipientRouteKey";
 import { IS_DEV } from "./utils/env";
 import { AdminKeyProvider } from "./context/AdminKeyContext";
+import PrivacySettings from "./pages/PrivacySettings";
+import AdminAudit from "./pages/AdminAudit";
 
 const Dashboard = lazy(() => import("./pages/Dashboard"));
 const Streams = lazy(() => import("./pages/Streams"));
@@ -143,181 +144,197 @@ export default function App() {
             <WalletProvider>
               <ToastProvider>
                 <ServiceWorkerUpdateWatcher />
-              <AdminSessionProvider>
-              <BackendSessionProvider>
-                <ToastProvider>
-                <AdminKeyProvider>
-                <BackendHealthProvider>
-                <a href="#main-content" className="skip-link">
-                  Skip to content
-                </a>
-                <AppNavbar
-                  onSidebarToggle={handleSidebarToggle}
-                  isSidebarOpen={isSidebarOpen}
-                />
-                <WalletConnectionNotice />
-                <OfflineStatusNotice />
+                <AdminSessionProvider>
+                  <BackendSessionProvider>
+                    <AdminKeyProvider>
+                      <BackendHealthProvider>
+                        <a href="#main-content" className="skip-link">
+                          Skip to content
+                        </a>
+                        <AppNavbar
+                          onSidebarToggle={handleSidebarToggle}
+                          isSidebarOpen={isSidebarOpen}
+                        />
+                        <WalletConnectionNotice />
+                        <OfflineStatusNotice />
 
-                <ErrorBoundary>
-                  <Routes>
-                    <Route
-                      path="/"
-                      element={
                         <ErrorBoundary>
-                          <Home />
-                        </ErrorBoundary>
-                      }
-                    />
-                    <Route
-                      path="/dashboard"
-                      element={<Navigate to="/app" replace />}
-                    />
-                    <Route
-                      path="/streams"
-                      element={<Navigate to="/app/streams" replace />}
-                    />
-                    <Route
-                      path="/streams/:streamId"
-                      element={<LegacyStreamRedirect />}
-                    />
-                    <Route
-                      path="/landing"
-                      element={<Navigate to="/" replace />}
-                    />
-                    <Route
-                      path="/app"
-                      element={
-                        <RequireWallet>
-                          <Layout />
-                        </RequireWallet>
-                      }
-                    >
-                      <Route
-                        index
-                        element={lazyAppRoute(
-                          <Dashboard />,
-                          () => import("./pages/Dashboard"),
-                        )}
-                      />
-                      <Route
-                        path="streams"
-                        element={
-                          <RequireWalletAction>
-                            {lazyAppRoute(
-                              <Streams />,
-                              () => import("./pages/Streams"),
-                            )}
-                          </RequireWalletAction>
-                        }
-                      />
-                      <Route
-                        path="streams/:streamId"
-                        element={
-                          <RequireWalletAction>
-                            {lazyAppRoute(
-                              <StreamDetail />,
-                              () => import("./pages/StreamDetail"),
-                            )}
-                          </RequireWalletAction>
-                        }
-                      />
-                      <Route
-                        path="recipient"
-                        element={
-                          <RequireWalletAction>
-                            {lazyAppRoute(<RecipientRoute />)}
-                          </RequireWalletAction>
-                        }
-                      />
-                      <Route
-                        path="treasurypage"
-                        element={lazyAppRoute(
-                          <TreasuryPage />,
-                          () => import("./pages/TreasuryPage"),
-                        )}
-                      />
-                      <Route
-                        path="admin"
-                        element={lazyAppRoute(
-                          <AdminConsole />,
-                          () => import("./pages/AdminConsole"),
-                        path="admin/dlq"
-                        element={lazyAppRoute(
-                          <AdminDlq />,
-                          () => import("./pages/AdminDlq"),
-                        path="admin/keys"
-                        element={lazyAppRoute(
-                          <ApiKeys />,
-                          () => import("./pages/ApiKeys"),
-                        )}
-                        path="admin/jobs"
-                        element={
-                          <AdminKeyProvider>
-                            {lazyAppRoute(
-                              <AdminJobsPage />,
-                              () => import("./pages/AdminJobsPage"),
-                            )}
-                          </AdminKeyProvider>
-                        }
-                      />
-                      <Route path="error" element={<ErrorPage />} />
-                      {IS_DEV && (
-                        <Route
-                          path="empty-state-demo"
-                          element={lazyAppRoute(
-                            <EmptyStateDemo />,
-                            () => import("./pages/EmptyStateDemo"),
-                          )}
-                        />
-                      )}
-                      {IS_DEV && (
-                        <Route
-                          path="component-gallery"
-                          element={lazyAppRoute(
-                            <ComponentGallery />,
-                            () => import("./pages/dev/ComponentGallery"),
-                          )}
-                        />
-                      )}
-                      {/* Nested catch-all: unmatched /app/* must render NotFound
+                          <Routes>
+                            <Route
+                              path="/"
+                              element={
+                                <ErrorBoundary>
+                                  <Home />
+                                </ErrorBoundary>
+                              }
+                            />
+                            <Route
+                              path="/dashboard"
+                              element={<Navigate to="/app" replace />}
+                            />
+                            <Route
+                              path="/streams"
+                              element={<Navigate to="/app/streams" replace />}
+                            />
+                            <Route
+                              path="/streams/:streamId"
+                              element={<LegacyStreamRedirect />}
+                            />
+                            <Route
+                              path="/landing"
+                              element={<Navigate to="/" replace />}
+                            />
+                            <Route
+                              path="/app"
+                              element={
+                                <RequireWallet>
+                                  <Layout />
+                                </RequireWallet>
+                              }
+                            >
+                              <Route
+                                index
+                                element={lazyAppRoute(
+                                  <Dashboard />,
+                                  () => import("./pages/Dashboard"),
+                                )}
+                              />
+                              <Route
+                                path="streams"
+                                element={
+                                  <RequireWalletAction>
+                                    {lazyAppRoute(
+                                      <Streams />,
+                                      () => import("./pages/Streams"),
+                                    )}
+                                  </RequireWalletAction>
+                                }
+                              />
+                              <Route
+                                path="streams/:streamId"
+                                element={
+                                  <RequireWalletAction>
+                                    {lazyAppRoute(
+                                      <StreamDetail />,
+                                      () => import("./pages/StreamDetail"),
+                                    )}
+                                  </RequireWalletAction>
+                                }
+                              />
+                              <Route
+                                path="recipient"
+                                element={
+                                  <RequireWalletAction>
+                                    {lazyAppRoute(<RecipientRoute />)}
+                                  </RequireWalletAction>
+                                }
+                              />
+                              <Route
+                                path="treasurypage"
+                                element={lazyAppRoute(
+                                  <TreasuryPage />,
+                                  () => import("./pages/TreasuryPage"),
+                                )}
+                              />
+                              <Route
+                                path="admin"
+                                element={lazyAppRoute(
+                                  <AdminConsole />,
+                                  () => import("./pages/AdminConsole"),
+                                )}
+                              />
+                              <Route
+                                path="privacy"
+                                element={<PrivacySettings />}
+                              />
+                              <Route
+                                path="admin/audit"
+                                element={lazyAppRoute(<AdminAudit />)}
+                              />
+                              <Route
+                                path="admin/dlq"
+                                element={lazyAppRoute(
+                                  <AdminDlq />,
+                                  () => import("./pages/AdminDlq"),
+                                )}
+                              />
+                              <Route
+                                path="admin/keys"
+                                element={lazyAppRoute(
+                                  <ApiKeys />,
+                                  () => import("./pages/ApiKeys"),
+                                )}
+                              />
+                              <Route
+                                path="admin/jobs"
+                                element={
+                                  <AdminKeyProvider>
+                                    {lazyAppRoute(
+                                      <AdminJobsPage />,
+                                      () => import("./pages/AdminJobsPage"),
+                                    )}
+                                  </AdminKeyProvider>
+                                }
+                              />
+                              <Route path="error" element={<ErrorPage />} />
+                              {IS_DEV && (
+                                <Route
+                                  path="empty-state-demo"
+                                  element={lazyAppRoute(
+                                    <EmptyStateDemo />,
+                                    () => import("./pages/EmptyStateDemo"),
+                                  )}
+                                />
+                              )}
+                              {IS_DEV && (
+                                <Route
+                                  path="component-gallery"
+                                  element={lazyAppRoute(
+                                    <ComponentGallery />,
+                                    () =>
+                                      import("./pages/dev/ComponentGallery"),
+                                  )}
+                                />
+                              )}
+                              {/* Nested catch-all: unmatched /app/* must render NotFound
                           instead of an empty Layout Outlet (blank page). */}
-                      <Route path="*" element={<NotFound />} />
-                    </Route>
-                    <Route
-                      path="/connect-wallet"
-                      element={
-                        <ErrorBoundary>
-                          <ConnectWallet />
+                              <Route path="*" element={<NotFound />} />
+                            </Route>
+                            <Route
+                              path="/connect-wallet"
+                              element={
+                                <ErrorBoundary>
+                                  <ConnectWallet />
+                                </ErrorBoundary>
+                              }
+                            />
+                            <Route
+                              path="/embed/streams/:streamId"
+                              element={
+                                <ErrorBoundary>
+                                  <EmbedStreamWidget />
+                                </ErrorBoundary>
+                              }
+                            />
+                            <Route
+                              path="*"
+                              element={
+                                <ErrorBoundary>
+                                  <NotFound />
+                                </ErrorBoundary>
+                              }
+                            />
+                          </Routes>
                         </ErrorBoundary>
-                      }
-                    />
-                    <Route
-                      path="/embed/streams/:streamId"
-                      element={
-                        <ErrorBoundary>
-                          <EmbedStreamWidget />
-                        </ErrorBoundary>
-                      }
-                    />
-                    <Route
-                      path="*"
-                      element={
-                        <ErrorBoundary>
-                          <NotFound />
-                        </ErrorBoundary>
-                      }
-                    />
-                  </Routes>
-                </ErrorBoundary>
 
-                {/* Voice Control Reference Panel & Destructive Action Modal */}
-                <VoiceCommandPanel />
-                <VoiceConfirmModal />
-                </AdminKeyProvider>
-                </BackendHealthProvider>
+                        {/* Voice Control Reference Panel & Destructive Action Modal */}
+                        <VoiceCommandPanel />
+                        <VoiceConfirmModal />
+                      </BackendHealthProvider>
+                    </AdminKeyProvider>
+                  </BackendSessionProvider>
+                </AdminSessionProvider>
               </ToastProvider>
-              </AdminSessionProvider>
-              </BackendSessionProvider>
             </WalletProvider>
           </VoiceProvider>
         </BrowserRouter>

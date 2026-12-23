@@ -92,6 +92,14 @@ export function initWebVitals(): void {
   const observers: PerformanceObserver[] = [];
   const currentRoute = () => getRoutePattern(window.location.pathname);
   let reported = false;
+  const stopOnOptOut = (event: Event) => {
+    const detail = (event as CustomEvent).detail as
+      | { analytics_optout?: boolean }
+      | undefined;
+    if (!detail?.analytics_optout) return;
+    observers.forEach((observer) => observer.disconnect());
+  };
+  window.addEventListener("fluxora:privacy-consent", stopOnOptOut);
 
   const observe = (
     type: (typeof entryTypes)[number],
@@ -184,6 +192,7 @@ export function initWebVitals(): void {
     if (reported || document.visibilityState !== "hidden") return;
     reported = true;
     document.removeEventListener("visibilitychange", report);
+    window.removeEventListener("fluxora:privacy-consent", stopOnOptOut);
     observers.forEach((observer) => observer.disconnect());
 
     const metrics: Array<[VitalName, number, string]> = [];
