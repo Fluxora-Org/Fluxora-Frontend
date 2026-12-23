@@ -10,6 +10,9 @@ const RECIPIENT_X = 650;
 const MIN_EDGE_WIDTH = 1;
 const MAX_EDGE_WIDTH = 7;
 const MAX_NODES = 12;
+const MIN_ZOOM = 0.75;
+const MAX_ZOOM = 2;
+const ZOOM_STEP = 1.2;
 
 interface LayoutNode {
   id: string;
@@ -192,7 +195,14 @@ export default function RecentStreamsGraph({ streams }: RecentStreamsGraphProps)
   const reduced = usePrefersReducedMotion();
   const layout = useMemo(() => computeTwoColumnLayout(streams), [streams]);
   const [selectedNode, setSelectedNode] = useState<string | null>(null);
+  const [zoom, setZoom] = useState(1);
   const containerRef = useRef<HTMLDivElement>(null);
+  const zoomOffsetX = (SVG_WIDTH * (1 - zoom)) / 2;
+  const zoomOffsetY = (SVG_HEIGHT * (1 - zoom)) / 2;
+
+  const zoomIn = () => setZoom((current) => Math.min(MAX_ZOOM, current * ZOOM_STEP));
+  const zoomOut = () => setZoom((current) => Math.max(MIN_ZOOM, current / ZOOM_STEP));
+  const resetZoom = () => setZoom(1);
 
   // Handle keyboard navigation
   const handleKeyDown = useCallback(
@@ -252,92 +262,110 @@ export default function RecentStreamsGraph({ streams }: RecentStreamsGraphProps)
     <div
       ref={containerRef}
       className="recent-streams-graph-container"
-      role="img"
-      aria-label={layout.ariaLabel}
     >
       {accessibleList}
 
-      <svg
-        viewBox={`0 0 ${SVG_WIDTH} ${SVG_HEIGHT}`}
-        className="recent-streams-graph-svg"
-        aria-hidden="true"
-        focusable={false}
-      >
-        {/* Edges */}
-        {layout.edges.map((edge, i) => {
-          const isConnected = selectedNode && connectedNodes.has(edge.sourceId) && connectedNodes.has(edge.targetId);
-          const isDimmed = selectedNode && !isConnected;
-          const rateLabel = `${edge.rate.toFixed(2)} USDC/month`;
+      <div className="recent-streams-graph-image" role="img" aria-label={layout.ariaLabel}>
+        <svg
+          viewBox={`0 0 ${SVG_WIDTH} ${SVG_HEIGHT}`}
+          className="recent-streams-graph-svg"
+          aria-hidden="true"
+          focusable={false}
+        >
+          <g
+            transform={`translate(${zoomOffsetX} ${zoomOffsetY}) scale(${zoom})`}
+            style={{ transition: reduced ? "none" : "transform 150ms ease-out" }}
+          >
+            {/* Edges */}
+            {layout.edges.map((edge, i) => {
+              const isConnected = selectedNode && connectedNodes.has(edge.sourceId) && connectedNodes.has(edge.targetId);
+              const isDimmed = selectedNode && !isConnected;
+              const rateLabel = `${edge.rate.toFixed(2)} USDC/month`;
 
-          return (
-            <line
-              key={`edge-${i}`}
-              className={`graph-edge ${isConnected ? "highlighted" : ""} ${isDimmed ? "dimmed" : ""}`}
-              x1={edge.sourceX}
-              y1={edge.sourceY}
-              x2={edge.targetX}
-              y2={edge.targetY}
-              stroke="var(--color-accent-primary, #00b8d4)"
-              strokeWidth={edge.width}
-              strokeOpacity={isDimmed ? 0.12 : 0.45}
-              strokeLinecap="round"
-              aria-label={`${edge.sourceId} to ${edge.targetId}, ${rateLabel}`}
-            />
-          );
-        })}
+              return (
+                <line
+                  key={`edge-${i}`}
+                  className={`graph-edge ${isConnected ? "highlighted" : ""} ${isDimmed ? "dimmed" : ""}`}
+                  x1={edge.sourceX}
+                  y1={edge.sourceY}
+                  x2={edge.targetX}
+                  y2={edge.targetY}
+                  stroke="var(--color-accent-primary, #00b8d4)"
+                  strokeWidth={edge.width}
+                  strokeOpacity={isDimmed ? 0.12 : 0.45}
+                  strokeLinecap="round"
+                  aria-label={`${edge.sourceId} to ${edge.targetId}, ${rateLabel}`}
+                />
+              );
+            })}
 
-        {/* Nodes */}
-        {layout.nodes.map((node) => {
-          const isDimmed = selectedNode && !connectedNodes.has(node.id);
-          const isSelected = selectedNode === node.id;
-          const nodeColor = node.isSender ? "var(--color-accent-primary, #00b8d4)" : "var(--color-accent-secondary, #00d4aa)";
-          const nodeStroke = node.isSender ? "var(--color-accent-primary-dark, #0097a7)" : "var(--color-accent-secondary-dark, #00a884)";
+            {/* Nodes */}
+            {layout.nodes.map((node) => {
+              const isDimmed = selectedNode && !connectedNodes.has(node.id);
+              const isSelected = selectedNode === node.id;
+              const nodeColor = node.isSender ? "var(--color-accent-primary, #00b8d4)" : "var(--color-accent-secondary, #00d4aa)";
+              const nodeStroke = node.isSender ? "var(--color-accent-primary-dark, #0097a7)" : "var(--color-accent-secondary-dark, #00a884)";
 
-          return (
-            <g
-              key={node.id}
-              className={`graph-node ${isSelected ? "selected" : ""}`}
-              style={{ opacity: isDimmed ? 0.2 : 1 }}
-              onClick={() => handleNodeClick(node.id)}
-              onKeyDown={(e) => handleKeyDown(e, node.id)}
-              tabIndex={0}
-              role="button"
-              aria-label={`${node.isSender ? "Sender" : "Recipient"}: ${node.label}, cumulative: ${node.cumulativeAmount.toLocaleString()} USDC`}
-            >
-              <circle
-                cx={node.x}
-                cy={node.y}
-                r={node.isSender ? 20 : 16}
-                fill={nodeColor}
-                stroke={nodeStroke}
-                strokeWidth={2}
-              />
-              <text
-                x={node.x}
-                y={node.y - (node.isSender ? 26 : 22)}
-                textAnchor="middle"
-                className="graph-label"
-                fontSize="12"
-                fill="var(--color-text-primary, #1a202c)"
-              >
-                {node.id.startsWith("other-") ? node.label : formatAddress(node.label)}
-              </text>
-              {!node.isSender && (
-                <text
-                  x={node.x}
-                  y={node.y + 30}
-                  textAnchor="middle"
-                  className="graph-tooltip"
-                  fontSize="10"
-                  fill="var(--color-text-muted, #6b7a94)"
+              return (
+                <g
+                  key={node.id}
+                  className={`graph-node ${isSelected ? "selected" : ""}`}
+                  style={{ opacity: isDimmed ? 0.2 : 1 }}
+                  onClick={() => handleNodeClick(node.id)}
+                  onKeyDown={(e) => handleKeyDown(e, node.id)}
+                  tabIndex={0}
+                  role="button"
+                  aria-label={`${node.isSender ? "Sender" : "Recipient"}: ${node.label}, cumulative: ${node.cumulativeAmount.toLocaleString()} USDC`}
                 >
-                  {node.cumulativeAmount.toLocaleString()} USDC
-                </text>
-              )}
-            </g>
-          );
-        })}
-      </svg>
+                  <circle
+                    cx={node.x}
+                    cy={node.y}
+                    r={node.isSender ? 20 : 16}
+                    fill={nodeColor}
+                    stroke={nodeStroke}
+                    strokeWidth={2}
+                  />
+                  <text
+                    x={node.x}
+                    y={node.y - (node.isSender ? 26 : 22)}
+                    textAnchor="middle"
+                    className="graph-label"
+                    fontSize="12"
+                    fill="var(--color-text-primary, #1a202c)"
+                  >
+                    {node.id.startsWith("other-") ? node.label : formatAddress(node.label)}
+                  </text>
+                  {!node.isSender && (
+                    <text
+                      x={node.x}
+                      y={node.y + 30}
+                      textAnchor="middle"
+                      className="graph-tooltip"
+                      fontSize="10"
+                      fill="var(--color-text-muted, #6b7a94)"
+                    >
+                      {node.cumulativeAmount.toLocaleString()} USDC
+                    </text>
+                  )}
+                </g>
+              );
+            })}
+          </g>
+        </svg>
+      </div>
+
+      <div className="recent-streams-graph-controls" role="toolbar" aria-label="Graph view controls">
+        <button type="button" onClick={zoomIn} aria-label="Zoom in">
+          <span aria-hidden="true">+</span>
+        </button>
+        <button type="button" onClick={zoomOut} aria-label="Zoom out">
+          <span aria-hidden="true">-</span>
+        </button>
+        <div className="control-divider" aria-hidden="true" />
+        <button type="button" onClick={resetZoom} aria-label="Reset view">
+          <span aria-hidden="true">↺</span>
+        </button>
+      </div>
 
       {/* Legend */}
       <div className="recent-streams-graph-legend" aria-label="Graph legend">
