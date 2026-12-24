@@ -11,28 +11,48 @@ describe("Sparkline", () => {
     expect(emptyContainer.firstChild).toBeNull();
   });
 
-  it("exposes accessible trend label 'Trend: up' when trend is positive", () => {
-    render(<Sparkline data={[10, 20, 30]} />);
-    const sparklineSvg = screen.getByRole("img", { name: "Trend: up" });
+  it("exposes the percentage change in the accessible label when trend is positive", () => {
+    render(<Sparkline data={[100, 106, 112]} />);
+    const sparklineSvg = screen.getByRole("img", { name: "Trend: up 12%" });
     expect(sparklineSvg).toBeInTheDocument();
     expect(sparklineSvg).not.toHaveAttribute("aria-hidden");
-    expect(sparklineSvg).toHaveAttribute("aria-label", "Trend: up");
+    expect(sparklineSvg).toHaveAttribute("aria-label", "Trend: up 12%");
   });
 
-  it("exposes accessible trend label 'Trend: up' when trend is zero", () => {
+  it("exposes accessible trend label 'Trend: flat' when trend is zero", () => {
     render(<Sparkline data={[20, 20]} />);
-    const sparklineSvg = screen.getByRole("img", { name: "Trend: up" });
+    const sparklineSvg = screen.getByRole("img", { name: "Trend: flat" });
     expect(sparklineSvg).toBeInTheDocument();
     expect(sparklineSvg).not.toHaveAttribute("aria-hidden");
-    expect(sparklineSvg).toHaveAttribute("aria-label", "Trend: up");
+    expect(sparklineSvg).toHaveAttribute("aria-label", "Trend: flat");
   });
 
-  it("exposes accessible trend label 'Trend: down' when trend is negative", () => {
-    render(<Sparkline data={[30, 20, 10]} />);
-    const sparklineSvg = screen.getByRole("img", { name: "Trend: down" });
+  it("exposes the percentage change in the accessible label when trend is negative", () => {
+    render(<Sparkline data={[100, 98, 97]} />);
+    const sparklineSvg = screen.getByRole("img", { name: "Trend: down 3%" });
     expect(sparklineSvg).toBeInTheDocument();
     expect(sparklineSvg).not.toHaveAttribute("aria-hidden");
-    expect(sparklineSvg).toHaveAttribute("aria-label", "Trend: down");
+    expect(sparklineSvg).toHaveAttribute("aria-label", "Trend: down 3%");
+  });
+
+  it("reports the absolute change when the first value is zero", () => {
+    render(<Sparkline data={[0, 12]} />);
+    expect(screen.getByRole("img", { name: "Trend: up 12" })).toBeInTheDocument();
+  });
+
+  it("filters non-finite values before plotting and calculating the trend", () => {
+    const { container } = render(<Sparkline data={[100, Number.NaN, 112, Number.POSITIVE_INFINITY]} />);
+    const svg = container.querySelector("svg");
+    const points = container.querySelector("polyline")?.getAttribute("points");
+
+    expect(svg).toHaveAttribute("aria-label", "Trend: up 12%");
+    expect(points).toBe("0,32 80,0");
+    expect(points).not.toMatch(/NaN|Infinity/);
+  });
+
+  it("returns null when fewer than two finite values remain", () => {
+    const { container } = render(<Sparkline data={[Number.NaN, 10, Number.NEGATIVE_INFINITY]} />);
+    expect(container.firstChild).toBeNull();
   });
 
   it("renders polyline points with custom dimensions and color", () => {
