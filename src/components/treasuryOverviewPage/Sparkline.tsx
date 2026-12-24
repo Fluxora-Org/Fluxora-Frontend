@@ -1,3 +1,5 @@
+import { formatNumber } from "../../lib/formatters";
+
 interface SparklineProps {
   data: number[];
   width?: number;
@@ -6,26 +8,33 @@ interface SparklineProps {
 }
 
 export default function Sparkline({ data, width = 80, height = 32, color = "var(--color-accent-primary)" }: SparklineProps) {
-  if (data.length < 2) return null;
+  const clean = data.filter(Number.isFinite);
+  if (clean.length < 2) return null;
 
-  const min = Math.min(...data);
-  const max = Math.max(...data);
+  const min = Math.min(...clean);
+  const max = Math.max(...clean);
   const range = max - min || 1;
 
-  const points = data.map((v, i) => {
-    const x = (i / (data.length - 1)) * width;
+  const points = clean.map((v, i) => {
+    const x = (i / (clean.length - 1)) * width;
     const y = height - ((v - min) / range) * height;
     return `${x},${y}`;
   }).join(" ");
 
-  const trend = data[data.length - 1] - data[0];
+  const change = clean[clean.length - 1] - clean[0];
+  const trendLabel = change === 0
+    ? "Trend: flat"
+    : `Trend: ${change > 0 ? "up" : "down"} ${formatNumber(
+      clean[0] === 0 ? Math.abs(change) : Math.abs((change / clean[0]) * 100),
+      2,
+    )}${clean[0] === 0 ? "" : "%"}`;
 
   return (
     <svg
       width={width}
       height={height}
       role="img"
-      aria-label={`Trend: ${trend >= 0 ? "up" : "down"}`}
+      aria-label={trendLabel}
       style={{ display: "block" }}
     >
       <polyline

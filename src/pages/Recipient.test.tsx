@@ -284,9 +284,9 @@ describe("Recipient wallet source", () => {
     expect(
       selectWithdrawStream([
         { id: "STR-1", status: "Active", withdrawableAmount: 100 },
-        { id: "7", status: "Paused", withdrawableAmount: 100 },
-        { id: "8", status: "Active", withdrawableAmount: 0 },
-        { id: "9", status: "Active", withdrawableAmount: 100 },
+        { id: "7", onChainStreamId: "7", status: "Paused", withdrawableAmount: 100, withdrawableAmountRaw: "100" },
+        { id: "8", onChainStreamId: "8", status: "Active", withdrawableAmount: 0, withdrawableAmountRaw: "0" },
+        { id: "9", onChainStreamId: "9", status: "Active", withdrawableAmount: 100, withdrawableAmountRaw: "100" },
       ])?.id,
     ).toBe("9");
     expect(selectWithdrawStream([])).toBeNull();
@@ -294,9 +294,9 @@ describe("Recipient wallet source", () => {
   });
 
   it("validates withdraw amounts before contract calls", () => {
-    expect(getWithdrawAmount(22_600)).toBe("226000000000");
-    expect(getWithdrawAmount(0)).toBeNull();
-    expect(getWithdrawAmount(Number.NaN)).toBeNull();
+    expect(getWithdrawAmount("22600")).toBe("226000000000");
+    expect(getWithdrawAmount("0")).toBeNull();
+    expect(getWithdrawAmount("NaN")).toBeNull();
   });
 
   describe("Recipient Local Security Gate", () => {

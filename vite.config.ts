@@ -4,7 +4,11 @@ import react from "@vitejs/plugin-react";
 import type { Plugin } from "vite";
 import { SECURITY_HEADERS } from "./src/lib/securityHeaders";
 import { VITE_BUILD_TARGETS } from "./src/lib/browserSupport";
-import { resolveRoutePageChunk } from "./src/lib/routeChunks";
+import {
+  ROUTE_PAGE_CHUNKS,
+  resolveRoutePageChunk,
+} from "./src/lib/routeChunks";
+import { swPrecachePlugin } from "./scripts/sw-precache.mjs";
 
 const isTesting =
   process.env.VITEST === "true" || process.env.NODE_ENV === "test";
@@ -123,6 +127,10 @@ export default defineConfig(async () => {
         (await import("@tailwindcss/vite")).default(),
         securityHeadersPlugin(),
         ...(isE2E ? [e2eCspPlugin()] : []),
+        // Build-time service worker precache list and cache version (#2329).
+        swPrecachePlugin({
+          routeChunkNames: Object.values(ROUTE_PAGE_CHUNKS),
+        }),
       ];
 
   return {

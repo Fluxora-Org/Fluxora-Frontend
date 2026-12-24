@@ -217,6 +217,22 @@ npm run test
 npm run test:watch
 ```
 
+### Backend OpenAPI contract
+
+The committed API contract snapshot is stored at
+[`src/lib/api/__contract__/openapi.json`](src/lib/api/__contract__/openapi.json).
+To refresh it from a backend deployment, pass the backend base URL (the sync
+script requests `/openapi.json`):
+
+```bash
+pnpm exec node scripts/sync-openapi.mjs https://backend.example.com
+pnpm vitest run src/lib/api/__contract__
+```
+
+The contract test reads only the committed snapshot; CI does not contact a live
+backend. Review and commit the snapshot changes together with any frontend
+parser updates.
+
 ### Coverage
 
 The CI `coverage` job enforces **95% thresholds** across statements, branches, functions, and lines. Run this locally before opening a PR:

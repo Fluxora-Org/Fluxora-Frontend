@@ -138,7 +138,7 @@ describe("VoiceMicButton — navbar variant", () => {
     mockUseVoiceContext(buildCtx({ state: "permission-denied" }));
     render(<VoiceMicButton variant="navbar" />);
     const btn = screen.getByRole("button");
-    expect(btn.className).toMatch(/border-\[var\(--color-danger\)\]/);
+    expect(btn.className).toMatch(/border-\[var\(--status-error\)\]/);
   });
 
   it("renders reduced opacity when unsupported", () => {
@@ -251,7 +251,7 @@ describe("VoiceMicButton — sidebar variant", () => {
     const btn = screen.getByRole("button", {
       name: /microphone access blocked/i,
     });
-    expect(btn.className).toMatch(/bg-red-500\/10/);
+    expect(btn.className).toMatch(/bg-\[var\(--status-error-bg\)\]/);
   });
 
   it("renders accent background when listening", () => {

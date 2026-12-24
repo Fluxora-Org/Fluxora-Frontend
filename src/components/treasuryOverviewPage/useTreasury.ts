@@ -3,10 +3,12 @@ import {
   getRecipientStreams,
   getStreams,
   getTreasuryMetrics,
+  StreamsServiceError,
   type StreamsFilters,
 } from "../../lib/api/streamsService";
 import type { StreamRecord } from "../../data/streamRecords";
 import type { Metric } from "./Metric";
+import { formatNumber } from "../../lib/formatters";
 
 /**
  * Data returned by {@link useTreasury}. The hook drives loading-skeleton and
@@ -20,6 +22,8 @@ export interface TreasuryData {
   streams: StreamRecord[];
   loading: boolean;
   error: string | null;
+  errorCode?: string | null;
+  errorRequestId?: string | null;
   refetch: () => void;
   retryCount: number;
 }
@@ -33,6 +37,19 @@ function readError(error: unknown): string {
   return GENERIC_ERROR;
 }
 
+function readErrorMeta(error: unknown): {
+  code: string | null;
+  requestId: string | null;
+} {
+  if (error instanceof StreamsServiceError) {
+    return {
+      code: error.code ?? null,
+      requestId: error.requestId ?? null,
+    };
+  }
+  return { code: null, requestId: null };
+}
+
 /**
  * React hook that fetches the treasury overview (metrics + streams) through
  * the streams service. Components consume `metrics`, `streams`, `loading`,
@@ -43,22 +60,34 @@ function readError(error: unknown): string {
  *
  * Accepts an optional `filters` argument that is forwarded to
  * {@link getStreams}. Changes to `filters` trigger an automatic refetch.
+ *
+ * Pass `enabled: false` to keep the hook inert (no requests, `loading: false`).
+ * The Streams page uses this to keep the whole-list `useTreasury` fetch only in
+ * mock mode while live mode pages through the cursor API instead.
  */
 export function useTreasury(
   filters?: StreamsFilters,
   /** Changes when another tab changes the active wallet account. */
   accountContextVersion = 0,
+  enabled = true,
 ): TreasuryData {
   const [metrics, setMetrics] = useState<Metric[]>([]);
   const [streams, setStreams] = useState<StreamRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [errorCode, setErrorCode] = useState<string | null>(null);
+  const [errorRequestId, setErrorRequestId] = useState<string | null>(null);
   const [retryCount, setRetryCount] = useState(0);
   const [reloadToken, setReloadToken] = useState(0);
   const accountContextVersionRef = useRef(accountContextVersion);
   const filtersKey = serializeFilters(filters);
 
   useEffect(() => {
+    if (!enabled) {
+      setLoading(false);
+      return undefined;
+    }
+
     const controller = new AbortController();
     const accountChanged = accountContextVersionRef.current !== accountContextVersion;
     accountContextVersionRef.current = accountContextVersion;
@@ -70,6 +99,8 @@ export function useTreasury(
     }
     setLoading(true);
     setError(null);
+    setErrorCode(null);
+    setErrorRequestId(null);
     setRetryCount((count) => count + 1);
 
     Promise.all([
@@ -98,14 +129,29 @@ export function useTreasury(
         };
 
         const updatedMetrics = nextMetrics.map(m => {
-          if (m.label === "Active Streams") {
-            return { ...m, value: String(activeStreams.length) };
+          if (m.labelKey === "treasury.metrics.activeStreams.label" || m.label === "Active Streams") {
+            return {
+              ...m,
+              labelKey: m.labelKey ?? "treasury.metrics.activeStreams.label",
+              descKey: m.descKey ?? "treasury.metrics.activeStreams.desc",
+              value: formatNumber(activeStreams.length),
+            };
           }
-          if (m.label === "Total Streaming") {
-            return { ...m, tokens: toTokens(totalStreamingByAsset) };
+          if (m.labelKey === "treasury.metrics.totalStreaming.label" || m.label === "Total Streaming") {
+            return {
+              ...m,
+              labelKey: m.labelKey ?? "treasury.metrics.totalStreaming.label",
+              descKey: m.descKey ?? "treasury.metrics.totalStreaming.desc",
+              tokens: toTokens(totalStreamingByAsset),
+            };
           }
-          if (m.label === "Withdrawable") {
-            return { ...m, tokens: toTokens(withdrawableByAsset) };
+          if (m.labelKey === "treasury.metrics.withdrawable.label" || m.label === "Withdrawable") {
+            return {
+              ...m,
+              labelKey: m.labelKey ?? "treasury.metrics.withdrawable.label",
+              descKey: m.descKey ?? "treasury.metrics.withdrawable.desc",
+              tokens: toTokens(withdrawableByAsset),
+            };
           }
           return m;
         });
@@ -113,27 +159,41 @@ export function useTreasury(
         setMetrics(updatedMetrics);
         setStreams(nextStreams);
         setError(null);
+        setErrorCode(null);
+        setErrorRequestId(null);
         setRetryCount(0);
         setLoading(false);
       })
       .catch((cause) => {
         if (controller.signal.aborted) return;
+        const meta = readErrorMeta(cause);
         setMetrics([]);
         setStreams([]);
         setError(readError(cause));
+        setErrorCode(meta.code);
+        setErrorRequestId(meta.requestId);
         setLoading(false);
       });
 
     return () => controller.abort();
   // Account context is intentionally included even where the backend query is
   // not account-filtered: cleanup aborts old-account work before it can commit.
-  }, [accountContextVersion, reloadToken, filtersKey]);
+  }, [accountContextVersion, reloadToken, filtersKey, enabled]);
 
   const refetch = useCallback(() => {
     setReloadToken((token) => token + 1);
   }, []);
 
-  return { metrics, streams, loading, error, refetch, retryCount };
+  return {
+    metrics,
+    streams,
+    loading,
+    error,
+    errorCode,
+    errorRequestId,
+    refetch,
+    retryCount,
+  };
 }
 
 /**
@@ -150,12 +210,16 @@ export function useRecipientStreams(
   streams: StreamRecord[];
   loading: boolean;
   error: string | null;
+  errorCode?: string | null;
+  errorRequestId?: string | null;
   refetch: () => void;
   retryCount: number;
 } {
   const [streams, setStreams] = useState<StreamRecord[]>([]);
   const [loading, setLoading] = useState<boolean>(Boolean(address));
   const [error, setError] = useState<string | null>(null);
+  const [errorCode, setErrorCode] = useState<string | null>(null);
+  const [errorRequestId, setErrorRequestId] = useState<string | null>(null);
   const [retryCount, setRetryCount] = useState(0);
   const [reloadToken, setReloadToken] = useState(0);
   const accountContextVersionRef = useRef(accountContextVersion);
@@ -167,18 +231,24 @@ export function useRecipientStreams(
     if (accountChanged) {
       setStreams([]);
       setError(null);
+      setErrorCode(null);
+      setErrorRequestId(null);
     }
 
     if (!address) {
       setStreams([]);
       setLoading(false);
       setError(null);
+      setErrorCode(null);
+      setErrorRequestId(null);
       return;
     }
 
     const controller = new AbortController();
     setLoading(true);
     setError(null);
+    setErrorCode(null);
+    setErrorRequestId(null);
     setRetryCount((count) => count + 1);
 
     getRecipientStreams(address, { signal: controller.signal })
@@ -186,13 +256,18 @@ export function useRecipientStreams(
         if (controller.signal.aborted) return;
         setStreams(next.filter((stream) => stream.recipientAddress === address));
         setError(null);
+        setErrorCode(null);
+        setErrorRequestId(null);
         setRetryCount(0);
         setLoading(false);
       })
       .catch((cause) => {
         if (controller.signal.aborted) return;
+        const meta = readErrorMeta(cause);
         setStreams([]);
         setError(readError(cause));
+        setErrorCode(meta.code);
+        setErrorRequestId(meta.requestId);
         setLoading(false);
       });
 
@@ -203,7 +278,15 @@ export function useRecipientStreams(
     setReloadToken((token) => token + 1);
   }, []);
 
-  return { streams, loading, error, refetch, retryCount };
+  return {
+    streams,
+    loading,
+    error,
+    errorCode,
+    errorRequestId,
+    refetch,
+    retryCount,
+  };
 }
 
 function serializeFilters(filters?: StreamsFilters): string {

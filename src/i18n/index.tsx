@@ -1,7 +1,24 @@
-import { createContext, useContext, useEffect, useState, ReactNode } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  ReactNode,
+} from "react";
 import { en } from "./en";
 import { es } from "./es";
 import { createPseudoLocale } from "./zx";
+import {
+  LOCALE_STORAGE_KEY,
+  getBrowserStorage,
+  readBrowserStorage,
+  writeBrowserStorage,
+} from "../lib/browserStorage";
+
+export { LOCALE_STORAGE_KEY } from "../lib/browserStorage";
+import { setFormattingLocale } from "../lib/formatters";
 
 /**
  * Supported locales in the application.
@@ -95,8 +112,45 @@ export const SELECTABLE_LOCALES: ReadonlyArray<{ code: Locale; label: string }> 
 
 const SUPPORTED_LOCALES: ReadonlySet<Locale> = new Set<Locale>(["en", "es", "zx"]);
 
+/**
+ * Spanish overrides merged over English. Both catalogs are static module
+ * constants, so the merged catalog is built once at module load instead of on
+ * every provider render.
+ */
+const SPANISH_CATALOG: TranslationCatalog = { ...en, ...es } as TranslationCatalog;
+
+/**
+ * Lazily built pseudo-locale catalog. `en` never changes at runtime, so the
+ * ~546 transformed strings are computed at most once per page load and then
+ * reused by every provider render.
+ */
+let pseudoCatalog: TranslationCatalog | null = null;
+
+function getPseudoCatalog(): TranslationCatalog {
+  if (!pseudoCatalog) {
+    pseudoCatalog = createPseudoLocale(en);
+  }
+  return pseudoCatalog;
+}
+
+/**
+ * Returns the catalog for a locale. The result is referentially stable for a
+ * given locale, which is what keeps the context value stable.
+ */
+function getCatalog(locale: Locale): TranslationCatalog {
+  switch (locale) {
+    case "zx":
+      return getPseudoCatalog();
+    case "es":
+      return SPANISH_CATALOG;
+    default:
+      return en;
+  }
+}
+
 /** localStorage key used to persist the user-selected locale. */
 export const LOCALE_STORAGE_KEY = "fluxora:locale";
+const pluralRulesByLocale = new Map<string, Intl.PluralRules>();
 
 function isLocale(value: unknown): value is Locale {
   return typeof value === "string" && SUPPORTED_LOCALES.has(value as Locale);
@@ -109,12 +163,11 @@ function isLocale(value: unknown): value is Locale {
 function detectInitialLocale(explicitDefault: Locale): Locale {
   if (typeof window === "undefined") return explicitDefault;
 
-  try {
-    const stored = window.localStorage?.getItem(LOCALE_STORAGE_KEY);
-    if (isLocale(stored)) return stored;
-  } catch {
-    // Storage may be blocked (private mode, no site data). Fall through.
-  }
+  const stored = readBrowserStorage(
+    LOCALE_STORAGE_KEY,
+    getBrowserStorage("localStorage"),
+  );
+  if (isLocale(stored)) return stored;
 
   try {
     const nav = window.navigator?.language?.toLowerCase() ?? "";
@@ -150,22 +203,40 @@ export function translate(
   catalog: TranslationCatalog,
   fallbackCatalog: TranslationCatalog,
   key: TranslationKey | PluralizableKey,
-  params?: TranslationParams
+  params?: TranslationParams,
+  locale: string = "en"
 ): string {
-  // Pluralization check: if params has 'count', look for pluralized keys
-  let resolvedKey = key;
+  const catalogMessages: Record<string, string | undefined> = catalog;
+  const fallbackMessages: Record<string, string | undefined> = fallbackCatalog;
+  const candidateKeys: string[] = [];
+
   if (params && typeof params.count === "number") {
-    const suffix = params.count === 1 ? "_one" : "_other";
-    const pluralKey = `${key}${suffix}` as TranslationKey;
-    // Check if the plural key exists in the catalog
-    if (pluralKey in catalog || pluralKey in fallbackCatalog) {
-      resolvedKey = pluralKey;
+    const rulesLocale = locale === "zx" ? "en" : locale;
+    let pluralRules = pluralRulesByLocale.get(rulesLocale);
+    if (!pluralRules) {
+      pluralRules = new Intl.PluralRules(rulesLocale);
+      pluralRulesByLocale.set(rulesLocale, pluralRules);
     }
+    const category = pluralRules.select(params.count);
+    candidateKeys.push(`${key}_${category}`, `${key}_other`);
   }
+  candidateKeys.push(key);
 
   // Get value from current catalog, fallback to English catalog, and finally to the key itself
-  const value: string = (catalog as any)[resolvedKey] || (fallbackCatalog as any)[resolvedKey];
+  const catalogRecord = catalog as Record<string, string | undefined>;
+  const fallbackRecord = fallbackCatalog as Record<string, string | undefined>;
+  const value: string | undefined = catalogRecord[resolvedKey] || fallbackRecord[resolvedKey];
   if (!value) {
+  let resolvedKey: string = key;
+  let value: string | undefined;
+  for (const candidateKey of candidateKeys) {
+    value = catalogMessages[candidateKey] ?? fallbackMessages[candidateKey];
+    if (value !== undefined) {
+      resolvedKey = candidateKey;
+      break;
+    }
+  }
+  if (value === undefined) {
     return resolvedKey;
   }
 
@@ -201,15 +272,44 @@ export function I18nProvider({ children, defaultLocale = "en" }: I18nProviderPro
   // Keep `<html lang>` in sync and persist the choice. Running this in an
   // effect avoids touching `document` during SSR / test initialisation.
   useEffect(() => {
+    setFormattingLocale(locale);
     if (typeof document !== "undefined") {
       document.documentElement.lang = locale;
     }
+    writeBrowserStorage(
+      LOCALE_STORAGE_KEY,
+      locale,
+      getBrowserStorage("localStorage"),
+    );
+    // Keep number/date formatting in sync with the selected app locale.
+    setFormattingLocale(locale);
     try {
       window.localStorage?.setItem(LOCALE_STORAGE_KEY, locale);
     } catch {
       // Storage may be blocked — the choice still applies for this session.
     }
   }, [locale]);
+
+  // Sync the locale when another tab changes it. Invalid values and the
+  // dev-only `zx` pseudo-locale (unless already active) are ignored.
+  useEffect(() => {
+    if (typeof window === "undefined") return undefined;
+
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key !== LOCALE_STORAGE_KEY) return;
+      const next = event.newValue;
+      if (!isLocale(next)) return;
+
+      setLocale((current) => {
+        if (next === current) return current;
+        if (next === "zx" && current !== "zx") return current;
+        return next;
+      });
+    };
+
+    window.addEventListener("storage", handleStorage);
+    return () => window.removeEventListener("storage", handleStorage);
+  }, []);
 
   // Active catalog selection
   const catalog: TranslationCatalog = (() => {
@@ -224,19 +324,32 @@ export function I18nProvider({ children, defaultLocale = "en" }: I18nProviderPro
   })();
 
   const t = (key: TranslationKey | PluralizableKey, params?: TranslationParams): string => {
-    return translate(catalog, en, key, params);
+    return translate(catalog, en, key, params, locale);
   };
+  // Active catalog selection. Memoised so the pseudo-locale transform / Spanish
+  // spread runs only when the locale actually changes.
+  const catalog = useMemo<TranslationCatalog>(() => getCatalog(locale), [locale]);
 
-  const changeLocale = (newLocale: Locale) => {
+  const t = useCallback(
+    (key: TranslationKey | PluralizableKey, params?: TranslationParams): string => {
+      return translate(catalog, en, key, params);
+    },
+    [catalog],
+  );
+
+  const changeLocale = useCallback((newLocale: Locale) => {
     if (!isLocale(newLocale)) return;
     setLocale(newLocale);
-  };
+  }, []);
 
-  return (
-    <I18nContext.Provider value={{ locale, t, changeLocale }}>
-      {children}
-    </I18nContext.Provider>
+  // Stable identity until the locale changes, so `useI18n()` consumers do not
+  // re-render when an unrelated ancestor re-renders.
+  const value = useMemo<I18nContextType>(
+    () => ({ locale, t, changeLocale }),
+    [locale, t, changeLocale],
   );
+
+  return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
 }
 
 /**

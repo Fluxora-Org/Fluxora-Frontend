@@ -18,6 +18,8 @@ export interface EmptyStateProps {
   loading?: boolean;
   /** Show error treatment with optional retry */
   error?: string | null;
+  /** Optional backend request ID shown as a support reference in the error banner */
+  errorRequestId?: string | null;
   onRetry?: () => void;
   onPrimaryAction?: () => void;
   secondaryActionLabel?: string;
@@ -210,6 +212,7 @@ export default function EmptyState({
   walletConnected = false,
   loading = false,
   error = null,
+  errorRequestId = null,
   onRetry,
   onPrimaryAction,
   secondaryActionLabel,
@@ -269,7 +272,17 @@ export default function EmptyState({
               <circle cx="8" cy="8" r="7" stroke="#FF4D4F" strokeWidth="1.5" />
               <path d="M8 5v3.5M8 10.5v.5" stroke="#FF4D4F" strokeWidth="1.5" strokeLinecap="round" />
             </svg>
-            <span>{error}</span>
+            <span>
+              {error}
+              {errorRequestId && (
+                <span
+                  data-testid="error-reference"
+                  style={{ display: "block", fontSize: "0.75rem", opacity: 0.85, marginTop: "2px" }}
+                >
+                  Reference: <code>{errorRequestId}</code>
+                </span>
+              )}
+            </span>
             {onRetry && (
               <button
                 onClick={onRetry}

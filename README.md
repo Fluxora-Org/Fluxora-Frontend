@@ -113,6 +113,30 @@ the production build. Vite warns when any chunk exceeds 650 kB, and
 `vite.config.ts` splits vendor code into `vendor-react`, `vendor-stellar`, and
 `vendor-icons` chunks so PR reviewers can spot bundle regressions.
 
+### Service worker precache
+
+`public/sw.js` keeps the fetch strategies (network-first navigations,
+cache-first `/assets/`) and serves as the dev fallback, but its precache list
+and cache version are placeholders. Each production build rewrites
+`dist/sw.js` from the Rollup bundle through `scripts/sw-precache.mjs`, a Vite
+plugin added in `vite.config.ts`:
+
+- `buildPrecacheManifest(bundle, { routeChunkNames, publicFiles })` returns the
+  precache URLs (entry HTML, offline page, manifest, icons, entry/route/vendor
+  JS and CSS chunks) and a `CACHE_VERSION` hashed from that list. Chunks over
+  250 kB gzip are skipped so the install does not fail on slow connections.
+- Old caches are deleted on `activate`, because a new build changes the cache
+  name.
+
+Check the result with:
+
+```
+npm run build && grep -n 'CACHE_VERSION' dist/sw.js
+```
+
+Unit tests for the manifest builder and the template rendering live in
+`scripts/__tests__/sw-precache.test.mjs`.
+
 ## Project structure
 
 ```

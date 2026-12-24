@@ -45,8 +45,12 @@ interface ErrorBoundaryState {
  * and lets recovery actions reset captured route failures without exposing raw
  * stack traces, internal URLs, wallet addresses, or transaction data to users.
  */
-function DefaultErrorFallback({ reset }: ErrorFallbackProps) {
+function DefaultErrorFallback({ error, reset }: ErrorFallbackProps) {
   const navigate = useNavigate();
+  const requestId =
+    error && typeof (error as { requestId?: unknown }).requestId === 'string'
+      ? (error as { requestId?: string }).requestId
+      : undefined;
 
   const handleDashboard = () => {
     reset();
@@ -57,6 +61,7 @@ function DefaultErrorFallback({ reset }: ErrorFallbackProps) {
     <ErrorPage
       type="default"
       errorMessage="A page error interrupted this view. Try again or return to the dashboard."
+      requestId={requestId}
       primaryCtaText="Try Again"
       onRetry={reset}
       secondaryCtaText="Back to Dashboard"

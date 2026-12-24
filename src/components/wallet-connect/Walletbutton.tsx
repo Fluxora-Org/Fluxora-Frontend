@@ -41,9 +41,11 @@ export default function WalletButton() {
     }
   }
 
+  const explorerUrl = address ? stellarExplorerUrl(address, network) : null;
+
   function handleExplorer() {
-    if (!address) return;
-    window.open(stellarExplorerUrl(address, network), "_blank", "noopener,noreferrer");
+    if (!explorerUrl) return;
+    window.open(explorerUrl, "_blank", "noopener,noreferrer");
     setDropdownOpen(false);
   }
 
@@ -223,14 +225,16 @@ export default function WalletButton() {
                 {copied ? "Copied!" : copyFailed ? "Failed to copy!" : "Copy address"}
               </button>
 
-              <button
-                role="menuitem"
-                onClick={handleExplorer}
-                className="flex items-center gap-3 w-full px-4 py-2.5 text-sm text-[var(--color-text-primary)] hover:bg-[var(--interactive-bg-hover)] transition-colors focus:outline-none focus:bg-[var(--interactive-bg-active)]"
-              >
-                <ExternalLink size={15} className="text-[var(--color-text-muted)]" />
-                View on Stellar Explorer
-              </button>
+              {explorerUrl && (
+                <button
+                  role="menuitem"
+                  onClick={handleExplorer}
+                  className="flex items-center gap-3 w-full px-4 py-2.5 text-sm text-[var(--color-text-primary)] hover:bg-[var(--interactive-bg-hover)] transition-colors focus:outline-none focus:bg-[var(--interactive-bg-active)]"
+                >
+                  <ExternalLink size={15} className="text-[var(--color-text-muted)]" />
+                  View on Stellar Explorer
+                </button>
+              )}
 
               <div className="mx-4 my-1.5 h-px bg-[var(--color-border-default)]" />
 

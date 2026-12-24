@@ -4,12 +4,14 @@ import ConnectWalletModal from "./ConnectWalletModal";
 import Footer from "./Footer";
 import { KeyboardShortcutsModal } from "./KeyboardShortcutsModal";
 import { InstallPWABanner } from "./InstallPWABanner";
+import BackendStatusBanner from "./BackendStatusBanner";
 import { useRouteFocus } from "../hooks/useRouteFocus";
 import {
   ColorBlindSimulationProvider,
   ColorBlindToggle,
 } from "./colorBlindSimulation";
 import { IS_DEV } from "../utils/env";
+import { useAdminSession } from "../context/AdminSessionContext";
 import "./Layout.css";
 
 /**
@@ -35,10 +37,16 @@ const NAV_ITEMS: NavItem[] = [
   { to: "/app", label: "Dashboard", shortLabel: "D" },
   { to: "/app/streams", label: "Streams", shortLabel: "S" },
   { to: "/app/recipient", label: "Recipient", shortLabel: "R" },
+  { to: "/app/admin/keys", label: "API Keys", shortLabel: "K" },
 ];
 
 export default function Layout() {
   const location = useLocation();
+  const { hasAdminKey } = useAdminSession();
+
+  const navItems: NavItem[] = hasAdminKey
+    ? [...NAV_ITEMS, { to: "/app/admin", label: "Admin", shortLabel: "A" }]
+    : NAV_ITEMS;
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
@@ -64,6 +72,7 @@ export default function Layout() {
   return (
     <div>
       <a href="#main-content" className="skip-link" onClick={handleSkipLinkClick}>Skip to main content</a>
+      <BackendStatusBanner />
       <InstallPWABanner />
       <div
         className={[
@@ -115,7 +124,7 @@ export default function Layout() {
 
           {/* NAV */}
           <nav className="app-nav" aria-label="Main navigation">
-            {NAV_ITEMS.map((item) => (
+            {navItems.map((item) => (
               <NavLink
                 key={item.to}
                 to={item.to}

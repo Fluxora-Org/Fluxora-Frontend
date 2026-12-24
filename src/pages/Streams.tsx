@@ -68,6 +68,7 @@ import {
   toggleStreamSelection,
 } from "../lib/streamSelection";
 import { useLiveAnnouncer } from "../hooks/useLiveAnnouncer";
+import { useBackendHealth } from "../hooks/useBackendHealth";
 
 const DISCLOSURE_DURATION_MS = 200;
 
@@ -248,9 +249,10 @@ const StreamCard = memo(function StreamCard({
   onCopyRecipient,
   onCopyRecipientError,
 }: StreamCardProps) {
+  const { t, locale } = useI18n();
   const urgency = getUrgencyLevel(stream.cliffDate, stream.endDate);
-  const cliffStatus = getCliffStatusText(stream.cliffDate);
-  const endRelative = getRelativeTime(stream.endDate);
+  const cliffStatus = getCliffStatusText(stream.cliffDate, { t: t as (key: import("../lib/timePresentation").CliffLabel) => string });
+  const endRelative = getRelativeTime(stream.endDate, { locale });
   const disclosureId = `stream-expanded-${stream.id}`;
   const toggleId = `stream-toggle-${stream.id}`;
 
@@ -376,7 +378,7 @@ const StreamCard = memo(function StreamCard({
           <strong>{formatUsdc(stream.withdrawableAmount)}</strong>
           <div className="stream-card__meta-label">
             {stream.nextUnlockDate
-              ? `Next unlock ${getRelativeTime(stream.nextUnlockDate)}`
+              ? `Next unlock ${getRelativeTime(stream.nextUnlockDate, { locale })}`
               : "No upcoming unlock"}
           </div>
         </div>
@@ -397,7 +399,7 @@ const StreamCard = memo(function StreamCard({
               {formatDateWithTimezone(stream.cliffDate)}
             </span>
             <span className="stream-time-bar__relative">
-              ({getRelativeTime(stream.cliffDate)})
+              ({getRelativeTime(stream.cliffDate, { locale })})
             </span>
           </div>
         )}
@@ -573,17 +575,23 @@ function StreamDetail({
           >
             Copy recipient
           </button>
-          <a
-            className="streams-link-button"
-            href={stellarExplorerUrl(
+          {(() => {
+            const explorerUrl = stellarExplorerUrl(
               stream.recipientAddress,
               getExpectedStellarNetwork(),
-            )}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            View in explorer
-          </a>
+            );
+            if (!explorerUrl) return null;
+            return (
+              <a
+                className="streams-link-button"
+                href={explorerUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                View in explorer
+              </a>
+            );
+          })()}
           <button
             type="button"
             className="streams-primary-button"
@@ -800,6 +808,7 @@ export default function Streams() {
   const { streamId } = useParams();
   const { addToast } = useToast();
   const { t } = useI18n();
+  const { isUnavailable: isBackendUnavailable } = useBackendHealth();
 
   // ── All data + filter logic lives in the hook ──────────────────────────────
   const data = useStreamsData();
@@ -809,8 +818,10 @@ export default function Streams() {
     rolledBackCount,
     loading,
     error,
+    errorRequestId,
     retryCount,
     refetch,
+    retry,
     refetchStreams,
     isAbortError,
     statusFilter,
@@ -826,6 +837,11 @@ export default function Streams() {
     setCurrentPage,
     itemsPerPage,
     setItemsPerPage,
+    pagedMode,
+    hasMore,
+    loadingMore,
+    totalCount,
+    loadMore,
     activeStreams,
     monthlyOutflow,
     withdrawableNow,
@@ -834,6 +850,7 @@ export default function Streams() {
     showZeroAccrual,
     zeroAccrualReason,
     effectiveExpandedId,
+    expandedStreamId,
     setExpandedStreamId,
     selectedStreamId,
     setSelectedStreamId,
@@ -920,6 +937,23 @@ export default function Streams() {
     rolledBackToastRef.current = rolledBackCount;
   }, [rolledBackCount, addToast]);
 
+  // ── Command-palette integration ───────────────────────────────────────────
+  // The palette fires `fluxora:open-create-stream` instead of navigating with
+  // a query param so this page doesn't need to read (and clear) the URL.
+  useEffect(() => {
+    function handlePaletteOpen() {
+      resolveSessionOnInteraction();
+      setIsCreateModalOpen(true);
+    }
+    window.addEventListener("fluxora:open-create-stream", handlePaletteOpen);
+    return () => {
+      window.removeEventListener(
+        "fluxora:open-create-stream",
+        handlePaletteOpen,
+      );
+    };
+  }, [resolveSessionOnInteraction]);
+
   // ── Callbacks ──────────────────────────────────────────────────────────────
   const handleCreateStream = useCallback(() => {
     resolveSessionOnInteraction();
@@ -973,6 +1007,10 @@ export default function Streams() {
 
   const handleBulkActionRequest = useCallback(
     (action: BulkStreamAction) => {
+      if (isBackendUnavailable) {
+        announceAlert(t("backendStatus.actionDisabled"));
+        return;
+      }
       if (!walletAddress) {
         announceAlert("Connect a treasury wallet before managing streams.");
         return;
@@ -993,10 +1031,14 @@ export default function Streams() {
       setBulkActionIntent({ action, targets, retry: false });
       setBulkTransactionStatus("idle");
     },
-    [announceAlert, selectedBulkStreams, walletAddress],
+    [announceAlert, isBackendUnavailable, selectedBulkStreams, t, walletAddress],
   );
 
   const handleRetryBulkFailures = useCallback(() => {
+    if (isBackendUnavailable) {
+      announceAlert(t("backendStatus.actionDisabled"));
+      return;
+    }
     if (!walletAddress) {
       announceAlert("Connect a treasury wallet before retrying stream actions.");
       return;
@@ -1015,7 +1057,7 @@ export default function Streams() {
       })),
     });
     setBulkTransactionStatus("idle");
-  }, [announceAlert, bulkResults, walletAddress]);
+  }, [announceAlert, bulkResults, isBackendUnavailable, t, walletAddress]);
 
   const handleConfirmBulkAction = useCallback(async () => {
     if (!bulkActionIntent || !walletAddress) return;
@@ -1136,9 +1178,12 @@ export default function Streams() {
     [addToast],
   );
 
-  const handleToggleStreamCard = useCallback((id: string) => {
-    setExpandedStreamId(((current: string) => (current === id ? "" : id)) as any);
-  }, [setExpandedStreamId]);
+  const handleToggleStreamCard = useCallback(
+    (id: string) => {
+      setExpandedStreamId(expandedStreamId === id ? "" : id);
+    },
+    [expandedStreamId, setExpandedStreamId],
+  );
 
   const handleSelectStreamCard = useCallback(
     (id: string) => {
@@ -1199,7 +1244,7 @@ export default function Streams() {
   // ── Render ─────────────────────────────────────────────────────────────────
 
   if (loading || (visibleError && retryCount >= MAX_LOADING_RETRIES)) {
-    return <StreamsLoading retryCount={retryCount} onRetry={refetchStreams} />;
+    return <StreamsLoading retryCount={retryCount} onRetry={retry} />;
   }
 
   if (visibleError) {
@@ -1210,10 +1255,15 @@ export default function Streams() {
         <p role="alert" style={{ color: "var(--color-danger, #ef4444)" }}>
           {visibleError}
         </p>
+        {errorRequestId && (
+          <p className="error-reference" data-testid="streams-error-reference">
+            Reference: <code>{errorRequestId}</code>
+          </p>
+        )}
         <button
           type="button"
           className="streams-primary-button"
-          onClick={refetchStreams}
+          onClick={retry}
         >
           Try again
         </button>
@@ -1314,6 +1364,8 @@ export default function Streams() {
                 type="button"
                 className="streams-primary-button"
                 onClick={handleCreateStream}
+                disabled={isBackendUnavailable}
+                title={isBackendUnavailable ? t("backendStatus.actionDisabled") : undefined}
               >
                 {t("streams.hero.createBtn")}
               </button>
@@ -1412,9 +1464,12 @@ export default function Streams() {
             currentPage={currentPage}
             itemsPerPage={itemsPerPage}
             totalItems={visibleStreams.length}
+            pagedMode={pagedMode}
+            hasMore={hasMore}
+            loadingMore={loadingMore}
+            totalCount={totalCount}
+            onLoadMore={loadMore}
             paginatedStreams={paginatedStreams}
-            effectiveExpandedId={effectiveExpandedId}
-            selectedStreamId={selectedStreamId}
             selectedStreamIds={selectedBulkStreamIds}
             selectedStreams={selectedBulkStreams}
             selectableFilteredCount={selectableFilteredCount}
@@ -1507,6 +1562,8 @@ export default function Streams() {
             }}
             onBulkAction={handleBulkActionRequest}
             onRetryBulkFailures={handleRetryBulkFailures}
+            bulkActionsDisabled={isBackendUnavailable}
+            bulkActionsDisabledReason={t("backendStatus.actionDisabled")}
           />
         </>
       )}
@@ -1524,6 +1581,7 @@ export default function Streams() {
       <CreateStreamFab
         onCreateStream={handleCreateStream}
         hidden={isCreateModalOpen || isSuccessModalOpen}
+        disabled={isBackendUnavailable}
       />
       <StreamCreatedModal
         isOpen={isSuccessModalOpen}

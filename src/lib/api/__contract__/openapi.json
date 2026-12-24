@@ -1,0 +1,572 @@
+{
+  "components": {
+    "schemas": {
+      "AdminPauseResponse": {
+        "example": {
+          "data": {
+            "ingestion": false,
+            "streamCreation": false
+          },
+          "meta": {
+            "requestId": "req_abc123",
+            "timestamp": "2026-01-01T00:00:00.000Z"
+          },
+          "success": true
+        },
+        "properties": {
+          "data": {
+            "properties": {
+              "ingestion": {
+                "type": "boolean"
+              },
+              "streamCreation": {
+                "type": "boolean"
+              }
+            },
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "required": [
+              "streamCreation",
+              "ingestion"
+            ],
+            "type": "object"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/ResponseMeta"
+          },
+          "success": {
+            "enum": [
+              true
+            ],
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "data",
+          "meta"
+        ],
+        "type": "object"
+      },
+      "AdminStatusResponse": {
+        "example": {
+          "data": {
+            "pauseFlags": {
+              "ingestion": false,
+              "streamCreation": false
+            },
+            "reindex": {
+              "lastCompletedAt": null,
+              "status": "idle"
+            }
+          },
+          "meta": {
+            "requestId": "req_abc123",
+            "timestamp": "2026-01-01T00:00:00.000Z"
+          },
+          "success": true
+        },
+        "properties": {
+          "data": {
+            "properties": {
+              "pauseFlags": {
+                "properties": {
+                  "ingestion": {
+                    "type": "boolean"
+                  },
+                  "streamCreation": {
+                    "type": "boolean"
+                  }
+                },
+                "additionalProperties": {
+                  "type": "boolean"
+                },
+                "required": [
+                  "streamCreation",
+                  "ingestion"
+                ],
+                "type": "object"
+              },
+              "reindex": {
+                "additionalProperties": true,
+                "type": "object"
+              }
+            },
+            "required": [
+              "pauseFlags",
+              "reindex"
+            ],
+            "type": "object"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/ResponseMeta"
+          },
+          "success": {
+            "enum": [
+              true
+            ],
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "data",
+          "meta"
+        ],
+        "type": "object"
+      },
+      "ErrorEnvelope": {
+        "example": {
+          "error": {
+            "code": "VALIDATION_ERROR",
+            "message": "Validation failed",
+            "requestId": "req_abc123"
+          },
+          "success": false
+        },
+        "properties": {
+          "error": {
+            "properties": {
+              "code": {
+                "example": "VALIDATION_ERROR",
+                "type": "string"
+              },
+              "details": {},
+              "message": {
+                "example": "Validation failed",
+                "type": "string"
+              },
+              "requestId": {
+                "example": "req_abc123",
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ],
+            "type": "object"
+          },
+          "success": {
+            "enum": [
+              false
+            ],
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "error"
+        ],
+        "type": "object"
+      },
+      "ResponseMeta": {
+        "example": {
+          "requestId": "req_abc123",
+          "timestamp": "2026-01-01T00:00:00.000Z"
+        },
+        "properties": {
+          "idempotencyReplayed": {
+            "type": "boolean"
+          },
+          "requestId": {
+            "example": "req_abc123",
+            "type": "string"
+          },
+          "timestamp": {
+            "example": "2026-01-01T00:00:00.000Z",
+            "type": "string"
+          }
+        },
+        "required": [
+          "timestamp"
+        ],
+        "type": "object"
+      },
+      "Stream": {
+        "example": {
+          "contractId": "api-created",
+          "createdAt": "2026-01-01T00:00:00.000Z",
+          "depositAmount": "1000000.0000000",
+          "endTime": 0,
+          "eventIndex": 0,
+          "id": "stream-abc123",
+          "ratePerSecond": "0.0000116",
+          "recipient": "GAJCGNCFKZTXRCM2VO6M3XXPAAISEM2EKVTHPCEZVK54ZXPO74ICCA3P",
+          "remainingAmount": "1000000.0000000",
+          "sender": "GAJSINKGK5UHTCU3VS645X7QAEJCGNCFKZTXRCM2VO6M3XXPAAISFPVT",
+          "startTime": 1700000000,
+          "status": "active",
+          "streamedAmount": "0.0000000",
+          "transactionHash": "0a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b",
+          "updatedAt": "2026-01-01T00:00:00.000Z"
+        },
+        "properties": {
+          "contractId": {
+            "example": "api-created",
+            "type": "string"
+          },
+          "createdAt": {
+            "example": "2026-01-01T00:00:00.000Z",
+            "type": "string"
+          },
+          "depositAmount": {
+            "example": "1000000.0000000",
+            "type": "string"
+          },
+          "endTime": {
+            "example": 0,
+            "type": "integer"
+          },
+          "eventIndex": {
+            "example": 0,
+            "type": "integer"
+          },
+          "id": {
+            "example": "stream-abc123",
+            "type": "string"
+          },
+          "ratePerSecond": {
+            "example": "0.0000116",
+            "type": "string"
+          },
+          "recipient": {
+            "example": "GAJCGNCFKZTXRCM2VO6M3XXPAAISEM2EKVTHPCEZVK54ZXPO74ICCA3P",
+            "type": "string"
+          },
+          "remainingAmount": {
+            "example": "1000000.0000000",
+            "type": "string"
+          },
+          "sender": {
+            "example": "GAJSINKGK5UHTCU3VS645X7QAEJCGNCFKZTXRCM2VO6M3XXPAAISFPVT",
+            "type": "string"
+          },
+          "startTime": {
+            "example": 1700000000,
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "active",
+              "paused",
+              "completed",
+              "cancelled"
+            ],
+            "example": "active",
+            "type": "string"
+          },
+          "streamedAmount": {
+            "example": "0.0000000",
+            "type": "string"
+          },
+          "transactionHash": {
+            "example": "0a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b",
+            "type": "string"
+          },
+          "updatedAt": {
+            "example": "2026-01-01T00:00:00.000Z",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "sender",
+          "recipient",
+          "depositAmount",
+          "streamedAmount",
+          "remainingAmount",
+          "ratePerSecond",
+          "startTime",
+          "endTime",
+          "status"
+        ],
+        "type": "object"
+      },
+      "StreamDetailResponse": {
+        "example": {
+          "data": {
+            "stream": {
+              "contractId": "api-created",
+              "createdAt": "2026-01-01T00:00:00.000Z",
+              "depositAmount": "1000000.0000000",
+              "endTime": 0,
+              "eventIndex": 0,
+              "id": "stream-abc123",
+              "ratePerSecond": "0.0000116",
+              "recipient": "GAJCGNCFKZTXRCM2VO6M3XXPAAISEM2EKVTHPCEZVK54ZXPO74ICCA3P",
+              "remainingAmount": "1000000.0000000",
+              "sender": "GAJSINKGK5UHTCU3VS645X7QAEJCGNCFKZTXRCM2VO6M3XXPAAISFPVT",
+              "startTime": 1700000000,
+              "status": "active",
+              "streamedAmount": "0.0000000",
+              "transactionHash": "0a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b",
+              "updatedAt": "2026-01-01T00:00:00.000Z"
+            }
+          },
+          "meta": {
+            "requestId": "req_abc123",
+            "timestamp": "2026-01-01T00:00:00.000Z"
+          },
+          "success": true
+        },
+        "properties": {
+          "data": {
+            "properties": {
+              "stream": {
+                "$ref": "#/components/schemas/Stream"
+              }
+            },
+            "required": [
+              "stream"
+            ],
+            "type": "object"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/ResponseMeta"
+          },
+          "success": {
+            "enum": [
+              true
+            ],
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "data",
+          "meta"
+        ],
+        "type": "object"
+      },
+      "StreamListResponse": {
+        "example": {
+          "data": {
+            "has_more": true,
+            "next_cursor": "eyJ2IjoxLCJsYXN0SWQiOiJzdHJlYW0tYWFhMTExIn0",
+            "streams": [
+              {
+                "contractId": "api-created",
+                "createdAt": "2026-01-01T00:00:00.000Z",
+                "depositAmount": "1000000.0000000",
+                "endTime": 0,
+                "eventIndex": 0,
+                "id": "stream-abc123",
+                "ratePerSecond": "0.0000116",
+                "recipient": "GCEZWKCA5VLDNRLN3RPRJMRZOX3Z6G5CHCGZCP2J7F1NRQKQOHP3OGN",
+                "remainingAmount": "1000000.0000000",
+                "sender": "GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN",
+                "startTime": 1700000000,
+                "status": "active",
+                "streamedAmount": "0.0000000",
+                "transactionHash": "0a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b",
+                "updatedAt": "2026-01-01T00:00:00.000Z"
+              }
+            ]
+          },
+          "meta": {
+            "requestId": "req_abc123",
+            "timestamp": "2026-01-01T00:00:00.000Z"
+          },
+          "success": true
+        },
+        "properties": {
+          "data": {
+            "properties": {
+              "has_more": {
+                "example": true,
+                "type": "boolean"
+              },
+              "next_cursor": {
+                "example": "eyJ2IjoxLCJsYXN0SWQiOiJzdHJlYW0tYWFhMTExIn0",
+                "nullable": true,
+                "type": "string"
+              },
+              "streams": {
+                "items": {
+                  "$ref": "#/components/schemas/Stream"
+                },
+                "type": "array"
+              },
+              "total": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "streams",
+              "has_more",
+              "next_cursor"
+            ],
+            "type": "object"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/ResponseMeta"
+          },
+          "success": {
+            "enum": [
+              true
+            ],
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "data",
+          "meta"
+        ],
+        "type": "object"
+      },
+      "StreamUpdateEnvelope": {
+        "example": {
+          "correlationId": "44526bf5-b33d-45f2-bd1d-9ce414f13635",
+          "eventId": "evt-001",
+          "payload": {
+            "status": "active",
+            "streamedAmount": "100"
+          },
+          "streamId": "stream-123",
+          "type": "stream_update"
+        },
+        "properties": {
+          "correlationId": {
+            "example": "44526bf5-b33d-45f2-bd1d-9ce414f13635",
+            "type": "string"
+          },
+          "eventId": {
+            "example": "evt-001",
+            "type": "string"
+          },
+          "payload": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "streamId": {
+            "example": "stream-123",
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "stream_update"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "streamId",
+          "eventId",
+          "payload"
+        ],
+        "type": "object"
+      }
+    }
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/admin/pause": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Pause flags",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminPauseResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/status": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Current pause flags and reindex state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminStatusResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/streams": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Cursor-paginated stream list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StreamListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/streams/{id}": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Stream details",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StreamDetailResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/streams/{id}/events": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Server-sent stream updates",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                },
+                "info": {
+                  "title": "Fluxora Backend API",
+                  "version": "0.1.0"
+                },
+                "x-data-example": {
+                  "correlationId": "44526bf5-b33d-45f2-bd1d-9ce414f13635",
+                  "eventId": "evt-001",
+                  "payload": {
+                    "status": "active",
+                    "streamedAmount": "100"
+                  },
+                  "streamId": "stream-123",
+                  "type": "stream_update"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

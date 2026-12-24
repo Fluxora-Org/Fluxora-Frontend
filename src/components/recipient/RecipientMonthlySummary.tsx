@@ -15,10 +15,12 @@ function today() {
 }
 
 export default function RecipientMonthlySummary({ streams }: RecipientMonthlySummaryProps) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { year: currentYear, month: currentMonth } = useMemo(() => today(), []);
   const [selectedYear, setSelectedYear] = useState(currentYear);
   const [selectedMonth, setSelectedMonth] = useState(currentMonth);
+  const isCurrentMonth =
+    selectedYear === currentYear && selectedMonth === currentMonth;
 
   const summary: MonthlySummary = useMemo(
     () => computeMonthlySummary(streams, selectedYear, selectedMonth),
@@ -35,19 +37,21 @@ export default function RecipientMonthlySummary({ streams }: RecipientMonthlySum
   }, [selectedMonth]);
 
   const goNextMonth = useCallback(() => {
+    if (isCurrentMonth) return;
     if (selectedMonth === 12) {
       setSelectedMonth(1);
       setSelectedYear((y) => y + 1);
     } else {
       setSelectedMonth((m) => m + 1);
     }
-  }, [selectedMonth]);
+  }, [isCurrentMonth, selectedMonth]);
 
   const handlePrint = useCallback(() => {
     window.print();
   }, []);
 
-  const label = new Intl.DateTimeFormat(undefined, { month: "long", year: "numeric" }).format(new Date(selectedYear, selectedMonth - 1, 1));
+  const dateLocale = locale === "es" ? "es" : "en";
+  const label = new Intl.DateTimeFormat(dateLocale, { month: "long", year: "numeric" }).format(new Date(selectedYear, selectedMonth - 1, 1));
 
   return (
     <section className="recipient-monthly-summary" aria-label={t("recipient.monthly.aria", { label })}>
@@ -59,7 +63,7 @@ export default function RecipientMonthlySummary({ streams }: RecipientMonthlySum
             className="recipient-monthly-summary__nav-btn"
             aria-label={t("recipient.monthly.previous")}
           >
-            <ChevronLeft size={18} />
+            <ChevronLeft size={18} aria-hidden="true" />
           </button>
           <span className="recipient-monthly-summary__label">{label}</span>
           <button
@@ -67,8 +71,10 @@ export default function RecipientMonthlySummary({ streams }: RecipientMonthlySum
             onClick={goNextMonth}
             className="recipient-monthly-summary__nav-btn"
             aria-label={t("recipient.monthly.next")}
+            disabled={isCurrentMonth}
+            aria-disabled={isCurrentMonth}
           >
-            <ChevronRight size={18} />
+            <ChevronRight size={18} aria-hidden="true" />
           </button>
         </div>
         <button

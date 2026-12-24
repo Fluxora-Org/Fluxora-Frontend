@@ -9,6 +9,7 @@ import { useClipboard } from "../../hooks/useClipboard";
 import { useAddressBook } from "../../hooks/useAddressBook";
 import { stellarExplorerUrl } from "../../lib/stellar";
 import TruncatedAddress from "../common/TruncatedAddress";
+import { useI18n } from "../../i18n";
 import "./StreamRow.css";
 
 interface Props {
@@ -26,11 +27,6 @@ interface Props {
   onCompareToggle?: (id: string) => void;
 }
 
-function formatAccruedAmount(amount: number) {
-  // Use `formatNumber` (locale-aware, no hardcoded "en-US") — issue #388
-  return `${formatNumber(amount, 2)} USDC accrued`;
-}
-
 export default function StreamRow({
   stream,
   isSelected = false,
@@ -38,6 +34,7 @@ export default function StreamRow({
   onSelect,
   onCompareToggle,
 }: Props) {
+  const { t } = useI18n();
   const navigate = useNavigate();
   const toast = useOptionalToast();
   const { getLabelForAddress } = useAddressBook();
@@ -296,7 +293,7 @@ export default function StreamRow({
           <input
             type="checkbox"
             checked={isChecked}
-            aria-label={`Select ${stream.name} for comparison`}
+            aria-label={t("treasury.streamRow.selectForComparisonAria", { name: stream.name })}
             onChange={() => onCompareToggle(stream.id)}
             style={{
               width: "1rem",
@@ -308,7 +305,7 @@ export default function StreamRow({
         </td>
       )}
 
-      <td className="py-4 px-3" data-label="STREAM">
+      <td className="py-4 px-3" data-label={t("treasury.streamsTable.colStream")}>
         <div
           className="font-medium"
           style={{ color: "var(--color-text-primary)" }}
@@ -322,10 +319,10 @@ export default function StreamRow({
 
       <td
         className="py-4 px-3"
-        data-label="RECIPIENT"
+        data-label={t("treasury.streamsTable.colRecipient")}
         style={{ color: "var(--color-text-primary)" }}
         title={stream.recipient}
-        aria-label={`Recipient ${stream.recipient}`}
+        aria-label={t("treasury.streamRow.recipientAria", { recipient: stream.recipient })}
       >
         <TruncatedAddress
           address={stream.recipient}
@@ -334,18 +331,18 @@ export default function StreamRow({
         />
       </td>
 
-      <td className="stream-row__cell py-4 px-3" data-label="RATE" style={{ color: "var(--color-text-primary)" }}>
+      <td className="stream-row__cell py-4 px-3" data-label={t("treasury.streamsTable.colRate")} style={{ color: "var(--color-text-primary)" }}>
         <div className="stream-row__amount">{stream.rate}</div>
         <div className="stream-row__amount text-xs" style={{ color: "var(--color-text-muted)" }}>
-          {formatAccruedAmount(stream.accruedAmount)}
+          {t("treasury.streamRow.accruedAmount", { amount: formatNumber(stream.accruedAmount, 2) })}
         </div>
       </td>
 
-      <td className="stream-row__cell py-4 px-3" data-label="STATUS">
+      <td className="stream-row__cell py-4 px-3" data-label={t("treasury.streamsTable.colStatus")}>
         <StatusPill status={stream.status} />
       </td>
 
-      <td className="stream-row__cell py-4 px-3" data-label="ACTION">
+      <td className="stream-row__cell py-4 px-3" data-label={t("treasury.streamsTable.colAction")}>
         <div className="flex items-center gap-3" onClick={(e) => e.stopPropagation()}>
           <button
             type="button"
@@ -353,7 +350,7 @@ export default function StreamRow({
               event.stopPropagation();
               navigate(`/app/streams/${stream.id}`);
             }}
-            aria-label={`View details for ${stream.name}`}
+            aria-label={t("treasury.streamRow.viewDetailsAria", { name: stream.name })}
             className="font-medium flex items-center gap-1"
             style={{
               color: "var(--color-accent-primary)",
@@ -367,13 +364,13 @@ export default function StreamRow({
               e.currentTarget.style.color = "var(--color-accent-primary)";
             }}
           >
-            View -&gt;
+            {t("treasury.streamRow.viewBtn")}
           </button>
 
           <button
             ref={triggerRef}
             type="button"
-            aria-label={`Actions for stream ${stream.name}`}
+            aria-label={t("treasury.streamRow.actionsAria", { name: stream.name })}
             aria-haspopup="menu"
             aria-expanded={isMenuOpen}
             className={`stream-row__ellipsis-btn ${isMenuOpen ? "stream-row__ellipsis-btn--active" : ""}`}
@@ -415,7 +412,7 @@ export default function StreamRow({
               top: menuCoords.y,
             }}
             role="menu"
-            aria-label={`Actions for stream ${stream.name}`}
+            aria-label={t("treasury.streamRow.actionsAria", { name: stream.name })}
             onKeyDown={handleMenuKeyDown}
             onClick={(e) => e.stopPropagation()}
           >
@@ -433,7 +430,7 @@ export default function StreamRow({
                   }}
                 >
                   <Eye size={16} aria-hidden="true" />
-                  <span>View details</span>
+                  <span>{t("treasury.streamRow.viewDetails")}</span>
                 </button>
               </li>
               <li role="none">
@@ -447,30 +444,36 @@ export default function StreamRow({
                     setIsMenuOpen(false);
                     copy(stream.recipient);
                     if (toast) {
-                      toast.addToast("Address copied to clipboard", "success");
+                      toast.addToast(t("treasury.streamRow.addressCopiedToast"), "success");
                     }
                   }}
                 >
                   <Copy size={16} aria-hidden="true" />
-                  <span>Copy address</span>
+                  <span>{t("treasury.streamRow.copyAddress")}</span>
                 </button>
               </li>
-              <li role="none">
-                <button
-                  type="button"
-                  role="menuitem"
-                  data-index={2}
-                  tabIndex={focusedIndex === 2 ? 0 : -1}
-                  className="context-menu__item"
-                  onClick={() => {
-                    setIsMenuOpen(false);
-                    window.open(stellarExplorerUrl(stream.recipient), "_blank", "noopener,noreferrer");
-                  }}
-                >
-                  <ExternalLink size={16} aria-hidden="true" />
-                  <span>View in explorer</span>
-                </button>
-              </li>
+              {(() => {
+                const explorerUrl = stellarExplorerUrl(stream.recipient);
+                if (!explorerUrl) return null;
+                return (
+                  <li role="none">
+                    <button
+                      type="button"
+                      role="menuitem"
+                      data-index={2}
+                      tabIndex={focusedIndex === 2 ? 0 : -1}
+                      className="context-menu__item"
+                      onClick={() => {
+                        setIsMenuOpen(false);
+                        window.open(explorerUrl, "_blank", "noopener,noreferrer");
+                      }}
+                    >
+                      <ExternalLink size={16} aria-hidden="true" />
+                      <span>{t("treasury.streamRow.viewInExplorer")}</span>
+                    </button>
+                  </li>
+                );
+              })()}
               <li role="none">
                 <button
                   type="button"
@@ -482,12 +485,17 @@ export default function StreamRow({
                   onClick={() => {
                     setIsMenuOpen(false);
                     if (toast) {
-                      toast.addToast(`Stream ${stream.status === "Paused" ? "resumed" : "paused"} successfully`, "success");
+                      toast.addToast(
+                        stream.status === "Paused"
+                          ? t("treasury.streamRow.streamResumedToast")
+                          : t("treasury.streamRow.streamPausedToast"),
+                        "success"
+                      );
                     }
                   }}
                 >
                   <Pause size={16} aria-hidden="true" />
-                  <span>Pause/Cancel</span>
+                  <span>{t("treasury.streamRow.pauseCancel")}</span>
                 </button>
               </li>
             </ul>

@@ -9,13 +9,15 @@
  * - Handles pending, confirmed, failed, and unknown confirmation states.
  */
 
-import {
-  getExpectedStellarNetwork,
-  getNetworkExplorerPath,
-  normalizeStellarNetwork,
-} from "../lib/stellarNetwork";
+import { getExpectedStellarNetwork } from "../lib/stellarNetwork";
 import { getNetworkLabel } from "../lib/config";
 import { formatTokenAmount } from "../lib/formatters";
+import { buildReceiptExplorerUrl } from "../lib/stellar";
+
+export {
+  buildReceiptExplorerUrl,
+  resolveReceiptExplorerSegment,
+} from "../lib/stellar";
 
 export interface ReceiptData {
   streamId: string;
@@ -99,37 +101,6 @@ export function resolveReceiptNetworkLabel(
   const trimmed = network?.trim();
   if (trimmed) return trimmed;
   return getNetworkLabel(getExpectedStellarNetwork());
-}
-
-/**
- * Maps a receipt network value (code or label) to a stellar.expert path segment.
- */
-export function resolveReceiptExplorerSegment(
-  network?: string | null,
-): string {
-  const normalized = normalizeStellarNetwork(network);
-  if (normalized) return getNetworkExplorerPath(normalized);
-
-  const label = network?.trim().toLowerCase() ?? "";
-  if (label.includes("public") || label.includes("mainnet")) {
-    return getNetworkExplorerPath("PUBLIC");
-  }
-  if (label.includes("test")) {
-    return getNetworkExplorerPath("TESTNET");
-  }
-
-  return getNetworkExplorerPath(getExpectedStellarNetwork());
-}
-
-/**
- * Builds a complete stellar.expert transaction explorer URL for receipt text.
- */
-export function buildReceiptExplorerUrl(
-  txHash: string,
-  network?: string | null,
-): string {
-  const segment = resolveReceiptExplorerSegment(network);
-  return `https://stellar.expert/explorer/${segment}/tx/${encodeURIComponent(txHash)}`;
 }
 
 export function formatTimestamp(isoOrTimestamp?: string): string {
@@ -321,13 +292,12 @@ export function drawReceiptToCanvas(
     ctx.font = "bold 13px monospace";
     ctx.fillText(data.txHash || "—", 90, 695);
 
-    ctx.fillStyle = "#94A3B8";
-    ctx.font = "11px monospace";
-    ctx.fillText(
-      `Explorer: ${buildReceiptExplorerUrl(data.txHash || "", data.network)}`,
-      90,
-      725,
-    );
+    const explorerUrl = buildReceiptExplorerUrl(data.txHash || "", data.network);
+    if (explorerUrl) {
+      ctx.fillStyle = "#94A3B8";
+      ctx.font = "11px monospace";
+      ctx.fillText(`Explorer: ${explorerUrl}`, 90, 725);
+    }
   }
 
   // 6. FOOTER & DISCLAIMER

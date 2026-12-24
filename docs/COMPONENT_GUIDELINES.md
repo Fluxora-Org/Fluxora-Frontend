@@ -39,7 +39,7 @@ shared than to demote a shared primitive that turned out to be feature-specific.
 | Kind | Location | Examples |
 |---|---|---|
 | **Shared primitive** — used by ≥ 2 unrelated features, no domain knowledge | `src/components/` | `Button`, `Input`, `Skeleton`, `EmptyState`, `VirtualList`, `Pagination`, `InfoTooltip`, `ValidationMessage` |
-| **Shared layout / shell** — wraps an entire page or the app shell | `src/components/` | `Layout`, `Navbar`, `Sidebar`, `Footer`, `ErrorBoundary`, `RequireWallet` |
+| **Shared layout / shell** — wraps an entire page or the app shell | `src/components/` | `Layout`, `Navbar`, `Footer`, `ErrorBoundary`, `RequireWallet` |
 | **Cross-cutting domain primitive** — reused address / wallet UI | `src/components/common/` | `TruncatedAddress`, `TruncatedReveal`, `ConfirmModal` |
 | **Feature cluster** — a self-contained product feature with ≥ 2 files | `src/components/<feature>/` | `toast/`, `voice/`, `wallet-connect/`, `navigation/`, `presence/`, `embed/`, `csv-upload/`, `receipt/`, `colorBlindSimulation/`, `Streams/`, `landing-page/`, `treasuryOverviewPage/` |
 | **Page component** — mounted directly by a React Router route | `src/pages/` | `Dashboard`, `Streams`, `Recipient`, `TreasuryPage`, `ConnectWallet` |

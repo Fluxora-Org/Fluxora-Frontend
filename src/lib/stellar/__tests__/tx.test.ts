@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
   createStream,
   withdraw,
+  topUpStream,
   pauseStream,
   cancelStream,
   getTransactionStatus,
@@ -289,6 +290,31 @@ describe("Soroban transaction layer (tx.ts)", () => {
       expect(passphrase).toBe("Public Global Stellar Network ; September 2015");
     });
 
+    it("returns FUTURENET passphrase for FUTURENET and lowercase futurenet", () => {
+      expect(getNetworkPassphrase("FUTURENET")).toBe(
+        "Test SDF Future Network ; October 2022",
+      );
+      expect(getNetworkPassphrase("futurenet")).toBe(
+        "Test SDF Future Network ; October 2022",
+      );
+    });
+
+    it("returns STANDALONE passphrase and honors VITE_NETWORK_PASSPHRASE", () => {
+      vi.stubEnv("VITE_NETWORK_PASSPHRASE", "");
+      expect(getNetworkPassphrase("STANDALONE")).toBe(
+        "Standalone Network ; February 2017",
+      );
+      expect(getNetworkPassphrase("standalone")).toBe(
+        "Standalone Network ; February 2017",
+      );
+
+      vi.stubEnv("VITE_NETWORK_PASSPHRASE", "Custom Local Network ; 2026");
+      expect(getNetworkPassphrase("STANDALONE")).toBe(
+        "Custom Local Network ; 2026",
+      );
+      vi.unstubAllEnvs();
+    });
+
     it("throws TransactionError for unsupported network", () => {
       expect(() => getNetworkPassphrase("CUSTOM")).toThrowError(
         new TransactionError("network_mismatch", "Unsupported network configuration: CUSTOM"),
@@ -374,9 +400,12 @@ describe("Soroban transaction layer (tx.ts)", () => {
 
     await expect(
       createStream(mockAddress, mockAddress, "1000", 100, 1000)
-    ).rejects.toThrowError(
-      new TransactionError("simulation", "Transaction simulation failed: Simulation failed: insufficient auth")
-    );
+    ).rejects.toMatchObject({
+      type: "simulation",
+      code: "simulation.failed",
+      message: "Transaction simulation failed.",
+      detail: "Simulation failed: insufficient auth",
+    });
   });
 
   describe("contract error decoding", () => {
@@ -799,7 +828,9 @@ describe("Soroban transaction layer (tx.ts)", () => {
         createStream(mockAddress, mockAddress, "1000", 100, 1000),
       ).rejects.toMatchObject({
         type: "rpc",
-        message: "Soroban RPC simulation failed to execute: rpc string failure",
+        code: "rpc.simulation_failed",
+        message: "Soroban RPC simulation failed to execute.",
+        detail: "rpc string failure",
         details: { retryable: true },
       });
     });
@@ -816,6 +847,108 @@ describe("Soroban transaction layer (tx.ts)", () => {
       });
     });
 
+    it("cancels before opening the wallet when the signal is already aborted", async () => {
+      const invocations = [
+        (signal: AbortSignal) =>
+          createStream(mockAddress, mockAddress, "1000", 100, 1000, undefined, {
+            signal,
+          }),
+        (signal: AbortSignal) =>
+          withdraw(mockAddress, "1", "500", { signal }),
+        (signal: AbortSignal) =>
+          topUpStream(mockAddress, "1", "500", { signal }),
+        (signal: AbortSignal) =>
+          pauseStream(mockAddress, "1", { signal }),
+        (signal: AbortSignal) =>
+          cancelStream(mockAddress, "1", { signal }),
+      ];
+
+      for (const invoke of invocations) {
+        const controller = new AbortController();
+        controller.abort();
+        await expect(invoke(controller.signal)).rejects.toMatchObject({
+          name: "AbortError",
+        });
+      }
+
+      expect(freighter.getNetwork).not.toHaveBeenCalled();
+      expect(freighter.signTransaction).not.toHaveBeenCalled();
+      expect(serverInstance.sendTransaction).not.toHaveBeenCalled();
+    });
+
+    it("stops before signing if aborted during network validation", async () => {
+      const controller = new AbortController();
+      vi.mocked(freighter.getNetwork).mockImplementation(async () => {
+        controller.abort();
+        return {
+          network: "TESTNET",
+          networkPassphrase: "Test Stellar Public Network ; September 2015",
+        };
+      });
+
+      await expect(
+        createStream(mockAddress, mockAddress, "1000", 100, 1000, undefined, {
+          signal: controller.signal,
+        }),
+      ).rejects.toMatchObject({ name: "AbortError" });
+
+      expect(freighter.signTransaction).not.toHaveBeenCalled();
+      expect(serverInstance.sendTransaction).not.toHaveBeenCalled();
+    });
+
+    it("stops polling and reports the hash as indeterminate when aborted mid-poll", async () => {
+      vi.useFakeTimers();
+      try {
+        serverInstance.getTransaction.mockResolvedValue({ status: "NOT_FOUND" });
+        const controller = new AbortController();
+        const promise = createStream(
+          mockAddress,
+          mockAddress,
+          "1000",
+          100,
+          1000,
+          undefined,
+          { signal: controller.signal },
+        );
+        promise.catch(() => {});
+
+        await vi.advanceTimersByTimeAsync(0);
+        expect(serverInstance.getTransaction).toHaveBeenCalledTimes(1);
+
+        controller.abort();
+        await vi.advanceTimersByTimeAsync(5000);
+
+        await expect(promise).rejects.toMatchObject({
+          type: "timeout",
+          details: { retryable: false, txHash: "mock_tx_hash" },
+          txHash: "mock_tx_hash",
+        });
+        expect(serverInstance.getTransaction).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("reports the hash as indeterminate when aborted during submission", async () => {
+      const controller = new AbortController();
+      serverInstance.sendTransaction.mockImplementation(async () => {
+        controller.abort();
+        return { status: "PENDING", hash: "aborted_submit_hash" };
+      });
+
+      await expect(
+        withdraw(mockAddress, "1", "500", { signal: controller.signal }),
+      ).rejects.toMatchObject({
+        type: "timeout",
+        details: {
+          retryable: false,
+          txHash: "aborted_submit_hash",
+        },
+        txHash: "aborted_submit_hash",
+      });
+      expect(serverInstance.getTransaction).not.toHaveBeenCalled();
+    });
+
     it("handles undefined throws from wallet signing and RPC calls", async () => {
       vi.mocked(freighter.signTransaction).mockRejectedValue(undefined);
 
@@ -823,7 +956,9 @@ describe("Soroban transaction layer (tx.ts)", () => {
         createStream(mockAddress, mockAddress, "1000", 100, 1000),
       ).rejects.toMatchObject({
         type: "unknown",
-        message: "Freighter signing failed: undefined",
+        code: "unknown.wallet_signing_failed",
+        message: "Freighter signing failed.",
+        detail: "undefined",
       });
 
       serverInstance.sendTransaction.mockRejectedValue(undefined);
@@ -836,7 +971,9 @@ describe("Soroban transaction layer (tx.ts)", () => {
         createStream(mockAddress, mockAddress, "1000", 100, 1000),
       ).rejects.toMatchObject({
         type: "rpc",
-        message: "Failed to submit signed transaction to RPC: undefined",
+        code: "rpc.submit_failed",
+        message: "Failed to submit signed transaction to RPC.",
+        detail: "undefined",
       });
     });
   });

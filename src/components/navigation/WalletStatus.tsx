@@ -9,6 +9,8 @@ import {
   Unlink,
 } from "lucide-react";
 import {
+  SUPPORTED_STELLAR_NETWORKS,
+  getNetworkLabel,
   isStellarNetworkMismatch,
   normalizeStellarNetwork,
 } from "../../lib/stellarNetwork";
@@ -16,6 +18,7 @@ import { stellarExplorerUrl } from "../../lib/stellar";
 import { useClipboard } from "../../hooks/useClipboard";
 import { useOptionalToast } from "../toast/ToastProvider";
 import { formatAddress } from "../common/TruncatedAddress";
+import { useI18n } from "../../i18n";
 import {
   type ShareProvider,
   SHARE_WORKSPACES_CHANGED_EVENT,
@@ -40,8 +43,6 @@ interface WalletStatusProps {
   disabled?: boolean;
 }
 
-const SUPPORTED_NETWORKS = ["PUBLIC", "TESTNET"];
-
 export default function WalletStatus({
   address,
   network,
@@ -59,6 +60,7 @@ export default function WalletStatus({
   const [workspaces, setWorkspaces] = useState(() => readConnectedWorkspaces());
   const { copy, status: copyStatus } = useClipboard();
   const toast = useOptionalToast();
+  const { t } = useI18n();
   const copied = copyStatus === "copied";
   const ref = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -68,13 +70,17 @@ export default function WalletStatus({
 
   const networkUpper = normalizeStellarNetwork(network);
   const isWrongNetwork =
-    Boolean(isNetworkMismatch) || !networkUpper || !SUPPORTED_NETWORKS.includes(networkUpper);
-  const isTestnet = networkUpper === "TESTNET";
+    Boolean(isNetworkMismatch) ||
+    !networkUpper ||
+    !(SUPPORTED_STELLAR_NETWORKS as readonly string[]).includes(networkUpper);
+  const explorerUrl = stellarExplorerUrl(address, network);
   const networkLabel = isWrongNetwork
-    ? "Wrong Network"
-    : isTestnet
-      ? "Testnet"
-      : "Mainnet";
+    ? t("wallet.status.network_badge_wrong")
+    : networkUpper === "TESTNET"
+      ? t("wallet.status.network_badge_testnet")
+      : networkUpper === "PUBLIC"
+        ? t("wallet.status.network_badge_mainnet")
+        : getNetworkLabel(networkUpper);
 
   const slackWorkspace = workspaces.find((w) => w.provider === "slack");
   const teamsWorkspace = workspaces.find((w) => w.provider === "teams");
@@ -249,7 +255,7 @@ export default function WalletStatus({
 
   const handleConfirmDisconnect = () => {
     onDisconnect?.();
-    setAnnouncement("Wallet disconnected. Use Connect Wallet to reconnect.");
+    setAnnouncement(t("wallet.status.disconnected"));
     closeMenu();
   };
 
@@ -268,29 +274,41 @@ export default function WalletStatus({
       {isWrongNetwork ? (
         <span
           role="status"
-          aria-label="Active network: Wrong Network"
+          aria-label={`Active network: ${t("wallet.status.network_badge_wrong")}`}
           className="flex items-center gap-1.5 px-3 h-8 rounded-full text-xs font-semibold bg-red-500/20 text-red-400 border border-red-500/40"
         >
           <span className="w-2 h-2 rounded-full bg-red-400" aria-hidden="true" />
+          {t("wallet.status.network_badge_wrong")}
+          aria-label={`Active network: Wrong Network`}
+          className="flex items-center gap-1.5 px-3 h-8 rounded-full text-xs font-semibold border"
+          style={{
+            backgroundColor: "var(--status-error-bg)",
+            color: "var(--status-error)",
+            borderColor: "color-mix(in srgb, var(--status-error) 40%, transparent)",
+          }}
+        >
+          <span className="w-2 h-2 rounded-full" style={{ backgroundColor: "var(--status-error)" }} aria-hidden="true" />
           Wrong Network
         </span>
       ) : (
         <span
           role="status"
           aria-label={`Active network: ${networkLabel}`}
-          className={`flex items-center gap-1.5 px-3 h-8 rounded-full text-xs font-semibold border ${
-            isTestnet
-              ? "bg-amber-400/15 text-amber-300 border-amber-400/30"
-              : "bg-emerald-400/15 text-emerald-300 border-emerald-400/30"
-          }`}
+          className="flex items-center gap-1.5 px-3 h-8 rounded-full text-xs font-semibold border"
+          style={{
+            backgroundColor: isTestnet ? "var(--status-warning-bg)" : "var(--status-success-bg)",
+            color: isTestnet ? "var(--status-warning)" : "var(--status-success)",
+            borderColor: isTestnet
+              ? "color-mix(in srgb, var(--status-warning) 35%, transparent)"
+              : "color-mix(in srgb, var(--status-success) 35%, transparent)",
+          }}
         >
           <span
-            className={`w-2 h-2 rounded-full ${
-              isTestnet ? "bg-amber-300" : "bg-emerald-400"
-            }`}
+            className="w-2 h-2 rounded-full"
+            style={{ backgroundColor: isTestnet ? "var(--status-warning)" : "var(--status-success)" }}
             aria-hidden="true"
           />
-          {isTestnet ? "Testnet" : "Mainnet"}
+          {isTestnet ? t("wallet.status.network_badge_testnet") : t("wallet.status.network_badge_mainnet")}
         </span>
       )}
 
@@ -331,6 +349,8 @@ export default function WalletStatus({
         >
           <span className="w-2 h-2 rounded-full bg-emerald-400" />
           <span className="font-mono text-xs">{formatAddress(address)}</span>
+          <span className="w-2 h-2 rounded-full" style={{ backgroundColor: "var(--status-success)" }} />
+          <span className="font-mono text-xs">{truncate(address)}</span>
           <ChevronDown
             size={16}
             className={`transition-transform ${open ? "rotate-180" : ""}`}
@@ -348,11 +368,10 @@ export default function WalletStatus({
             {confirmingDisconnect ? (
               <div className="px-2 py-2">
                 <p className="text-sm font-medium text-[var(--text)]">
-                  Disconnect wallet?
+                  {t("wallet.status.disconnect_warning")}
                 </p>
                 <p className="mt-1 text-xs text-[var(--text-muted)]">
-                  Your wallet state will be cleared. You can reconnect from the
-                  navbar.
+                  {t("wallet.status.disconnect_warning_detail")}
                 </p>
                 <div className="mt-3 flex gap-2">
                   <button
@@ -367,7 +386,7 @@ export default function WalletStatus({
                     onClick={handleConfirmDisconnect}
                     className={`flex-1 rounded-lg px-3 py-2 text-sm text-white bg-red-500 hover:bg-red-600 transition-colors ${focusRingClassName}`}
                   >
-                    Disconnect wallet
+                    {t("wallet.status.disconnect")}
                   </button>
                 </div>
               </div>
@@ -383,24 +402,22 @@ export default function WalletStatus({
                   ) : (
                     <Copy size={16} />
                   )}
-                  {copied ? "Copied!" : "Copy address"}
+                  {copied ? t("wallet.status.copied") : t("wallet.status.copy_address")}
                 </button>
 
-                <button
-                  role="menuitem"
-                  onClick={() => {
-                    window.open(
-                      stellarExplorerUrl(address, network),
-                      "_blank",
-                      "noopener",
-                    );
-                    closeMenu();
-                  }}
-                  className="flex items-center gap-2.5 w-full px-3 py-2 text-sm text-[var(--text)] rounded-lg hover:bg-[var(--surface)] transition-colors outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-                >
-                  <ExternalLink size={16} />
-                  View in explorer
-                </button>
+                {explorerUrl && (
+                  <button
+                    role="menuitem"
+                    onClick={() => {
+                      window.open(explorerUrl, "_blank", "noopener");
+                      closeMenu();
+                    }}
+                    className="flex items-center gap-2.5 w-full px-3 py-2 text-sm text-[var(--text)] rounded-lg hover:bg-[var(--surface)] transition-colors outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                  >
+                    <ExternalLink size={16} />
+                    {t("wallet.status.view_in_explorer")}
+                  </button>
+                )}
 
                 <div className="my-1 h-px bg-[var(--navbar-border)]" />
 
@@ -411,7 +428,7 @@ export default function WalletStatus({
                     className={`flex items-center gap-2.5 w-full px-3 py-2 text-sm text-[var(--text)] rounded-lg hover:bg-[var(--surface)] transition-colors ${focusRingClassName}`}
                   >
                     <Unlink size={16} />
-                    Disconnect Slack
+                      {t("wallet_status.share_slack_disconnect")}
                   </button>
                 ) : (
                   <button
@@ -420,7 +437,7 @@ export default function WalletStatus({
                     className={`flex items-center gap-2.5 w-full px-3 py-2 text-sm text-[var(--text)] rounded-lg hover:bg-[var(--surface)] transition-colors ${focusRingClassName}`}
                   >
                     <Link2 size={16} />
-                    Connect Slack workspace
+                    {t("wallet_status.share_slack")}
                   </button>
                 )}
 
@@ -431,7 +448,7 @@ export default function WalletStatus({
                     className={`flex items-center gap-2.5 w-full px-3 py-2 text-sm text-[var(--text)] rounded-lg hover:bg-[var(--surface)] transition-colors ${focusRingClassName}`}
                   >
                     <Unlink size={16} />
-                    Disconnect Teams
+                    {t("wallet_status.share_teams_disconnect")}
                   </button>
                 ) : (
                   <button
@@ -440,7 +457,7 @@ export default function WalletStatus({
                     className={`flex items-center gap-2.5 w-full px-3 py-2 text-sm text-[var(--text)] rounded-lg hover:bg-[var(--surface)] transition-colors ${focusRingClassName}`}
                   >
                     <Link2 size={16} />
-                    Connect Microsoft Teams
+                    {t("wallet_status.share_teams")}
                   </button>
                 )}
 
@@ -465,6 +482,44 @@ export default function WalletStatus({
                 </button>
               </>
             )}
+          <div className="absolute right-0 mt-2 w-52 bg-[var(--navbar-bg)] border border-[var(--navbar-border)] rounded-xl shadow-md p-1.5 z-50">
+            <button
+              onClick={handleCopy}
+              className={`flex items-center gap-2.5 w-full px-3 py-2 text-sm text-[var(--text)] rounded-lg hover:bg-[var(--surface)] transition-colors ${focusRingClassName}`}
+            >
+              {copied ? (
+                <Check size={16} style={{ color: "var(--status-success)" }} />
+              ) : (
+                <Copy size={16} />
+              )}
+              {copied ? "Copied!" : "Copy address"}
+            </button>
+
+            {explorerUrl && (
+              <button
+                role="menuitem"
+                onClick={() => {
+                  window.open(explorerUrl, "_blank", "noopener");
+                  setOpen(false);
+                }}
+                className="flex items-center gap-2.5 w-full px-3 py-2 text-sm text-[var(--text)] rounded-lg hover:bg-[var(--surface)] transition-colors outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+              >
+                <ExternalLink size={16} />
+                View in explorer
+              </button>
+            )}
+
+            <div className="my-1 h-px bg-[var(--navbar-border)]" />
+
+            <button
+              role="menuitem"
+              onClick={() => { setOpen(false); onDisconnect?.(); }}
+              className={`flex items-center gap-2.5 w-full px-3 py-2 text-sm rounded-lg hover:bg-[var(--surface)] transition-colors ${focusRingClassName}`}
+              style={{ color: "var(--status-error)" }}
+            >
+              <LogOut size={16} />
+              Disconnect
+            </button>
           </div>
         )}
       </div>

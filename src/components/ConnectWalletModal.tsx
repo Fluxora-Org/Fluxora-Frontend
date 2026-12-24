@@ -1,11 +1,9 @@
 import { MouseEvent, useEffect, useRef, useState } from "react";
-import { Download, AlertCircle, AlertTriangle, ArrowLeft, RefreshCw, Timer, Loader2, Cpu, Lock, PowerOff, Smartphone, Check } from "lucide-react";
 import styles from "./ConnectWalletModal.module.css";
 import { isConnected, requestAccess, getNetwork } from "@stellar/freighter-api";
 import { useWallet } from "./wallet-connect/Walletcontext";
 import { getExpectedStellarNetwork } from "../lib/stellarNetwork";
 import { getNetworkLabel } from "../lib/config";
-import WalletIcon from "./WalletIcon";
 import { isMobileViewport, VIEWPORT_RESIZE_DEBOUNCE_MS } from "../lib/breakpoints";
 import { useWalletStateMachine } from "./wallet-connect/useWalletStateMachine";
 import { albedoProvider } from "./wallet-connect/walletProviders";
@@ -15,6 +13,13 @@ import freighterIcon from "../assets/images/freighter.svg";
 import albedoIcon from "../assets/images/albedo.svg";
 import walletconnectIcon from "../assets/images/walletconnect.svg";
 import hardwareIcon from "../assets/images/hardware.svg";
+import {
+  WalletListScreen,
+  type ScreenActions,
+  type WalletConnectDisplayState,
+} from "./wallet-connect/screens";
+import { walletConnectScreenMap } from "./wallet-connect/screens/screenMap";
+import DesignQaToolbar from "./wallet-connect/screens/DesignQaToolbar";
 
 /** Duration (ms) before the Freighter network check is considered hung. */
 const NETWORK_TIMEOUT_MS = 5000;
@@ -88,7 +93,7 @@ export interface ConnectWalletModalProps {
   ) => void;
   /**
    * Optional flag to explicitly show or hide the Design QA Preview switcher
-   * (default: true for reviewability).
+   * (default: `import.meta.env.DEV`, hidden in production builds).
    */
   showStateSwitcher?: boolean;
   expectedNetworkLabel?: string;
@@ -115,18 +120,7 @@ const stableExpectedNetworkLabel = getNetworkLabel(getExpectedStellarNetwork());
  * `errorState` string shape used by the prop API and the Design QA toolbar.
  */
 type LegacyErrorState =
-  | "not_installed"
-  | "rejected"
-  | "popup_blocked"
-  | "network_mismatch"
-  | "network_timeout"
-  | "device-searching"
-  | "device-found-selecting"
-  | "awaiting-device-confirmation"
-  | "device-locked-error"
-  | "wrong-app-error"
-  | "unplugged-error"
-  | "mobile-unsupported"
+  | WalletConnectDisplayState
   | null;
 
 export default function ConnectWalletModal({
@@ -139,14 +133,13 @@ export default function ConnectWalletModal({
   onRetryConnection,
   onDownloadFreighter,
   onError,
-  showStateSwitcher = true,
+  showStateSwitcher = import.meta.env.DEV,
   expectedNetworkLabel = stableExpectedNetworkLabel,
   actualNetworkLabel = null,
 }: ConnectWalletModalProps) {
   const modalRef = useRef<HTMLDivElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const previouslyFocusedRef = useRef<HTMLElement | null>(null);
-  const customPathInputRef = useRef<HTMLInputElement>(null);
 
   // ── State machine ──────────────────────────────────────────────────────────
   const { machineState, send, setRequestInFlight } = useWalletStateMachine();
@@ -166,12 +159,6 @@ export default function ConnectWalletModal({
 
   const { t } = useI18n();
   const { connect } = useWallet();
-
-  // Hardware wallet configuration states (not part of the machine – purely UI)
-  const [selectedDevice, setSelectedDevice] = useState<"ledger" | "trezor">("ledger");
-  const [derivationPath, setDerivationPath] = useState<string>("m/44'/148'/0'");
-  const [customPath, setCustomPath] = useState<string>("m/44'/148'/0'");
-  const [pathError, setPathError] = useState<string | null>(null);
 
   const [isMobile, setIsMobile] = useState(() => isMobileViewport());
   const [isSimulatingHardwareFlow, setIsSimulatingHardwareFlow] = useState(false);
@@ -225,25 +212,6 @@ export default function ConnectWalletModal({
       window.removeEventListener("resize", handleResize);
     };
   }, []);
-
-  const handleCustomPathChange = (val: string) => {
-    setCustomPath(val);
-    const regex = /^m\/44'\/148'\/[0-9]+'?$/;
-    if (!regex.test(val)) {
-      setPathError("Invalid Stellar derivation path format (e.g. m/44'/148'/0')");
-    } else {
-      setPathError(null);
-    }
-  };
-
-  useEffect(() => {
-    if (derivationPath === "custom") {
-      const timer = setTimeout(() => {
-        customPathInputRef.current?.focus();
-      }, 50);
-      return () => clearTimeout(timer);
-    }
-  }, [derivationPath]);
 
   // Simulate desktop scanning transition (only in Design QA simulation mode)
   useEffect(() => {
@@ -536,6 +504,105 @@ export default function ConnectWalletModal({
     },
   ];
 
+  const screenActions: ScreenActions = {
+    t,
+    send,
+    onBack: handleBackToWalletSelection,
+    onRetry: handleRetryConnection,
+    onDownloadFreighter,
+    showStateSwitcher,
+    expectedNetworkLabel,
+    actualNetworkLabel,
+    onSimulateConnection: () => {
+      connect("GDU4D7EXAMPLEADDRESS0L50DR222222222222222222222222222222", "TESTNET");
+      send({ type: "CONNECTION_SUCCESS" });
+      if (onConnectFreighter) onConnectFreighter();
+      onClose();
+    },
+    onMobileConnect: () => {
+      send({ type: "RESET" });
+      if (onConnectWalletConnect) onConnectWalletConnect();
+    },
+  };
+
+  const screenFor = (state: LegacyErrorState) => {
+    if (state === null) {
+      return (
+        <WalletListScreen
+          t={t}
+          walletOptions={walletOptions}
+          hoveredOptionId={hoveredOptionId}
+          focusedOptionId={focusedOptionId}
+          connectingId={connectingId}
+          isConnecting={isConnecting}
+          onHover={setHoveredOptionId}
+          onFocus={setFocusedOptionId}
+        />
+      );
+    }
+    return walletConnectScreenMap[state](screenActions);
+  };
+
+  const handlePreviewState = (state: WalletConnectDisplayState | null) => {
+    setIsSimulatingHardwareFlow(false);
+    if (state === null) {
+      send({ type: "RESET" });
+      return;
+    }
+
+    switch (state) {
+      case "not_installed":
+      case "rejected":
+      case "network_mismatch":
+      case "network_timeout":
+        send({ type: "SELECT_FREIGHTER" });
+        send({ type: "ERROR", error: state });
+        break;
+      case "popup_blocked":
+        send({ type: "SELECT_ALBEDO" });
+        send({ type: "ERROR", error: state });
+        break;
+      case "device-searching":
+        send({ type: "RESET" });
+        send({ type: "SELECT_HARDWARE" });
+        break;
+      case "device-found-selecting":
+        send({ type: "RESET" });
+        send({ type: "SELECT_HARDWARE" });
+        send({ type: "DEVICE_FOUND" });
+        break;
+      case "awaiting-device-confirmation":
+        send({ type: "RESET" });
+        send({ type: "SELECT_HARDWARE" });
+        send({ type: "DEVICE_FOUND" });
+        send({ type: "DEVICE_CONFIRMED" });
+        break;
+      case "mobile-unsupported":
+        send({ type: "RESET" });
+        send({ type: "SELECT_HARDWARE_MOBILE" });
+        break;
+      case "device-locked-error":
+      case "wrong-app-error":
+      case "unplugged-error": {
+        send({ type: "RESET" });
+        send({ type: "SELECT_HARDWARE" });
+        const error = state === "device-locked-error"
+          ? "device_locked_error"
+          : state === "wrong-app-error"
+            ? "wrong_app_error"
+            : "unplugged_error";
+        send({ type: "ERROR", error });
+        break;
+      }
+    }
+  };
+
+  const screen = isDefaultView
+    ? screenFor(null)
+    : effectiveDisplayState
+      ? screenFor(effectiveDisplayState)
+      : null;
+
   return (
     <div
       className={styles.backdrop}
@@ -551,7 +618,6 @@ export default function ConnectWalletModal({
         aria-labelledby="connect-wallet-modal-title"
         aria-describedby="connect-wallet-modal-description"
       >
-        {/* Close button - always visible and accessible in any view */}
         <button
           type="button"
           ref={closeButtonRef}
@@ -559,947 +625,15 @@ export default function ConnectWalletModal({
           onClick={onClose}
           aria-label={t("connectWallet.ariaCloseDialog")}
         >
-          <svg
-            width="14"
-            height="14"
-            viewBox="0 0 14 14"
-            fill="none"
-            aria-hidden="true"
-          >
-            <path
-              d="M1 1l12 12M13 1L1 13"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-            />
+          <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+            <path d="M1 1l12 12M13 1L1 13" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
           </svg>
         </button>
 
-        {/* DEFAULT STATE: Choose Wallet Provider */}
-        {isDefaultView && (
-          <>
-            <div className={styles.header}>
-              <span className={styles.badge} id="badge-default">{t("connectWallet.stepLabel")}</span>
-              <h2 id="connect-wallet-modal-title" className={styles.title}>
-                {t("connectWallet.title")}
-              </h2>
-              <p id="connect-wallet-modal-description" className={styles.subtitle}>
-                {t("connectWallet.description")}
-              </p>
-            </div>
-
-            <div className={styles.walletList} role="list" aria-label={t("connectWallet.ariaWalletProviders")}>
-              {walletOptions.map((wallet) => {
-                const isActive =
-                  !wallet.disabled &&
-                  (hoveredOptionId === wallet.id || focusedOptionId === wallet.id);
-                const isConnectingThis = isConnecting && connectingId === wallet.id;
-                const isDisabled = wallet.disabled || isConnecting;
-
-                return (
-                  <button
-                    key={wallet.id}
-                    type="button"
-                    role="listitem"
-                    className={styles.walletOption}
-                    style={{
-                      background: wallet.disabled
-                        ? "var(--surface-neutral)"
-                        : isActive
-                          ? "var(--surface-elevated)"
-                          : "var(--surface-neutral)",
-                      borderColor: wallet.disabled
-                        ? "var(--border-neutral)"
-                        : isActive
-                          ? "var(--border-interactive)"
-                          : "var(--border-neutral)",
-                      boxShadow:
-                        !wallet.disabled && isActive
-                          ? "0 0 0 2px var(--surface-base), 0 0 0 4px var(--interactive-focus-ring)"
-                          : "none",
-                      opacity: wallet.disabled ? 0.5 : 1,
-                      cursor: isDisabled ? "not-allowed" : "pointer",
-                    }}
-                    onClick={isDisabled ? undefined : wallet.action}
-                    onMouseEnter={() => !wallet.disabled && setHoveredOptionId(wallet.id)}
-                    onMouseLeave={() => setHoveredOptionId(null)}
-                    onFocus={() => !wallet.disabled && setFocusedOptionId(wallet.id)}
-                    onBlur={() => setFocusedOptionId(null)}
-                    aria-label={
-                      wallet.disabled
-                        ? t("connectWallet.ariaComingSoon", { name: wallet.name })
-                        : t("connectWallet.ariaConnectWith", { name: wallet.name })
-                    }
-                    aria-disabled={isDisabled}
-                    disabled={isDisabled}
-                  >
-                    <div
-                      className={styles.walletIcon}
-                      // Spinner is decorative; WalletIcon exposes the wallet name.
-                      aria-hidden={isConnectingThis ? true : undefined}
-                    >
-                      {isConnectingThis ? (
-                        <Loader2 size={24} className={styles.spinning} aria-hidden="true" />
-                      ) : (
-                        <WalletIcon name={wallet.name} iconSrc={wallet.iconSrc} />
-                      )}
-                    </div>
-                    <div className={styles.walletInfo}>
-                      <div className={styles.walletName}>
-                        {wallet.name}
-                        {wallet.disabled && (
-                          <span
-                            style={{
-                              marginLeft: "0.5rem",
-                              fontSize: "0.7em",
-                              fontWeight: 500,
-                              textTransform: "uppercase",
-                              letterSpacing: "0.05em",
-                              color: "var(--text-tertiary, #888)",
-                              border: "1px solid currentColor",
-                              borderRadius: "4px",
-                              padding: "1px 5px",
-                              verticalAlign: "middle",
-                            }}
-                            aria-hidden="true"
-                          >
-                            {t("connectWallet.comingSoon")}
-                          </span>
-                        )}
-                      </div>
-                      <div className={styles.walletDescription}>
-                        {isConnectingThis ? t("connectWallet.connecting") : wallet.description}
-                      </div>
-                    </div>
-                    {!wallet.disabled && !isConnectingThis && (
-                      <svg
-                        className={styles.chevron}
-                        width="16"
-                        height="16"
-                        viewBox="0 0 16 16"
-                        fill="none"
-                        aria-hidden="true"
-                      >
-                        <path
-                          d="M6 3l5 5-5 5"
-                          stroke="currentColor"
-                          strokeWidth="1.5"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                        />
-                      </svg>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-
-            <p className={styles.footer}>
-              {t("connectWallet.termsPrefix")}{" "}
-              <a href="/terms" className={styles.termsLink}>
-                {t("connectWallet.termsLink")}
-              </a>
-              .
-            </p>
-          </>
-        )}
-
-        {/* ERROR STATE: Freighter Not Installed */}
-        {effectiveDisplayState === "not_installed" && (
-          <div className={styles.errorContainer} data-testid="error-state-not-installed">
-            <div className={`${styles.errorIcon} ${styles.iconNotInstalled}`} aria-hidden="true">
-              <Download size={28} />
-            </div>
-
-            <span className={styles.badge} id="badge-not-installed">{t("connectWallet.notInstalled.badge")}</span>
-            <h2 id="connect-wallet-modal-title" className={styles.errorTitle}>
-              {t("connectWallet.notInstalled.title")}
-            </h2>
-            <p id="connect-wallet-modal-description" className={styles.errorDescription}>
-              {t("connectWallet.notInstalled.description")}
-            </p>
-
-            <div className={styles.actionGroup}>
-              <a
-                href="https://www.freighter.app/"
-                target="_blank"
-                rel="noopener noreferrer"
-                className={styles.primaryButton}
-                data-autofocus="true"
-                onClick={onDownloadFreighter}
-                aria-label={t("connectWallet.notInstalled.ariaDownload")}
-              >
-                <Download size={18} />
-                {t("connectWallet.notInstalled.downloadBtn")}
-              </a>
-              <button
-                type="button"
-                className={styles.secondaryButton}
-                onClick={handleBackToWalletSelection}
-                aria-label={t("connectWallet.notInstalled.ariaBack")}
-              >
-                <ArrowLeft size={16} style={{ marginRight: 8 }} />
-                {t("connectWallet.notInstalled.backBtn")}
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* ERROR STATE: Connection Request Rejected */}
-        {effectiveDisplayState === "rejected" && (
-          <div className={styles.errorContainer} data-testid="error-state-rejected">
-            <div className={`${styles.errorIcon} ${styles.iconRejected}`} aria-hidden="true">
-              <AlertCircle size={28} />
-            </div>
-
-            <span className={styles.badge} id="badge-rejected">{t("connectWallet.rejected.badge")}</span>
-            <h2 id="connect-wallet-modal-title" className={styles.errorTitle}>
-              {t("connectWallet.rejected.title")}
-            </h2>
-            <p id="connect-wallet-modal-description" className={styles.errorDescription}>
-              {t("connectWallet.rejected.description")}
-            </p>
-
-            <div className={styles.actionGroup}>
-              <button
-                type="button"
-                className={styles.primaryButton}
-                data-autofocus="true"
-                onClick={handleRetryConnection}
-                aria-label={t("connectWallet.rejected.ariaRetry")}
-              >
-                <RefreshCw size={18} />
-                {t("connectWallet.rejected.retryBtn")}
-              </button>
-              <button
-                type="button"
-                className={styles.secondaryButton}
-                onClick={handleBackToWalletSelection}
-                aria-label={t("connectWallet.rejected.ariaBack")}
-              >
-                <ArrowLeft size={16} style={{ marginRight: 8 }} />
-                {t("connectWallet.rejected.backBtn")}
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* ERROR STATE: Wallet Popup Blocked */}
-        {effectiveDisplayState === "popup_blocked" && (
-          <div className={styles.errorContainer} data-testid="error-state-popup-blocked">
-            <div className={`${styles.errorIcon} ${styles.iconRejected}`} aria-hidden="true">
-              <AlertCircle size={28} />
-            </div>
-
-            <span className={styles.badge} id="badge-popup-blocked">{t("connectWallet.popupBlocked.badge")}</span>
-            <h2 id="connect-wallet-modal-title" className={styles.errorTitle}>
-              {t("connectWallet.popupBlocked.title")}
-            </h2>
-            <p id="connect-wallet-modal-description" className={styles.errorDescription}>
-              {t("connectWallet.popupBlocked.description")}
-            </p>
-
-            <div className={styles.actionGroup}>
-              <button
-                type="button"
-                className={styles.primaryButton}
-                data-autofocus="true"
-                onClick={handleRetryConnection}
-                aria-label={t("connectWallet.popupBlocked.ariaRetry")}
-              >
-                <RefreshCw size={18} />
-                {t("connectWallet.popupBlocked.retryBtn")}
-              </button>
-              <button
-                type="button"
-                className={styles.secondaryButton}
-                onClick={handleBackToWalletSelection}
-                aria-label={t("connectWallet.popupBlocked.ariaBack")}
-              >
-                <ArrowLeft size={16} style={{ marginRight: 8 }} />
-                {t("connectWallet.popupBlocked.backBtn")}
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* ERROR STATE: Network Mismatch */}
-        {effectiveDisplayState === "network_mismatch" && (
-          <div className={styles.errorContainer} data-testid="error-state-network-mismatch">
-            <div className={`${styles.errorIcon} ${styles.iconMismatch}`} aria-hidden="true">
-              <AlertTriangle size={28} />
-            </div>
-
-            <span className={styles.badge} id="badge-network-mismatch">{t("connectWallet.networkMismatch.badge")}</span>
-            <h2 id="connect-wallet-modal-title" className={styles.errorTitle}>
-              {t("connectWallet.networkMismatch.title")}
-            </h2>
-            <p id="connect-wallet-modal-description" className={styles.errorDescription}>
-              {t("connectWallet.networkMismatch.description", { expected: expectedNetworkLabel, actual: actualNetworkLabel ?? "an unsupported network" })}
-            </p>
-
-            <ol className={styles.errorInstructions} aria-label={t("connectWallet.networkMismatch.ariaInstructions")}>
-              <li className={styles.instructionItem}>
-                <span className={styles.instructionNumber}>1</span>
-                <span className={styles.instructionText}>
-                  {t("connectWallet.networkMismatch.instruction1")}
-                </span>
-              </li>
-              <li className={styles.instructionItem}>
-                <span className={styles.instructionNumber}>2</span>
-                <span className={styles.instructionText}>
-                  {t("connectWallet.networkMismatch.instruction2")}
-                </span>
-              </li>
-              <li className={styles.instructionItem}>
-                <span className={styles.instructionNumber}>3</span>
-                <span className={styles.instructionText}>
-                  {t("connectWallet.networkMismatch.instruction3", { expected: expectedNetworkLabel })}
-                </span>
-              </li>
-            </ol>
-
-            <div className={styles.actionGroup}>
-              <button
-                type="button"
-                className={styles.primaryButton}
-                data-autofocus="true"
-                onClick={handleRetryConnection}
-                aria-label={t("connectWallet.networkMismatch.ariaCheck")}
-              >
-                <RefreshCw size={18} />
-                {t("connectWallet.networkMismatch.checkBtn")}
-              </button>
-              <button
-                type="button"
-                className={styles.secondaryButton}
-                onClick={handleBackToWalletSelection}
-                aria-label={t("connectWallet.networkMismatch.ariaBack")}
-              >
-                <ArrowLeft size={16} style={{ marginRight: 8 }} />
-                {t("connectWallet.networkMismatch.backBtn")}
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* ERROR STATE: Network Check Timed Out */}
-        {effectiveDisplayState === "network_timeout" && (
-          <div className={styles.errorContainer} data-testid="error-state-network-timeout">
-            <div className={`${styles.errorIcon} ${styles.iconRejected}`} aria-hidden="true">
-              <Timer size={28} />
-            </div>
-
-            <span className={styles.badge} id="badge-timeout">{t("connectWallet.timeout.badge")}</span>
-            <h2 id="connect-wallet-modal-title" className={styles.errorTitle}>
-              {t("connectWallet.timeout.title")}
-            </h2>
-            <p id="connect-wallet-modal-description" className={styles.errorDescription}>
-              {t("connectWallet.timeout.description")}
-            </p>
-
-            <div className={styles.actionGroup}>
-              <button
-                type="button"
-                className={styles.primaryButton}
-                data-autofocus="true"
-                onClick={handleRetryConnection}
-                aria-label={t("connectWallet.timeout.ariaRetry")}
-              >
-                <RefreshCw size={18} />
-                {t("connectWallet.timeout.retryBtn")}
-              </button>
-              <button
-                type="button"
-                className={styles.secondaryButton}
-                onClick={handleBackToWalletSelection}
-                aria-label={t("connectWallet.timeout.ariaBack")}
-              >
-                <ArrowLeft size={16} style={{ marginRight: 8 }} />
-                {t("connectWallet.timeout.backBtn")}
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* HARDWARE WALLET: Device Searching */}
-        {effectiveDisplayState === "device-searching" && (
-          <div className={styles.errorContainer} data-testid="error-state-device-searching">
-            <div className={styles.radarContainer} aria-hidden="true">
-              <div className={styles.radarRing}></div>
-              <div className={styles.radarRing2}></div>
-              <div className={styles.pulseDot}></div>
-            </div>
-
-            <div className={styles.ariaLiveContainer} role="status" aria-live="polite">
-              {t("connectWallet.deviceSearching.scanningAria")}
-            </div>
-
-            <span className={styles.badge} id="badge-device-searching">{t("connectWallet.deviceSearching.stepLabel")}</span>
-            <h2 id="connect-wallet-modal-title" className={styles.errorTitle}>
-              {t("connectWallet.deviceSearching.title")}
-            </h2>
-            <p id="connect-wallet-modal-description" className={styles.errorDescription}>
-              {t("connectWallet.deviceSearching.description")}
-            </p>
-
-            <div className={styles.actionGroup}>
-              {showStateSwitcher && (
-                <button
-                  type="button"
-                  className={styles.primaryButton}
-                  onClick={() => send({ type: "DEVICE_FOUND" })}
-                  aria-label={t("connectWallet.deviceSearching.ariaSimulate")}
-                >
-                  {t("connectWallet.deviceSearching.simulateBtn")}
-                </button>
-              )}
-              <button
-                type="button"
-                className={styles.secondaryButton}
-                onClick={handleBackToWalletSelection}
-                aria-label={t("connectWallet.deviceSearching.ariaBack")}
-              >
-                <ArrowLeft size={16} style={{ marginRight: 8 }} />
-                {t("connectWallet.deviceSearching.cancelBtn")}
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* HARDWARE WALLET: Device Found & Selection */}
-        {effectiveDisplayState === "device-found-selecting" && (
-          <div className={styles.errorContainer} data-testid="error-state-device-found-selecting">
-            <div className={`${styles.errorIcon} ${styles.iconNotInstalled}`} aria-hidden="true">
-              <Cpu size={28} />
-            </div>
-
-            <span className={styles.badge} id="badge-device-found-selecting">{t("connectWallet.deviceFound.stepLabel")}</span>
-            <h2 id="connect-wallet-modal-title" className={styles.errorTitle}>
-              {t("connectWallet.deviceFound.title")}
-            </h2>
-            <p id="connect-wallet-modal-description" className={styles.errorDescription}>
-              {t("connectWallet.deviceFound.description")}
-            </p>
-
-            <div
-              className={styles.deviceList}
-              role="radiogroup"
-              aria-label={t("connectWallet.deviceFound.ariaSelectDevice")}
-            >
-              <button
-                type="button"
-                role="radio"
-                aria-checked={selectedDevice === "ledger"}
-                className={`${styles.deviceOption} ${
-                  selectedDevice === "ledger" ? styles.deviceOptionActive : ""
-                }`}
-                onClick={() => setSelectedDevice("ledger")}
-                aria-label={t("connectWallet.deviceFound.ledgerAria")}
-              >
-                <div className={styles.walletIcon} aria-hidden="true" style={{ fontSize: "1.2rem" }}>
-                  L
-                </div>
-                <div className={styles.walletInfo}>
-                  <div className={styles.walletName}>{t("connectWallet.deviceFound.ledgerName")}</div>
-                  <div className={styles.walletDescription}>{t("connectWallet.deviceFound.ledgerDesc")}</div>
-                </div>
-              </button>
-
-              <button
-                type="button"
-                role="radio"
-                aria-checked={selectedDevice === "trezor"}
-                className={`${styles.deviceOption} ${
-                  selectedDevice === "trezor" ? styles.deviceOptionActive : ""
-                }`}
-                onClick={() => setSelectedDevice("trezor")}
-                aria-label={t("connectWallet.deviceFound.trezorAria")}
-              >
-                <div className={styles.walletIcon} aria-hidden="true" style={{ fontSize: "1.2rem" }}>
-                  T
-                </div>
-                <div className={styles.walletInfo}>
-                  <div className={styles.walletName}>{t("connectWallet.deviceFound.trezorName")}</div>
-                  <div className={styles.walletDescription}>{t("connectWallet.deviceFound.trezorDesc")}</div>
-                </div>
-              </button>
-            </div>
-
-            <div className={styles.derivationPathContainer}>
-              <label htmlFor="derivation-path-select" className={styles.derivationPathLabel}>
-                {t("connectWallet.deviceFound.derivationLabel")}
-              </label>
-              <select
-                id="derivation-path-select"
-                className={styles.selectInput}
-                value={derivationPath}
-                onChange={(e) => {
-                  setDerivationPath(e.target.value);
-                  if (e.target.value !== "custom") {
-                    setPathError(null);
-                  }
-                }}
-              >
-                <option value="m/44'/148'/0'">{t("connectWallet.deviceFound.stellarStandard")}</option>
-                <option value="m/44'/148'/1'">{t("connectWallet.deviceFound.stellarSecondary")}</option>
-                <option value="custom">{t("connectWallet.deviceFound.customOption")}</option>
-              </select>
-
-              {derivationPath === "custom" && (
-                <div>
-                  <input
-                    type="text"
-                    ref={customPathInputRef}
-                    id="custom-derivation-path-input"
-                    className={styles.customPathInput}
-                    value={customPath}
-                    onChange={(e) => handleCustomPathChange(e.target.value)}
-                    placeholder="m/44'/148'/0'"
-                    aria-label={t("connectWallet.deviceFound.ariaCustomPath")}
-                    aria-invalid={pathError !== null}
-                    aria-describedby={pathError ? "custom-path-error" : undefined}
-                  />
-                  {pathError && (
-                    <span
-                      id="custom-path-error"
-                      style={{
-                        color: "var(--status-error)",
-                        fontSize: "0.85em",
-                        marginTop: "4px",
-                        display: "block",
-                      }}
-                    >
-                      {pathError}
-                    </span>
-                  )}
-                </div>
-              )}
-            </div>
-
-            <div className={styles.actionGroup}>
-              <button
-                type="button"
-                className={styles.primaryButton}
-                disabled={derivationPath === "custom" && pathError !== null}
-                onClick={() => send({ type: "DEVICE_CONFIRMED" })}
-                aria-label={t("connectWallet.deviceFound.ariaConfirm")}
-              >
-                <Check size={18} />
-                {t("connectWallet.deviceFound.confirmBtn")}
-              </button>
-              <button
-                type="button"
-                className={styles.secondaryButton}
-                onClick={() => send({ type: "BACK" })}
-                aria-label={t("connectWallet.deviceFound.ariaBack")}
-              >
-                <ArrowLeft size={16} style={{ marginRight: 8 }} />
-                {t("connectWallet.deviceFound.backBtn")}
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* HARDWARE WALLET: Awaiting Device Confirmation */}
-        {effectiveDisplayState === "awaiting-device-confirmation" && (
-          <div className={styles.errorContainer} data-testid="error-state-awaiting-device-confirmation">
-            <div className={styles.radarContainer} aria-hidden="true">
-              <div className={styles.radarRing} style={{ animationDuration: "1.5s" }}></div>
-              <div className={styles.pulseDot} style={{ background: "var(--status-info)", boxShadow: "0 0 8px var(--status-info)" }}></div>
-            </div>
-
-            <div className={styles.ariaLiveContainer} role="status" aria-live="polite">
-              {t("connectWallet.awaiting.scanningAria")}
-            </div>
-
-            <span className={styles.badge} id="badge-awaiting-device-confirmation">{t("connectWallet.awaiting.stepLabel")}</span>
-            <h2 id="connect-wallet-modal-title" className={styles.errorTitle}>
-              {t("connectWallet.awaiting.title")}
-            </h2>
-            <p id="connect-wallet-modal-description" className={styles.errorDescription}>
-              {t("connectWallet.awaiting.description")}
-            </p>
-
-            <div className={styles.actionGroup}>
-              {showStateSwitcher && (
-                <button
-                  type="button"
-                  className={styles.primaryButton}
-                  onClick={() => {
-                    connect("GDU4D7EXAMPLEADDRESS0L50DR222222222222222222222222222222", "TESTNET");
-                    send({ type: "CONNECTION_SUCCESS" });
-                    if (onConnectFreighter) onConnectFreighter();
-                    onClose();
-                  }}
-                  aria-label={t("connectWallet.awaiting.ariaSimulate")}
-                >
-                  {t("connectWallet.awaiting.simulateBtn")}
-                </button>
-              )}
-              <button
-                type="button"
-                className={styles.secondaryButton}
-                onClick={() => send({ type: "BACK" })}
-                aria-label={t("connectWallet.awaiting.ariaBack")}
-              >
-                <ArrowLeft size={16} style={{ marginRight: 8 }} />
-                {t("connectWallet.awaiting.backBtn")}
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* HARDWARE WALLET: Device Locked Error */}
-        {effectiveDisplayState === "device-locked-error" && (
-          <div className={styles.errorContainer} data-testid="error-state-device-locked-error">
-            <div className={`${styles.errorIcon} ${styles.iconRejected}`} aria-hidden="true">
-              <Lock size={28} />
-            </div>
-
-            <span className={styles.badge} id="badge-device-locked">{t("connectWallet.deviceLocked.badge")}</span>
-            <h2 id="connect-wallet-modal-title" className={styles.errorTitle}>
-              {t("connectWallet.deviceLocked.title")}
-            </h2>
-            <p id="connect-wallet-modal-description" className={styles.errorDescription}>
-              {t("connectWallet.deviceLocked.description")}
-            </p>
-
-            <div className={styles.actionGroup}>
-              <button
-                type="button"
-                className={styles.primaryButton}
-                onClick={() => send({ type: "RETRY" })}
-                aria-label={t("connectWallet.deviceLocked.ariaRetry")}
-              >
-                <RefreshCw size={18} />
-                {t("connectWallet.deviceLocked.retryBtn")}
-              </button>
-              <button
-                type="button"
-                className={styles.secondaryButton}
-                onClick={handleBackToWalletSelection}
-                aria-label={t("connectWallet.deviceLocked.ariaBack")}
-              >
-                <ArrowLeft size={16} style={{ marginRight: 8 }} />
-                {t("connectWallet.deviceLocked.backBtn")}
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* HARDWARE WALLET: Wrong App Error */}
-        {effectiveDisplayState === "wrong-app-error" && (
-          <div className={styles.errorContainer} data-testid="error-state-wrong-app-error">
-            <div className={`${styles.errorIcon} ${styles.iconMismatch}`} aria-hidden="true">
-              <AlertTriangle size={28} />
-            </div>
-
-            <span className={styles.badge} id="badge-wrong-app">{t("connectWallet.wrongApp.badge")}</span>
-            <h2 id="connect-wallet-modal-title" className={styles.errorTitle}>
-              {t("connectWallet.wrongApp.title")}
-            </h2>
-            <p id="connect-wallet-modal-description" className={styles.errorDescription}>
-              {t("connectWallet.wrongApp.description")}
-            </p>
-
-            <div className={styles.actionGroup}>
-              <button
-                type="button"
-                className={styles.primaryButton}
-                onClick={() => send({ type: "RETRY" })}
-                aria-label={t("connectWallet.wrongApp.ariaRetry")}
-              >
-                <RefreshCw size={18} />
-                {t("connectWallet.wrongApp.retryBtn")}
-              </button>
-              <button
-                type="button"
-                className={styles.secondaryButton}
-                onClick={handleBackToWalletSelection}
-                aria-label={t("connectWallet.wrongApp.ariaBack")}
-              >
-                <ArrowLeft size={16} style={{ marginRight: 8 }} />
-                {t("connectWallet.wrongApp.backBtn")}
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* HARDWARE WALLET: Unplugged Error */}
-        {effectiveDisplayState === "unplugged-error" && (
-          <div className={styles.errorContainer} data-testid="error-state-unplugged-error">
-            <div className={`${styles.errorIcon} ${styles.iconRejected}`} aria-hidden="true">
-              <PowerOff size={28} />
-            </div>
-
-            <span className={styles.badge} id="badge-unplugged">{t("connectWallet.unplugged.badge")}</span>
-            <h2 id="connect-wallet-modal-title" className={styles.errorTitle}>
-              {t("connectWallet.unplugged.title")}
-            </h2>
-            <p id="connect-wallet-modal-description" className={styles.errorDescription}>
-              {t("connectWallet.unplugged.description")}
-            </p>
-
-            <div className={styles.actionGroup}>
-              <button
-                type="button"
-                className={styles.primaryButton}
-                onClick={() => send({ type: "RETRY" })}
-                aria-label={t("connectWallet.unplugged.ariaScan")}
-              >
-                <RefreshCw size={18} />
-                {t("connectWallet.unplugged.scanBtn")}
-              </button>
-              <button
-                type="button"
-                className={styles.secondaryButton}
-                onClick={handleBackToWalletSelection}
-                aria-label={t("connectWallet.unplugged.ariaBack")}
-              >
-                <ArrowLeft size={16} style={{ marginRight: 8 }} />
-                {t("connectWallet.unplugged.backBtn")}
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* HARDWARE WALLET: Mobile Fallback */}
-        {effectiveDisplayState === "mobile-unsupported" && (
-          <div className={styles.errorContainer} data-testid="error-state-mobile-unsupported">
-            <div className={`${styles.errorIcon} ${styles.iconMismatch}`} aria-hidden="true">
-              <Smartphone size={28} />
-            </div>
-
-            <span className={styles.badge} id="badge-mobile-unsupported">{t("connectWallet.mobileUnsupported.badge")}</span>
-            <h2 id="connect-wallet-modal-title" className={styles.errorTitle}>
-              {t("connectWallet.mobileUnsupported.title")}
-            </h2>
-            <p id="connect-wallet-modal-description" className={styles.errorDescription}>
-              {t("connectWallet.mobileUnsupported.description")}
-            </p>
-
-            <div className={styles.actionGroup}>
-              <button
-                type="button"
-                className={styles.primaryButton}
-                onClick={() => {
-                  send({ type: "RESET" });
-                  if (onConnectWalletConnect) onConnectWalletConnect();
-                }}
-                aria-label={t("connectWallet.mobileUnsupported.ariaConnect")}
-              >
-                {t("connectWallet.mobileUnsupported.connectBtn")}
-              </button>
-              <button
-                type="button"
-                className={styles.secondaryButton}
-                onClick={handleBackToWalletSelection}
-                aria-label={t("connectWallet.mobileUnsupported.ariaBack")}
-              >
-                <ArrowLeft size={16} style={{ marginRight: 8 }} />
-                {t("connectWallet.mobileUnsupported.backBtn")}
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* DESIGN QA PREVIEW TOOLBAR - Rendered exclusively for Design Review & Verification */}
+        {screen}
         {showStateSwitcher && (
-          <div className={styles.previewToolbar} data-testid="design-qa-toolbar">
-            <span className={styles.previewTitle}>Design QA Preview:</span>
-            <div className={styles.previewBtnGroup} role="group" aria-label="Select design preview state">
-              <button
-                type="button"
-                className={`${styles.previewButton} ${
-                  effectiveDisplayState === null ? styles.previewButtonActive : ""
-                }`}
-                onClick={() => {
-                  setIsSimulatingHardwareFlow(false);
-                  send({ type: "RESET" });
-                }}
-                aria-pressed={effectiveDisplayState === null}
-              >
-                Default View
-              </button>
-              <button
-                type="button"
-                className={`${styles.previewButton} ${
-                  effectiveDisplayState === "not_installed" ? styles.previewButtonActive : ""
-                }`}
-                onClick={() => {
-                  setIsSimulatingHardwareFlow(false);
-                  send({ type: "SELECT_FREIGHTER" });
-                  send({ type: "ERROR", error: "not_installed" });
-                }}
-                aria-pressed={effectiveDisplayState === "not_installed"}
-              >
-                Not Installed
-              </button>
-              <button
-                type="button"
-                className={`${styles.previewButton} ${
-                  effectiveDisplayState === "rejected" ? styles.previewButtonActive : ""
-                }`}
-                onClick={() => {
-                  setIsSimulatingHardwareFlow(false);
-                  send({ type: "SELECT_FREIGHTER" });
-                  send({ type: "ERROR", error: "rejected" });
-                }}
-                aria-pressed={effectiveDisplayState === "rejected"}
-              >
-                Rejected
-              </button>
-              <button
-                type="button"
-                className={`${styles.previewButton} ${
-                  effectiveDisplayState === "popup_blocked" ? styles.previewButtonActive : ""
-                }`}
-                onClick={() => {
-                  setIsSimulatingHardwareFlow(false);
-                  send({ type: "SELECT_ALBEDO" });
-                  send({ type: "ERROR", error: "popup_blocked" });
-                }}
-                aria-pressed={effectiveDisplayState === "popup_blocked"}
-              >
-                Popup Blocked
-              </button>
-              <button
-                type="button"
-                className={`${styles.previewButton} ${
-                  effectiveDisplayState === "network_mismatch" ? styles.previewButtonActive : ""
-                }`}
-                onClick={() => {
-                  setIsSimulatingHardwareFlow(false);
-                  send({ type: "SELECT_FREIGHTER" });
-                  send({ type: "ERROR", error: "network_mismatch" });
-                }}
-                aria-pressed={effectiveDisplayState === "network_mismatch"}
-              >
-                Wrong Network
-              </button>
-              <button
-                type="button"
-                className={`${styles.previewButton} ${
-                  effectiveDisplayState === "network_timeout" ? styles.previewButtonActive : ""
-                }`}
-                onClick={() => {
-                  setIsSimulatingHardwareFlow(false);
-                  send({ type: "SELECT_FREIGHTER" });
-                  send({ type: "ERROR", error: "network_timeout" });
-                }}
-                aria-pressed={effectiveDisplayState === "network_timeout"}
-              >
-                Timed Out
-              </button>
-              <button
-                type="button"
-                className={`${styles.previewButton} ${
-                  effectiveDisplayState === "device-searching" ? styles.previewButtonActive : ""
-                }`}
-                onClick={() => {
-                  setIsSimulatingHardwareFlow(false);
-                  send({ type: "RESET" });
-                  send({ type: "SELECT_HARDWARE" });
-                }}
-                aria-pressed={effectiveDisplayState === "device-searching"}
-              >
-                HW: Search
-              </button>
-              <button
-                type="button"
-                className={`${styles.previewButton} ${
-                  effectiveDisplayState === "device-found-selecting" ? styles.previewButtonActive : ""
-                }`}
-                onClick={() => {
-                  setIsSimulatingHardwareFlow(false);
-                  send({ type: "RESET" });
-                  send({ type: "SELECT_HARDWARE" });
-                  send({ type: "DEVICE_FOUND" });
-                }}
-                aria-pressed={effectiveDisplayState === "device-found-selecting"}
-              >
-                HW: Select
-              </button>
-              <button
-                type="button"
-                className={`${styles.previewButton} ${
-                  effectiveDisplayState === "awaiting-device-confirmation" ? styles.previewButtonActive : ""
-                }`}
-                onClick={() => {
-                  setIsSimulatingHardwareFlow(false);
-                  send({ type: "RESET" });
-                  send({ type: "SELECT_HARDWARE" });
-                  send({ type: "DEVICE_FOUND" });
-                  send({ type: "DEVICE_CONFIRMED" });
-                }}
-                aria-pressed={effectiveDisplayState === "awaiting-device-confirmation"}
-              >
-                HW: Confirm
-              </button>
-              <button
-                type="button"
-                className={`${styles.previewButton} ${
-                  effectiveDisplayState === "device-locked-error" ? styles.previewButtonActive : ""
-                }`}
-                onClick={() => {
-                  setIsSimulatingHardwareFlow(false);
-                  send({ type: "RESET" });
-                  send({ type: "SELECT_HARDWARE" });
-                  send({ type: "ERROR", error: "device_locked_error" });
-                }}
-                aria-pressed={effectiveDisplayState === "device-locked-error"}
-              >
-                HW: Locked
-              </button>
-              <button
-                type="button"
-                className={`${styles.previewButton} ${
-                  effectiveDisplayState === "wrong-app-error" ? styles.previewButtonActive : ""
-                }`}
-                onClick={() => {
-                  setIsSimulatingHardwareFlow(false);
-                  send({ type: "RESET" });
-                  send({ type: "SELECT_HARDWARE" });
-                  send({ type: "ERROR", error: "wrong_app_error" });
-                }}
-                aria-pressed={effectiveDisplayState === "wrong-app-error"}
-              >
-                HW: Wrong App
-              </button>
-              <button
-                type="button"
-                className={`${styles.previewButton} ${
-                  effectiveDisplayState === "unplugged-error" ? styles.previewButtonActive : ""
-                }`}
-                onClick={() => {
-                  setIsSimulatingHardwareFlow(false);
-                  send({ type: "RESET" });
-                  send({ type: "SELECT_HARDWARE" });
-                  send({ type: "ERROR", error: "unplugged_error" });
-                }}
-                aria-pressed={effectiveDisplayState === "unplugged-error"}
-              >
-                HW: Unplugged
-              </button>
-              <button
-                type="button"
-                className={`${styles.previewButton} ${
-                  effectiveDisplayState === "mobile-unsupported" ? styles.previewButtonActive : ""
-                }`}
-                onClick={() => {
-                  setIsSimulatingHardwareFlow(false);
-                  send({ type: "RESET" });
-                  send({ type: "SELECT_HARDWARE_MOBILE" });
-                }}
-                aria-pressed={effectiveDisplayState === "mobile-unsupported"}
-              >
-                HW: Mobile Unsupported
-              </button>
-            </div>
-          </div>
+          <DesignQaToolbar activeState={effectiveDisplayState} onSelectState={handlePreviewState} />
         )}
-
       </div>
     </div>
   );

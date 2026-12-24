@@ -1,7 +1,7 @@
 import { ReactNode } from "react";
 import { useWallet } from "./wallet-connect/Walletcontext";
-import { sanitizeReturnTo } from "./RequireWallet";
 import { isE2EEnabled } from "../lib/config";
+import { useBackendHealth } from "../hooks/useBackendHealth";
 import WalletFallback from "./WalletFallback";
 
 interface RequireWalletActionProps {
@@ -25,6 +25,7 @@ export default function RequireWalletAction({
   children,
 }: RequireWalletActionProps) {
   const wallet = useWallet();
+  const { isUnavailable } = useBackendHealth();
 
   // End-to-end runs drive these flows without a browser wallet extension, so
   // the action guard passes through when VITE_E2E is enabled.
@@ -48,6 +49,10 @@ export default function RequireWalletAction({
 
   if (wallet.isNetworkMismatch) {
     return <WalletFallback stage="network-mismatch" />;
+  }
+
+  if (isUnavailable) {
+    return <WalletFallback stage="backend-unavailable" />;
   }
 
   return <>{children}</>;
