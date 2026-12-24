@@ -30,6 +30,28 @@ describe("subscribeNewsletter", () => {
     );
   });
 
+  it("sends Accept-Version with every subscribe request", async () => {
+    vi.stubEnv("VITE_API_URL", "https://api.example.test/");
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue({
+      ok: true,
+      status: 200,
+    } as Response);
+
+    await expect(subscribeNewsletter("user@example.com")).resolves.toBe(
+      "success",
+    );
+    expect(fetchSpy).toHaveBeenCalledWith(
+      "https://api.example.test/newsletter/subscribe",
+      expect.objectContaining({
+        signal: expect.any(AbortSignal),
+        headers: expect.objectContaining({
+          "Content-Type": "application/json",
+          "Accept-Version": "1",
+        }),
+      }),
+    );
+  });
+
   it("aborts and throws NewsletterTimeoutError after default 10s timeout without retrying", async () => {
     vi.useFakeTimers();
     const fetchSpy = vi
