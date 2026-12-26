@@ -1,8 +1,9 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   getAddress,
   getNetwork,
+  isAllowed,
   isConnected,
   WatchWalletChanges,
 } from "@stellar/freighter-api";
@@ -18,12 +19,14 @@ vi.mock("@stellar/freighter-api", () => ({
   isConnected: vi.fn(),
   getAddress: vi.fn(),
   getNetwork: vi.fn(),
+  isAllowed: vi.fn(),
   WatchWalletChanges: vi.fn(),
 }));
 
 const mockedIsConnected = vi.mocked(isConnected);
 const mockedGetAddress = vi.mocked(getAddress);
 const mockedGetNetwork = vi.mocked(getNetwork);
+const mockedIsAllowed = vi.mocked(isAllowed);
 const mockedWatchWalletChanges = vi.mocked(WatchWalletChanges);
 
 // Checksum-valid ed25519 StrKey fixture (same one used by the sibling
@@ -75,6 +78,7 @@ describe("WalletProvider restore errors", () => {
     vi.clearAllMocks();
 
     mockedIsConnected.mockResolvedValue({ isConnected: false });
+    mockedIsAllowed.mockResolvedValue({ isAllowed: true });
     mockedGetAddress.mockResolvedValue({ address: "" });
     mockedGetNetwork.mockResolvedValue({
       network: "",
@@ -90,8 +94,7 @@ describe("WalletProvider restore errors", () => {
     );
   });
 
-  // TODO(ci): re-enable — restore/session-expiry assertions drifted from WalletProvider after the multi-provider (Albedo) refactor
-  it.skip("restores an approved wallet and clears previous errors", async () => {
+  it("restores an approved wallet and clears previous errors", async () => {
     mockedIsConnected.mockResolvedValue({ isConnected: true });
     mockedGetAddress.mockResolvedValue({ address: APPROVED_ADDRESS });
     mockedGetNetwork.mockResolvedValue({
@@ -109,6 +112,7 @@ describe("WalletProvider restore errors", () => {
         error: null,
         network: "TESTNET",
         loading: false,
+        connectionStatus: "connected",
       }),
     );
 
@@ -140,6 +144,7 @@ describe("WalletProvider restore errors", () => {
         error: null,
         network: "TESTNET",
         loading: false,
+        connectionStatus: "connected",
       }),
     );
   });
@@ -297,8 +302,9 @@ describe("WalletProvider restore loading", () => {
 describe("WalletProvider session expiry", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.useFakeTimers();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     mockedIsConnected.mockResolvedValue({ isConnected: true });
+    mockedIsAllowed.mockResolvedValue({ isAllowed: true });
     mockedGetAddress.mockResolvedValue({ address: APPROVED_ADDRESS });
     mockedGetNetwork.mockResolvedValue({
       network: "TESTNET",
@@ -315,8 +321,7 @@ describe("WalletProvider session expiry", () => {
     vi.useRealTimers();
   });
 
-  // TODO(ci): re-enable — restore/session-expiry assertions drifted from WalletProvider after the multi-provider (Albedo) refactor
-  it.skip("reflects an expired session as dropped (session preserved)", async () => {
+  it("reflects an expired session as dropped (session preserved)", async () => {
     renderWalletProvider();
 
     await waitFor(() =>
@@ -330,7 +335,9 @@ describe("WalletProvider session expiry", () => {
     mockedGetAddress.mockResolvedValue({ address: "" });
 
     // Advance the polling interval (WALLET_WATCH_INTERVAL_MS is 2000)
-    await vi.advanceTimersByTimeAsync(2500);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2500);
+    });
 
     await waitFor(() =>
       expect(walletState()).toMatchObject({
