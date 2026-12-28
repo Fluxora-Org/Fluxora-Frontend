@@ -29,7 +29,7 @@
   "dependencies": {
     "@albedo-link/intent": "^0.13.0",
     "@stellar/freighter-api": "^6.0.1",
-    "@stellar/stellar-sdk": "^16.0.1",
+    "@stellar/stellar-sdk": "^17.5.0",
     "clsx": "^2.1.1",
     "i18next": "^26.4.2",
     "lucide-react": "^0.575.0",
