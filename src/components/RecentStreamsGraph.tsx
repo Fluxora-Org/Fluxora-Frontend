@@ -1,6 +1,6 @@
-import { useMemo, useState, useCallback, useRef, useEffect } from "react";
+import { useMemo, useState, useCallback, useRef } from "react";
 import { usePrefersReducedMotion } from "../hooks/usePrefersReducedMotion";
-import TruncatedAddress, { formatAddress } from "./common/TruncatedAddress";
+import { formatAddress } from "./common/TruncatedAddress";
 import type { Stream } from "./treasuryOverviewPage/Stream";
 
 const SVG_WIDTH = 800;
@@ -10,6 +10,7 @@ const RECIPIENT_X = 650;
 const MIN_EDGE_WIDTH = 1;
 const MAX_EDGE_WIDTH = 7;
 const MAX_NODES = 12;
+const MAX_NODES_PER_COLUMN = Math.floor(MAX_NODES / 2);
 const MIN_ZOOM = 0.75;
 const MAX_ZOOM = 2;
 const ZOOM_STEP = 1.2;
@@ -57,12 +58,12 @@ export function computeTwoColumnLayout(streams: Stream[]): GraphLayout {
   const senders = Array.from(new Set(streams.map((s) => s.recipient)));
   const recipients = Array.from(new Set(streams.map((s) => s.recipient)));
 
-  // Cap nodes to MAX_NODES + "other"
-  const cappedSenders = senders.slice(0, MAX_NODES);
-  const cappedRecipients = recipients.slice(0, MAX_NODES);
+  // Cap total regular nodes to MAX_NODES (split across columns) + "other" per column
+  const cappedSenders = senders.slice(0, MAX_NODES_PER_COLUMN);
+  const cappedRecipients = recipients.slice(0, MAX_NODES_PER_COLUMN);
 
-  const hasOtherSenders = senders.length > MAX_NODES;
-  const hasOtherRecipients = recipients.length > MAX_NODES;
+  const hasOtherSenders = senders.length > MAX_NODES_PER_COLUMN;
+  const hasOtherRecipients = recipients.length > MAX_NODES_PER_COLUMN;
 
   // Calculate cumulative amounts per node
   const senderAmounts = new Map<string, number>();
@@ -85,7 +86,7 @@ export function computeTwoColumnLayout(streams: Stream[]): GraphLayout {
   });
 
   // Calculate edge widths based on rates
-  const rates = streams.map((s) => parseFloat(s.rate.replace(/[^0-9.\-]/g, "")) || 0);
+  const rates = streams.map((s) => parseFloat(s.rate.replace(/[^0-9.-]/g, "")) || 0);
   const minRate = Math.min(...rates, 0);
   const maxRate = Math.max(...rates, 0);
 
@@ -114,7 +115,7 @@ export function computeTwoColumnLayout(streams: Stream[]): GraphLayout {
   if (hasOtherSenders) {
     nodes.push({
       id: "other-senders",
-      label: `${senders.length - MAX_NODES} other senders`,
+      label: `${senders.length - MAX_NODES_PER_COLUMN} other senders`,
       x: SENDER_X,
       y: senderSpacing * (cappedSenders.length + 1),
       cumulativeAmount: otherSenderAmount,
@@ -137,7 +138,7 @@ export function computeTwoColumnLayout(streams: Stream[]): GraphLayout {
   if (hasOtherRecipients) {
     nodes.push({
       id: "other-recipients",
-      label: `${recipients.length - MAX_NODES} other recipients`,
+      label: `${recipients.length - MAX_NODES_PER_COLUMN} other recipients`,
       x: RECIPIENT_X,
       y: recipientSpacing * (cappedRecipients.length + 1),
       cumulativeAmount: otherRecipientAmount,
@@ -146,17 +147,18 @@ export function computeTwoColumnLayout(streams: Stream[]): GraphLayout {
   }
 
   // Create edges
-  const nodeMap = new Map(nodes.map((n) => [n.id, n]));
+  const senderNodeMap = new Map(nodes.filter((n) => n.isSender).map((n) => [n.id, n]));
+  const recipientNodeMap = new Map(nodes.filter((n) => !n.isSender).map((n) => [n.id, n]));
   const edges: LayoutEdge[] = [];
 
   streams.forEach((s) => {
     const sourceId = hasOtherSenders && !cappedSenders.includes(s.recipient) ? "other-senders" : s.recipient;
     const targetId = hasOtherRecipients && !cappedRecipients.includes(s.recipient) ? "other-recipients" : s.recipient;
-    const source = nodeMap.get(sourceId);
-    const target = nodeMap.get(targetId);
+    const source = senderNodeMap.get(sourceId);
+    const target = recipientNodeMap.get(targetId);
 
     if (source && target) {
-      const rate = parseFloat(s.rate.replace(/[^0-9.\-]/g, "")) || 0;
+      const rate = parseFloat(s.rate.replace(/[^0-9.-]/g, "")) || 0;
       edges.push({
         sourceId,
         targetId,
@@ -265,11 +267,11 @@ export default function RecentStreamsGraph({ streams }: RecentStreamsGraphProps)
     >
       {accessibleList}
 
-      <div className="recent-streams-graph-image" role="img" aria-label={layout.ariaLabel}>
+      <div className="recent-streams-graph-image" role="group" aria-label={layout.ariaLabel}>
         <svg
           viewBox={`0 0 ${SVG_WIDTH} ${SVG_HEIGHT}`}
           className="recent-streams-graph-svg"
-          aria-hidden="true"
+          aria-hidden="false"
           focusable={false}
         >
           <g
@@ -294,6 +296,7 @@ export default function RecentStreamsGraph({ streams }: RecentStreamsGraphProps)
                   strokeWidth={edge.width}
                   strokeOpacity={isDimmed ? 0.12 : 0.45}
                   strokeLinecap="round"
+                  role="img"
                   aria-label={`${edge.sourceId} to ${edge.targetId}, ${rateLabel}`}
                 />
               );
@@ -308,7 +311,7 @@ export default function RecentStreamsGraph({ streams }: RecentStreamsGraphProps)
 
               return (
                 <g
-                  key={node.id}
+                  key={`${node.isSender ? "sender" : "recipient"}-${node.id}`}
                   className={`graph-node ${isSelected ? "selected" : ""}`}
                   style={{ opacity: isDimmed ? 0.2 : 1 }}
                   onClick={() => handleNodeClick(node.id)}
