@@ -19,14 +19,10 @@ import Layout from '../Layout';
 
 // ─── Mocks ────────────────────────────────────────────────────────────────────
 
-// ConnectWalletModal and KeyboardShortcutsModal are heavy — stub them out so
-// the test only exercises the Layout shell.
+// ConnectWalletModal is heavy — stub it out so the test only exercises the
+// Layout shell.
 vi.mock('../ConnectWalletModal', () => ({
   default: () => null,
-}));
-
-vi.mock('../KeyboardShortcutsModal', () => ({
-  KeyboardShortcutsModal: () => null,
 }));
 
 vi.mock('../InstallPWABanner', () => ({

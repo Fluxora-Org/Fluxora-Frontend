@@ -130,7 +130,7 @@ export function CommandPaletteModal() {
   // ── Additional openers: Cmd/Ctrl+K and CustomEvent ───────────────────────
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
-      if ((e.ctrlKey || e.metaKey) && e.key === "k") {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setOpen((prev) => !prev);
       }

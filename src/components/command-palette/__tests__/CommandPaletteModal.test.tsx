@@ -83,6 +83,26 @@ describe("CommandPaletteModal (Cmd+K Help & Search)", () => {
     ).toBeInTheDocument();
   });
 
+  it("opens when Ctrl+K is pressed with uppercase K (Caps Lock / Shift)", () => {
+    renderPalette();
+    act(() => {
+      fireEvent.keyDown(document, { key: "K", ctrlKey: true });
+    });
+    expect(
+      screen.getByRole("dialog", { name: /command palette/i }),
+    ).toBeInTheDocument();
+  });
+
+  it("opens when Ctrl+Shift+K is pressed", () => {
+    renderPalette();
+    act(() => {
+      fireEvent.keyDown(document, { key: "K", ctrlKey: true, shiftKey: true });
+    });
+    expect(
+      screen.getByRole("dialog", { name: /command palette/i }),
+    ).toBeInTheDocument();
+  });
+
   it("renders suggested actions in empty query state", () => {
     renderPalette();
     openPalette();
