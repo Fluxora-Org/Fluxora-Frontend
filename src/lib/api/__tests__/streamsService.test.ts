@@ -9,6 +9,18 @@ import {
   getTreasuryMetrics,
   StreamsServiceError,
 } from "../streamsService";
+import {
+  ACCEPT_VERSION_HEADER,
+  API_VERSION_RESPONSE_HEADER,
+  DEPRECATION_HEADER,
+  getApiHeaderNotices,
+  inspectApiResponseHeaders,
+  LINK_HEADER,
+  REQUESTED_API_VERSION,
+  resetApiVersionNegotiationState,
+  SUNSET_HEADER,
+} from "../../apiVersion";
+import { resetLogSink, setLogSink, type LogEntry } from "../../logger";
 import { streamRecords } from "../../../data/streamRecords";
 import { invalidateStreamCache, setStreamCacheAccountContext } from "../streamCache";
 
@@ -67,6 +79,7 @@ function jsonResponse(body: unknown, init: ResponseInit = {}): Response {
 
 describe("streamsService live mode", () => {
   let fetchMock: ReturnType<typeof vi.fn>;
+  let warnEntries: LogEntry[];
 
   beforeEach(() => {
     vi.unstubAllEnvs();
@@ -74,8 +87,11 @@ describe("streamsService live mode", () => {
     vi.stubEnv("VITE_API_URL", "https://api.example.test");
     fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
-    setStreamCacheAccountContext(null, null);
-    invalidateStreamCache();
+    resetApiVersionNegotiationState();
+    warnEntries = [];
+    setLogSink((entry) => {
+      if (entry.level === "warn") warnEntries.push(entry);
+    });
   });
 
   afterEach(() => {
@@ -83,6 +99,8 @@ describe("streamsService live mode", () => {
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
+    resetLogSink();
+    resetApiVersionNegotiationState();
   });
 
   it("requests treasury metrics from the configured base URL", async () => {
@@ -1068,5 +1086,114 @@ describe("streamsService mock mode", () => {
         (r) => r.treasuryAddress === seed.treasuryAddress,
       ),
     ).toBe(true);
+  });
+
+});
+
+describe("streamsService API version negotiation and deprecation surfacing (issue #2259)", () => {
+  let fetchMock: ReturnType<typeof vi.fn>;
+  let warnEntries: LogEntry[];
+
+  beforeEach(() => {
+    vi.unstubAllEnvs();
+    vi.stubEnv("VITE_USE_MOCKS", "false");
+    vi.stubEnv("VITE_API_URL", "https://api.example.test");
+    fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    resetApiVersionNegotiationState();
+    warnEntries = [];
+    setLogSink((entry) => {
+      if (entry.level === "warn") warnEntries.push(entry);
+    });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    resetLogSink();
+    resetApiVersionNegotiationState();
+  });
+
+  it("sends Accept-Version with the supported request version on every API request", async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ data: [] }));
+
+    await getStreams();
+
+    const init = fetchMock.mock.calls[0]![1] as RequestInit;
+    expect(init.headers).toMatchObject({
+      Accept: "application/json",
+      [ACCEPT_VERSION_HEADER]: REQUESTED_API_VERSION,
+    });
+  });
+
+  it("does not flag a supported echoed X-API-Version header", async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse({ data: [] }, {
+        headers: { [API_VERSION_RESPONSE_HEADER]: "v1" },
+      }),
+    );
+
+    await getStreams();
+
+    expect(getApiHeaderNotices()).toHaveLength(0);
+    expect(warnEntries).toHaveLength(0);
+  });
+
+  it("inspects responses for deprecation headers and warns once per route", async () => {
+    const deprecatedHeaders = () =>
+      jsonResponse({ data: [] }, {
+        headers: {
+          [DEPRECATION_HEADER]: "true",
+          [SUNSET_HEADER]: "Wed, 11 Nov 2026 00:00:00 GMT",
+          [LINK_HEADER]: '<https://docs.fluxora.dev/migrate>; rel="deprecation"',
+        },
+      });
+    fetchMock.mockImplementation(async () => deprecatedHeaders());
+
+    await getStreams();
+    await getStreams();
+
+    const notices = getApiHeaderNotices();
+    expect(notices).toHaveLength(1);
+    expect(notices[0]).toMatchObject({
+      kind: "deprecation",
+      route: "/streams",
+      link: "https://docs.fluxora.dev/migrate",
+    });
+    // Logged once per route even though the route was fetched twice.
+    expect(warnEntries).toHaveLength(1);
+    expect(warnEntries[0]!.message).toContain("/streams is deprecated");
+  });
+
+  it("records an unsupported echoed version as a compatibility signal", async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse({ data: [] }, {
+        headers: { [API_VERSION_RESPONSE_HEADER]: "v3" },
+      }),
+    );
+
+    await getTreasuryMetrics();
+
+    expect(getApiHeaderNotices()).toEqual([
+      expect.objectContaining({
+        kind: "unsupported-version",
+        route: "/treasury/metrics",
+      }),
+    ]);
+  });
+
+  it("keeps serving responses when headers cannot be read", async () => {
+    fetchMock.mockResolvedValue({ ok: true, status: 200 } as Response);
+
+    await expect(getStreams()).rejects.toMatchObject({ kind: "shape" });
+    expect(getApiHeaderNotices()).toHaveLength(0);
+  });
+
+  it("ignores headerless response doubles during inspection", () => {
+    expect(() =>
+      inspectApiResponseHeaders("/streams", { ok: true } as Response),
+    ).not.toThrow();
   });
 });

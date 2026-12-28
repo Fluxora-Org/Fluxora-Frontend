@@ -1,5 +1,8 @@
-import { logger } from "../logger";
-import { parseErrorEnvelope, parseRetryAfterMs } from "./apiError";
+import {
+  ACCEPT_VERSION_HEADER,
+  inspectApiResponseHeaders,
+  REQUESTED_API_VERSION,
+} from "../apiVersion";
 
 export type NewsletterResult =
   | "success"
@@ -19,6 +22,7 @@ export interface NewsletterRequestOptions {
   signal?: AbortSignal;
 }
 
+const NEWSLETTER_ROUTE = "/newsletter/subscribe";
 const DEFAULT_TIMEOUT_MS = 10_000;
 
 export interface NewsletterServiceErrorMetadata {
@@ -77,7 +81,7 @@ function getNewsletterEndpoint(): string {
   const baseUrl = rawBaseUrl.endsWith("/")
     ? rawBaseUrl.slice(0, -1)
     : rawBaseUrl;
-  return `${baseUrl}/newsletter/subscribe`;
+  return `${baseUrl}${NEWSLETTER_ROUTE}`;
 }
 
 export async function subscribeNewsletter(
@@ -124,9 +128,12 @@ export async function subscribeNewsletter(
         headers: {
           Accept: "application/json",
           "Content-Type": "application/json",
+          [ACCEPT_VERSION_HEADER]: REQUESTED_API_VERSION,
         },
         body: JSON.stringify({ email }),
       });
+      // Negotiation / deprecation diagnostics; never throws.
+      inspectApiResponseHeaders(NEWSLETTER_ROUTE, response);
     } catch (error) {
       if (timedOut) {
         throw new NewsletterTimeoutError(timeoutMs);

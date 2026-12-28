@@ -1,12 +1,23 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ApiVersionGuard from "./ApiVersionGuard";
-import { checkApiVersion, SUPPORTED_API_VERSION_RANGE } from "../lib/apiVersion";
+import {
+  checkApiVersion,
+  SUPPORTED_API_VERSION_RANGE,
+  subscribeToApiHeaderNotices,
+  type ApiHeaderNotice,
+} from "../lib/apiVersion";
+
+const emitNotice = vi.hoisted(() => vi.fn());
 
 vi.mock("../lib/apiVersion", () => ({
   checkApiVersion: vi.fn(),
   SUPPORTED_API_VERSION_RANGE: "1.x",
+  subscribeToApiHeaderNotices: (listener: (notice: ApiHeaderNotice) => void) => {
+    emitNotice.mockImplementation((notice: ApiHeaderNotice) => listener(notice));
+    return () => {};
+  },
 }));
 
 const mockConfig = vi.hoisted(() => ({
@@ -16,14 +27,30 @@ const mockConfig = vi.hoisted(() => ({
 
 vi.mock("../lib/config", () => ({
   config: mockConfig,
+  IS_DEV: true,
 }));
 
-describe("ApiVersionGuard states (issue #1968)", () => {
+function deprecationNotice(
+  route: string,
+  overrides: Partial<ApiHeaderNotice> = {},
+): ApiHeaderNotice {
+  return {
+    kind: "deprecation",
+    route,
+    message: `API route ${route} is deprecated`,
+    sunset: new Date("2026-11-11T00:00:00.000Z"),
+    link: "https://docs.fluxora.dev/migrate",
+    ...overrides,
+  };
+}
+
+describe("ApiVersionGuard states (issues #1786 and #2259)", () => {
   let consoleErrorSpy: ReturnType<typeof vi.spyOn>;
   let consoleWarnSpy: ReturnType<typeof vi.spyOn>;
 
   beforeEach(() => {
     vi.clearAllMocks();
+    emitNotice.mockClear();
     mockConfig.apiUrl = "https://api.fluxora.test";
     mockConfig.useMocks = false;
     consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -154,7 +181,86 @@ describe("ApiVersionGuard states (issue #1968)", () => {
   });
 
   // ───────────────────────────────────────────────────────────────────────────
-  // 4. Error state
+  // 4. Deprecation notices (dev only)
+  // ───────────────────────────────────────────────────────────────────────────
+  describe("Deprecation notice state", () => {
+    it("shows a dismissible dev notice for a deprecated route while keeping children rendered", async () => {
+      vi.mocked(checkApiVersion).mockResolvedValue({
+        status: "compatible",
+        version: "1",
+      });
+
+      render(
+        <ApiVersionGuard>
+          <div data-testid="app-view">Dashboard</div>
+        </ApiVersionGuard>,
+      );
+
+      await act(async () => {
+        emitNotice(deprecationNotice("/streams"));
+      });
+
+      const notice = await screen.findByRole("status");
+      expect(notice).toBeVisible();
+      expect(notice.textContent).toContain("/streams");
+      expect(notice.textContent).toContain("deprecated");
+      expect(notice.textContent).toContain("will remove it on");
+      expect(
+        screen.getByRole("link", { name: "Migration guide" }),
+      ).toHaveAttribute("href", "https://docs.fluxora.dev/migrate");
+      expect(screen.getByTestId("app-view")).toBeInTheDocument();
+
+      await userEvent.setup().click(
+        screen.getByRole("button", { name: "Dismiss notice" }),
+      );
+      expect(screen.queryByRole("status")).not.toBeInTheDocument();
+      expect(screen.getByTestId("app-view")).toBeInTheDocument();
+    });
+
+    it("does not duplicate a notice for the same route", async () => {
+      vi.mocked(checkApiVersion).mockResolvedValue({
+        status: "compatible",
+        version: "1",
+      });
+
+      render(<ApiVersionGuard />);
+
+      await act(async () => {
+        emitNotice(deprecationNotice("/streams"));
+        emitNotice(deprecationNotice("/streams"));
+      });
+
+      expect(await screen.findAllByRole("status")).toHaveLength(1);
+    });
+
+    it("hides an unsafe migration link instead of rendering it", async () => {
+      vi.mocked(checkApiVersion).mockResolvedValue({
+        status: "compatible",
+        version: "1",
+      });
+
+      render(<ApiVersionGuard />);
+
+      await act(async () => {
+        emitNotice(
+          deprecationNotice("/streams", {
+            link: "javascript:alert(1)",
+            sunset: undefined,
+          }),
+        );
+      });
+
+      const notice = await screen.findByRole("status");
+      expect(notice).toBeVisible();
+      expect(
+        screen.queryByRole("link", { name: "Migration guide" }),
+      ).not.toBeInTheDocument();
+      expect(notice.textContent).toContain("/streams");
+    });
+  });
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // 5. Error state
   // ───────────────────────────────────────────────────────────────────────────
   describe("Error state", () => {
     it("asserts what the user actually sees when the backend API is incompatible", async () => {
@@ -183,6 +289,31 @@ describe("ApiVersionGuard states (issue #1968)", () => {
         name: "Reload Fluxora",
       });
       expect(reloadButton).toBeVisible();
+    });
+
+    it("treats an unsupported echoed version on any route as incompatible", async () => {
+      vi.mocked(checkApiVersion).mockResolvedValue({
+        status: "compatible",
+        version: "1",
+      });
+
+      render(
+        <ApiVersionGuard>
+          <div data-testid="still-mounts">Content</div>
+        </ApiVersionGuard>,
+      );
+
+      await act(async () => {
+        emitNotice({
+          kind: "unsupported-version",
+          route: "/streams",
+          message: 'backend served unsupported API version "v9" on /streams',
+        });
+      });
+
+      const alert = await screen.findByRole("alert");
+      expect(alert).toBeVisible();
+      expect(screen.queryByTestId("still-mounts")).not.toBeInTheDocument();
     });
 
     it("triggers window reload when the user clicks the reload button", async () => {
