@@ -290,8 +290,7 @@ afterEach(() => {
 });
 
 describe("#1678 integration: drop mid-flow, reconnect, view and data intact", () => {
-  // TODO(ci): re-enable — #1678 reconnect behaviour never ran on main (Walletcontext did not compile); provider drop/recover semantics need rework to match these tests
-  it.skip("keeps the stream-setup view and every entered value across a drop and reconnect", async () => {
+  it("keeps the stream-setup view and every entered value across a drop and reconnect", async () => {
     await renderConnected();
     fillStreamSetup();
     expectStep2Intact();
@@ -355,8 +354,7 @@ describe("#1678 detection paths", () => {
     expect(probe().address).toBe(ACCOUNT_A);
   });
 
-  // TODO(ci): re-enable — #1678 reconnect behaviour never ran on main (Walletcontext did not compile); provider drop/recover semantics need rework to match these tests
-  it.skip("wallet unavailable: watcher reports an error and the extension is unreachable", async () => {
+  it("wallet unavailable: watcher reports an error and the extension is unreachable", async () => {
     await renderConnected();
     mockedIsConnected.mockResolvedValue({ isConnected: false });
     emitWatch("", { error: { code: -1, message: "extension not found" } });
@@ -368,8 +366,7 @@ describe("#1678 detection paths", () => {
     await waitFor(() => expect(probe().status).toBe("connected"));
   });
 
-  // TODO(ci): re-enable — #1678 reconnect behaviour never ran on main (Walletcontext did not compile); provider drop/recover semantics need rework to match these tests
-  it.skip("network lost: offline reports the drop, online recovers it", async () => {
+  it("network lost: offline reports the drop, online recovers it", async () => {
     await renderConnected();
     fillStreamSetup();
 
@@ -384,8 +381,7 @@ describe("#1678 detection paths", () => {
     expectStep1Intact();
   });
 
-  // TODO(ci): re-enable — #1678 reconnect behaviour never ran on main (Walletcontext did not compile); provider drop/recover semantics need rework to match these tests
-  it.skip("stays dropped while the browser is still offline", async () => {
+  it("stays dropped while the browser is still offline", async () => {
     await renderConnected();
     goOffline();
     mockedGetAddress.mockClear();
@@ -397,8 +393,7 @@ describe("#1678 detection paths", () => {
     expect(mockedGetAddress).not.toHaveBeenCalled();
   });
 
-  // TODO(ci): re-enable — #1678 reconnect behaviour never ran on main (Walletcontext did not compile); provider drop/recover semantics need rework to match these tests
-  it.skip("page backgrounded: returning to the tab re-checks and reports a lock", async () => {
+  it("page backgrounded: returning to the tab re-checks and reports a lock", async () => {
     await renderConnected();
     fillStreamSetup();
 
@@ -432,8 +427,7 @@ describe("#1678 detection paths", () => {
 });
 
 describe("#1678 single-flight reconnect", () => {
-  // TODO(ci): re-enable — #1678 reconnect behaviour never ran on main (Walletcontext did not compile); provider drop/recover semantics need rework to match these tests
-  it.skip("runs exactly one wallet check when several triggers fire together", async () => {
+  it("runs exactly one wallet check when several triggers fire together", async () => {
     await renderConnected();
     goOffline();
 
@@ -478,8 +472,7 @@ describe("#1678 single-flight reconnect", () => {
 });
 
 describe("#1678 in-flight requests are not duplicated", () => {
-  // TODO(ci): re-enable — #1678 reconnect behaviour never ran on main (Walletcontext did not compile); provider drop/recover semantics need rework to match these tests
-  it.skip("a stream submission pending during the drop is sent exactly once", async () => {
+  it("a stream submission pending during the drop is sent exactly once", async () => {
     await renderConnected();
 
     type CreateStreamResult = Awaited<ReturnType<typeof createStream>>;
@@ -641,8 +634,7 @@ describe("#1678 different account on reconnect", () => {
     expectStep1Intact();
   });
 
-  // TODO(ci): re-enable — #1678 reconnect behaviour never ran on main (Walletcontext did not compile); provider drop/recover semantics need rework to match these tests
-  it.skip("a reconnect check that finds a different account switches to it", async () => {
+  it("a reconnect check that finds a different account switches to it", async () => {
     await renderConnected();
     goOffline();
     walletUnlocked(ACCOUNT_B);
@@ -654,8 +646,7 @@ describe("#1678 different account on reconnect", () => {
 });
 
 describe("#1678 cleanup on unmount", () => {
-  // TODO(ci): re-enable — #1678 reconnect behaviour never ran on main (Walletcontext did not compile); provider drop/recover semantics need rework to match these tests
-  it.skip("removes every listener and stops the watcher", async () => {
+  it("removes every listener and stops the watcher", async () => {
     const windowRemove = vi.spyOn(window, "removeEventListener");
     const documentRemove = vi.spyOn(document, "removeEventListener");
     const { unmount } = await renderConnected();

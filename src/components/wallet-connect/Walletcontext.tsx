@@ -9,8 +9,6 @@ import {
 } from "react";
 import {
   WatchWalletChanges,
-  getAddress,
-  getNetwork,
   isAllowed,
   isConnected,
 } from "@stellar/freighter-api";
@@ -162,23 +160,22 @@ function classifyWalletError(error: unknown): WalletError {
  * Silently asks Freighter whether the current session is usable again. Never
  * opens a popup and never throws.
  */
-async function probeWallet(): Promise<WalletProbe> {
+async function probeWallet(providerId: WalletProviderId): Promise<WalletProbe> {
+  const provider = getWalletProvider(providerId);
   try {
-    const conn = await isConnected();
-    if (conn.error || !conn.isConnected) return { kind: "unreachable" };
+    if (providerId === "freighter") {
+      const conn = await isConnected();
+      if (conn.error || !conn.isConnected) return { kind: "unreachable" };
 
-    const allowed = await isAllowed();
-    if (!allowed.error && !allowed.isAllowed) return { kind: "revoked" };
-
-    const addr = await getAddress(); // "" while the extension is locked
-    if (addr.error || !addr.address || !isValidStellarAddress(addr.address)) {
-      return { kind: "unreachable" };
+      const allowed = await isAllowed();
+      if (!allowed.error && !allowed.isAllowed) return { kind: "revoked" };
     }
 
-    const net = await getNetwork();
-    if (net.error) return { kind: "unreachable" };
+    const address = await provider.getAddress();
+    if (!isValidStellarAddress(address)) return { kind: "unreachable" };
+    const network = await provider.getNetwork();
 
-    return { kind: "ok", address: addr.address, network: net.network };
+    return { kind: "ok", address, network };
   } catch {
     return { kind: "unreachable" };
   }
@@ -205,6 +202,14 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   const linkGenerationRef = useRef(0);
   const checkPromiseRef = useRef<Promise<void> | null>(null);
   const mountedRef = useRef(true);
+
+  useEffect(() => {
+    return () => {
+      mountedRef.current = false;
+      watcherGenerationRef.current += 1;
+      checkPromiseRef.current = null;
+    };
+  }, []);
 
   const expectedNetwork = getExpectedStellarNetwork();
   const expectedNetworkLabel = getNetworkLabel(expectedNetwork);
@@ -286,7 +291,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     if (linkStatusRef.current !== "ok") setLink("reconnecting");
 
     const run = (async () => {
-      const result = await probeWallet();
+      const result = await probeWallet(stateRef.current.providerId ?? "freighter");
       if (
         !mountedRef.current ||
         !stateRef.current.connected ||
@@ -477,7 +482,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [applyAccountChange]);
 
   // Watch for account / network switches inside Freighter. Other providers
   // surface a changed account through their next signing request, so only the
@@ -530,17 +535,21 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     const pollInterval = setInterval(async () => {
       if (watcherGenerationRef.current !== generation) return;
       try {
-        const addrResult = await getAddress();
+        const provider = getWalletProvider(stateRef.current.providerId ?? "freighter");
+        const address = await provider.getAddress();
         if (watcherGenerationRef.current !== generation) return;
 
-        if (addrResult.error || !addrResult.address || !isValidStellarAddress(addrResult.address)) {
+        if (!isValidStellarAddress(address)) {
           if (stateRef.current.connected) {
             markDropped();
             void checkConnection();
           }
         }
       } catch {
-        // Ignore errors
+        if (stateRef.current.connected) {
+          markDropped();
+          void checkConnection();
+        }
       }
     }, WALLET_WATCH_INTERVAL_MS);
 
@@ -558,7 +567,43 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       clearInterval(pollInterval);
       watcher.stop();
     };
-  }, [applyAccountChange, state.connected, state.providerId]);
+  }, [applyAccountChange, checkConnection, markDropped, state.connected, state.providerId]);
+
+  useEffect(() => {
+    if (!state.connected) return undefined;
+
+    const handleOffline = () => markDropped();
+    const handleOnline = () => {
+      if (getOnlineStatus()) void checkConnection();
+    };
+    const handleFocus = () => {
+      if (document.visibilityState === "visible") void checkConnection();
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") void checkConnection();
+    };
+
+    window.addEventListener("online", handleOnline);
+    window.addEventListener("offline", handleOffline);
+    window.addEventListener("focus", handleFocus);
+    document.addEventListener("visibilitychange", handleVisibility);
+
+    return () => {
+      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("offline", handleOffline);
+      window.removeEventListener("focus", handleFocus);
+      document.removeEventListener("visibilitychange", handleVisibility);
+    };
+  }, [checkConnection, markDropped, state.connected]);
+
+  useEffect(() => {
+    if (!state.connected) return;
+    if (!isOnline) {
+      markDropped();
+    } else if (linkStatusRef.current !== "ok") {
+      void checkConnection();
+    }
+  }, [checkConnection, isOnline, markDropped, state.connected]);
 
   return (
     <WalletContext.Provider
