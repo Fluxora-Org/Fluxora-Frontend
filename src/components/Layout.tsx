@@ -2,7 +2,6 @@ import { useRef, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import ConnectWalletModal from "./ConnectWalletModal";
 import Footer from "./Footer";
-import { KeyboardShortcutsModal } from "./KeyboardShortcutsModal";
 import { InstallPWABanner } from "./InstallPWABanner";
 import BackendStatusBanner from "./BackendStatusBanner";
 import { useRouteFocus } from "../hooks/useRouteFocus";
@@ -206,7 +205,6 @@ export default function Layout() {
         onConnectAlbedo={handleCloseModal}
         onConnectWalletConnect={handleCloseModal}
       />
-      <KeyboardShortcutsModal />
       </div>
     </div>
   );
