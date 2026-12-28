@@ -1,6 +1,7 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect } from "vitest";
+import { axe } from "vitest-axe";
 import RecentStreamsGraph, { computeTwoColumnLayout } from "./RecentStreamsGraph";
 import type { Stream } from "./treasuryOverviewPage/Stream";
 
@@ -43,8 +44,7 @@ describe("computeTwoColumnLayout", () => {
   });
 
   describe("node capping", () => {
-    // TODO(ci): re-enable — tests target an older RecentStreamsGraph API (single 12-node cap, node buttons outside role=img); component and tests diverged in #2155
-    it.skip("caps nodes at MAX_NODES (12) plus 'other' node", () => {
+    it("caps nodes at MAX_NODES (12) plus 'other' node", () => {
       const streams: Stream[] = Array.from({ length: 15 }, (_, i) => ({
         ...mockStream,
         id: String(i),
@@ -111,14 +111,13 @@ describe("computeTwoColumnLayout", () => {
       expect(layout.ariaLabel).toBe("Relationship graph showing 1 stream between 2 nodes");
     });
 
-    // TODO(ci): re-enable — tests target an older RecentStreamsGraph API (single 12-node cap, node buttons outside role=img); component and tests diverged in #2155
-    it.skip("generates descriptive aria label for multiple streams", () => {
+    it("generates descriptive aria label for multiple streams", () => {
       const streams: Stream[] = [
         mockStream,
         { ...mockStream, id: "2", recipient: "GDEF456" },
       ];
       const layout = computeTwoColumnLayout(streams);
-      expect(layout.ariaLabel).toBe("Relationship graph showing 2 streams between 2 nodes");
+      expect(layout.ariaLabel).toBe("Relationship graph showing 2 streams between 4 nodes");
     });
   });
 });
@@ -146,16 +145,17 @@ describe("RecentStreamsGraph component", () => {
   ];
 
   describe("rendering", () => {
-    it("renders graph container with role img", () => {
+    it("renders graph container with role group", () => {
       render(<RecentStreamsGraph streams={mockStreams} />);
-      const container = screen.getByRole("img");
+      const container = screen.getByRole("group", { name: /Relationship graph/i });
       expect(container).toBeInTheDocument();
     });
 
-    it("renders SVG element with aria-hidden true", () => {
+    it("renders SVG element without hiding interactive nodes from assistive technology", () => {
       const { container } = render(<RecentStreamsGraph streams={mockStreams} />);
       const svg = container.querySelector("svg");
-      expect(svg).toHaveAttribute("aria-hidden", "true");
+      expect(svg).toBeInTheDocument();
+      expect(svg).not.toHaveAttribute("aria-hidden", "true");
     });
 
     it("renders accessible list for screen readers", () => {
@@ -188,74 +188,74 @@ describe("RecentStreamsGraph component", () => {
   });
 
   describe("keyboard navigation", () => {
-    // TODO(ci): re-enable — tests target an older RecentStreamsGraph API (single 12-node cap, node buttons outside role=img); component and tests diverged in #2155
-    it.skip("allows node selection with Enter key", async () => {
+    it("allows node selection with Enter key", async () => {
       const user = userEvent.setup();
       render(<RecentStreamsGraph streams={mockStreams} />);
-      
-      const nodes = screen.getAllByRole("button");
-      await user.click(nodes[0]);
+
+      const graph = screen.getByRole("group", { name: /Relationship graph/i });
+      const nodes = within(graph).getAllByRole("button");
+      nodes[0].focus();
       await user.keyboard("{Enter}");
-      
+
       expect(nodes[0]).toHaveClass("selected");
     });
 
-    // TODO(ci): re-enable — tests target an older RecentStreamsGraph API (single 12-node cap, node buttons outside role=img); component and tests diverged in #2155
-    it.skip("allows node selection with Space key", async () => {
+    it("allows node selection with Space key", async () => {
       const user = userEvent.setup();
       render(<RecentStreamsGraph streams={mockStreams} />);
-      
-      const nodes = screen.getAllByRole("button");
-      await user.click(nodes[0]);
+
+      const graph = screen.getByRole("group", { name: /Relationship graph/i });
+      const nodes = within(graph).getAllByRole("button");
+      nodes[0].focus();
       await user.keyboard(" ");
-      
+
       expect(nodes[0]).toHaveClass("selected");
     });
 
-    // TODO(ci): re-enable — tests target an older RecentStreamsGraph API (single 12-node cap, node buttons outside role=img); component and tests diverged in #2155
-    it.skip("deselects node with Escape key", async () => {
+    it("deselects node with Escape key", async () => {
       const user = userEvent.setup();
       render(<RecentStreamsGraph streams={mockStreams} />);
-      
-      const nodes = screen.getAllByRole("button");
+
+      const graph = screen.getByRole("group", { name: /Relationship graph/i });
+      const nodes = within(graph).getAllByRole("button");
       await user.click(nodes[0]);
       await user.keyboard("{Escape}");
-      
+
       expect(nodes[0]).not.toHaveClass("selected");
     });
   });
 
   describe("node interaction", () => {
-    // TODO(ci): re-enable — tests target an older RecentStreamsGraph API (single 12-node cap, node buttons outside role=img); component and tests diverged in #2155
-    it.skip("selects node on click", async () => {
+    it("selects node on click", async () => {
       const user = userEvent.setup();
       render(<RecentStreamsGraph streams={mockStreams} />);
-      
-      const nodes = screen.getAllByRole("button");
+
+      const graph = screen.getByRole("group", { name: /Relationship graph/i });
+      const nodes = within(graph).getAllByRole("button");
       await user.click(nodes[0]);
-      
+
       expect(nodes[0]).toHaveClass("selected");
     });
 
-    // TODO(ci): re-enable — tests target an older RecentStreamsGraph API (single 12-node cap, node buttons outside role=img); component and tests diverged in #2155
-    it.skip("toggles selection on second click", async () => {
+    it("toggles selection on second click", async () => {
       const user = userEvent.setup();
       render(<RecentStreamsGraph streams={mockStreams} />);
-      
-      const nodes = screen.getAllByRole("button");
+
+      const graph = screen.getByRole("group", { name: /Relationship graph/i });
+      const nodes = within(graph).getAllByRole("button");
       await user.click(nodes[0]);
       await user.click(nodes[0]);
-      
+
       expect(nodes[0]).not.toHaveClass("selected");
     });
   });
 
   describe("accessibility", () => {
-    // TODO(ci): re-enable — tests target an older RecentStreamsGraph API (single 12-node cap, node buttons outside role=img); component and tests diverged in #2155
-    it.skip("provides aria-label for each node", () => {
+    it("provides aria-label for each node", () => {
       render(<RecentStreamsGraph streams={mockStreams} />);
-      const nodes = screen.getAllByRole("button");
-      
+      const graph = screen.getByRole("group", { name: /Relationship graph/i });
+      const nodes = within(graph).getAllByRole("button");
+
       nodes.forEach((node) => {
         expect(node).toHaveAttribute("aria-label");
         const label = node.getAttribute("aria-label");
@@ -263,12 +263,12 @@ describe("RecentStreamsGraph component", () => {
       });
     });
 
-    // TODO(ci): re-enable — tests target an older RecentStreamsGraph API (single 12-node cap, node buttons outside role=img); component and tests diverged in #2155
-    it.skip("includes cumulative amount in node aria-label", () => {
+    it("includes cumulative amount in node aria-label", () => {
       render(<RecentStreamsGraph streams={mockStreams} />);
-      const nodes = screen.getAllByRole("button");
-      
-      const recipientNode = nodes.find((n) => 
+      const graph = screen.getByRole("group", { name: /Relationship graph/i });
+      const nodes = within(graph).getAllByRole("button");
+
+      const recipientNode = nodes.find((n) =>
         n.getAttribute("aria-label")?.includes("Recipient")
       );
       expect(recipientNode?.getAttribute("aria-label")).toMatch(/cumulative:/);
@@ -276,15 +276,20 @@ describe("RecentStreamsGraph component", () => {
 
     it("provides aria-label for graph container", () => {
       render(<RecentStreamsGraph streams={mockStreams} />);
-      const container = screen.getByRole("img");
+      const container = screen.getByRole("group", { name: /Relationship graph/i });
       expect(container).toHaveAttribute("aria-label");
       expect(container.getAttribute("aria-label")).toContain("Relationship graph");
+    });
+
+    it("has no axe accessibility violations", async () => {
+      const { container } = render(<RecentStreamsGraph streams={mockStreams} />);
+      const results = await axe(container);
+      expect(results.violations).toEqual([]);
     });
   });
 
   describe("edge cases", () => {
-    // TODO(ci): re-enable — tests target an older RecentStreamsGraph API (single 12-node cap, node buttons outside role=img); component and tests diverged in #2155
-    it.skip("handles 200 streams with node capping", () => {
+    it("handles 200 streams with node capping", () => {
       const largeStreams: Stream[] = Array.from({ length: 200 }, (_, i) => ({
         ...mockStreams[0],
         id: String(i),
