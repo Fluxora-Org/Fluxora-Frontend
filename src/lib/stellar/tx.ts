@@ -750,15 +750,34 @@ async function executeInvocation(
     );
   }
 
-  if (submitResponse.status === "ERROR") {
-    throw new TransactionError(
-      "rpc",
-      "Soroban RPC rejected the transaction.",
-      {},
-      "rpc.submission_rejected",
-      {},
-      submitResponse.errorResult?.toXDR("base64") || "unknown error",
-    );
+  switch (submitResponse.status) {
+    case "ERROR":
+      throw new TransactionError(
+        "rpc",
+        "Soroban RPC rejected the transaction.",
+        {},
+        "rpc.submission_rejected",
+        {},
+        submitResponse.errorResult?.toXDR("base64") || "unknown error",
+      );
+    case "TRY_AGAIN_LATER":
+      throw new TransactionError(
+        "rpc",
+        "The network is busy and did not accept the transaction. Try again in a moment.",
+        { retryable: true },
+      );
+    case "DUPLICATE":
+      logger.debug("Soroban RPC reported a duplicate transaction; polling for confirmation.", {
+        hash: submitResponse.hash,
+      });
+      break;
+    case "PENDING":
+      break;
+    default:
+      throw new TransactionError(
+        "rpc",
+        `Unexpected transaction submission status: ${String(submitResponse.status)}.`,
+      );
   }
 
   // 7. Poll for confirmation status

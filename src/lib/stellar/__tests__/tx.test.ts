@@ -127,12 +127,79 @@ describe("Soroban transaction layer (tx.ts)", () => {
     expect(serverInstance.simulateTransaction).toHaveBeenCalled();
     expect(freighter.signTransaction).toHaveBeenCalled();
     expect(serverInstance.sendTransaction).toHaveBeenCalled();
+    expect(serverInstance.getTransaction).toHaveBeenCalledWith("mock_tx_hash");
 
     // Default cliffTime defaults to startTime (100)
     expect(callSpy).toHaveBeenCalledTimes(1);
     const callArgs = callSpy.mock.calls[0];
     expect(callArgs[0]).toBe("create_stream");
     expect(callArgs[6].u64().toString()).toBe("100");
+  });
+
+  it("fails fast with a retryable error when RPC returns TRY_AGAIN_LATER", async () => {
+    serverInstance.sendTransaction.mockResolvedValue({
+      status: "TRY_AGAIN_LATER",
+      hash: "busy_tx_hash",
+    });
+
+    await expect(
+      createStream(mockAddress, mockAddress, "1000", 100, 1000),
+    ).rejects.toMatchObject({
+      name: "TransactionError",
+      type: "rpc",
+      message: "The network is busy and did not accept the transaction. Try again in a moment.",
+      details: { retryable: true },
+    });
+    expect(serverInstance.getTransaction).not.toHaveBeenCalled();
+  });
+
+  it("polls for confirmation when RPC returns DUPLICATE", async () => {
+    serverInstance.sendTransaction.mockResolvedValue({
+      status: "DUPLICATE",
+      hash: "duplicate_tx_hash",
+    });
+    serverInstance.getTransaction.mockResolvedValue({
+      status: "SUCCESS",
+      txHash: "duplicate_tx_hash",
+    });
+
+    const result = await createStream(mockAddress, mockAddress, "1000", 100, 1000);
+
+    expect(result.status).toBe("SUCCESS");
+    expect(serverInstance.getTransaction).toHaveBeenCalledWith("duplicate_tx_hash");
+  });
+
+  it("preserves the RPC rejection error when submission returns ERROR", async () => {
+    serverInstance.sendTransaction.mockResolvedValue({
+      status: "ERROR",
+      hash: "rejected_tx_hash",
+      errorResult: { toXDR: () => "submission_error_xdr" },
+    });
+
+    await expect(
+      createStream(mockAddress, mockAddress, "1000", 100, 1000),
+    ).rejects.toMatchObject({
+      type: "rpc",
+      code: "rpc.submission_rejected",
+      message: "Soroban RPC rejected the transaction.",
+      detail: "submission_error_xdr",
+    });
+    expect(serverInstance.getTransaction).not.toHaveBeenCalled();
+  });
+
+  it("rejects unknown submission statuses without polling", async () => {
+    serverInstance.sendTransaction.mockResolvedValue({
+      status: "FUTURE_STATUS",
+      hash: "unknown_status_hash",
+    });
+
+    await expect(
+      createStream(mockAddress, mockAddress, "1000", 100, 1000),
+    ).rejects.toMatchObject({
+      type: "rpc",
+      message: "Unexpected transaction submission status: FUTURE_STATUS.",
+    });
+    expect(serverInstance.getTransaction).not.toHaveBeenCalled();
   });
 
   it("should pass the cliff time argument correctly when provided within the window", async () => {
