@@ -386,4 +386,159 @@ describe.each<FormMode>(['wizard', 'advanced'])('CreateStreamModal validation (%
       expect(recipientContainer?.classList.contains('input-container--error')).toBe(true);
     });
   });
+
+  /**
+   * Strict numeric parsing for accrual rate and duration (parity with CSV path)
+   */
+  describe('Strict numeric parsing for rate and duration', () => {
+    const prepareRateSchedule = (container: HTMLElement, deposit = '100') => {
+      if (mode === 'wizard') {
+        const recipientInput = container.querySelector('#create-stream-recipient') as HTMLInputElement;
+        fireEvent.change(recipientInput, { target: { value: VALID_STELLAR } });
+        const depositInput = container.querySelector('#create-stream-deposit') as HTMLInputElement;
+        fireEvent.change(depositInput, { target: { value: deposit } });
+        fireEvent.click(within(container).getByRole('button', { name: /^next$/i }));
+      } else {
+        const recipientInput = container.querySelector('#create-stream-recipient') as HTMLInputElement;
+        fireEvent.change(recipientInput, { target: { value: VALID_STELLAR } });
+        const depositInput = container.querySelector('#create-stream-deposit') as HTMLInputElement;
+        fireEvent.change(depositInput, { target: { value: deposit } });
+      }
+    };
+
+    it.each(['10abc', '1.2.3', '1e3', '1,2'])(
+      'rejects malformed accrual rate "%s" and blocks submission',
+      (invalidRate) => {
+        const { container } = renderModal(mode);
+        prepareRateSchedule(container);
+
+        const accrualInput = container.querySelector(rateIds.accrualRate) as HTMLInputElement;
+        fireEvent.change(accrualInput, { target: { value: invalidRate } });
+        fireEvent.blur(accrualInput);
+
+        const accrualContainer = accrualInput.closest('.input-container');
+        expect(accrualContainer?.classList.contains('input-container--error')).toBe(true);
+        expect(accrualContainer?.classList.contains('input-container--success')).toBe(false);
+        expect(container.querySelector(`${rateIds.accrualRate}-error`)?.textContent).toContain(
+          'Stream rate must be a positive number.',
+        );
+
+        // Required deposit preview must not fabricate a non-zero amount from malformed text
+        expect(within(container).getByText('0.00 USDC')).toBeInTheDocument();
+
+        // Attempting to proceed must stay blocked on validation
+        fireEvent.click(getPrimaryActionButton(container, mode));
+        expect(container.querySelector(rateIds.accrualRate)).not.toBeNull();
+        expect(accrualInput.closest('.input-container')?.classList.contains('input-container--error')).toBe(true);
+      },
+    );
+
+    it.each(['10abc', '1.2.3', '1e3', '1,2'])(
+      'rejects malformed duration "%s" and blocks submission',
+      (invalidDuration) => {
+        const { container } = renderModal(mode);
+        prepareRateSchedule(container);
+
+        const durationInput = container.querySelector(rateIds.duration) as HTMLInputElement;
+        fireEvent.change(durationInput, { target: { value: invalidDuration } });
+        fireEvent.blur(durationInput);
+
+        const durationContainer = durationInput.closest('.input-container');
+        expect(durationContainer?.classList.contains('input-container--error')).toBe(true);
+        expect(durationContainer?.classList.contains('input-container--success')).toBe(false);
+        expect(container.querySelector(`${rateIds.duration}-error`)?.textContent).toContain(
+          'Duration must be a positive number.',
+        );
+
+        expect(within(container).getByText('0.00 USDC')).toBeInTheDocument();
+
+        fireEvent.click(getPrimaryActionButton(container, mode));
+        expect(container.querySelector(rateIds.duration)).not.toBeNull();
+        expect(durationInput.closest('.input-container')?.classList.contains('input-container--error')).toBe(true);
+      },
+    );
+
+    it.each(['1.5', '0.5'])(
+      'rejects fractional duration "%s" days with a whole-days message',
+      (fractionalDuration) => {
+        const { container } = renderModal(mode);
+        prepareRateSchedule(container);
+
+        const durationInput = container.querySelector(rateIds.duration) as HTMLInputElement;
+        fireEvent.change(durationInput, { target: { value: fractionalDuration } });
+        fireEvent.blur(durationInput);
+
+        const durationContainer = durationInput.closest('.input-container');
+        expect(durationContainer?.classList.contains('input-container--error')).toBe(true);
+        expect(durationContainer?.classList.contains('input-container--success')).toBe(false);
+        expect(container.querySelector(`${rateIds.duration}-error`)?.textContent).toContain(
+          'Duration must be a whole number of days.',
+        );
+
+        fireEvent.click(getPrimaryActionButton(container, mode));
+        expect(container.querySelector(rateIds.duration)).not.toBeNull();
+        expect(durationInput.closest('.input-container')?.classList.contains('input-container--error')).toBe(true);
+      },
+    );
+
+    it('accepts thousands-separated "1,000" rate and calculates matching required deposit', () => {
+      const { container } = renderModal(mode);
+      prepareRateSchedule(container);
+
+      const accrualInput = container.querySelector(rateIds.accrualRate) as HTMLInputElement;
+      const durationInput = container.querySelector(rateIds.duration) as HTMLInputElement;
+
+      fireEvent.change(accrualInput, { target: { value: '1,000' } });
+      fireEvent.blur(accrualInput);
+      fireEvent.change(durationInput, { target: { value: '2' } });
+      fireEvent.blur(durationInput);
+
+      expect(accrualInput.closest('.input-container')?.classList.contains('input-container--error')).toBe(false);
+      expect(accrualInput.closest('.input-container')?.classList.contains('input-container--success')).toBe(true);
+      expect(durationInput.closest('.input-container')?.classList.contains('input-container--success')).toBe(true);
+
+      // Required deposit uses the same strict parser as validation (1,000 * 2 = 2000.00, not 2.00 or 0.00)
+      expect(within(container).getByText('2000.00 USDC')).toBeInTheDocument();
+    });
+
+    it('rejects thousands-separated rate above the maximum bound ("100,001")', () => {
+      const { container } = renderModal(mode);
+      prepareRateSchedule(container);
+
+      const accrualInput = container.querySelector(rateIds.accrualRate) as HTMLInputElement;
+      fireEvent.change(accrualInput, { target: { value: '100,001' } });
+      fireEvent.blur(accrualInput);
+
+      expect(accrualInput.closest('.input-container')?.classList.contains('input-container--error')).toBe(true);
+      expect(container.querySelector(`${rateIds.accrualRate}-error`)?.textContent).toContain(
+        '100,000 USDC/day or less.',
+      );
+    });
+
+    it('keeps review deposit aligned with validated thousands-separated duration ("1,000" days)', () => {
+      const { container } = renderModal(mode);
+      prepareRateSchedule(container, '100');
+
+      const accrualInput = container.querySelector(rateIds.accrualRate) as HTMLInputElement;
+      const durationInput = container.querySelector(rateIds.duration) as HTMLInputElement;
+
+      fireEvent.change(accrualInput, { target: { value: '0.1' } });
+      fireEvent.blur(accrualInput);
+      fireEvent.change(durationInput, { target: { value: '1,000' } });
+      fireEvent.blur(durationInput);
+
+      expect(accrualInput.closest('.input-container')?.classList.contains('input-container--success')).toBe(true);
+      expect(durationInput.closest('.input-container')?.classList.contains('input-container--success')).toBe(true);
+      expect(within(container).getByText('100.00 USDC')).toBeInTheDocument();
+
+      if (mode === 'wizard') {
+        fireEvent.click(getPrimaryActionButton(container, mode));
+      }
+
+      const reviewAmount = container.querySelector('.review-card-amount');
+      expect(reviewAmount?.textContent).toContain('100.00');
+      expect(within(container).getByText('0.1 USDC per day')).toBeInTheDocument();
+      expect(within(container).getByText('1,000 days')).toBeInTheDocument();
+    });
+  });
 });

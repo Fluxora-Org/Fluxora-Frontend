@@ -70,6 +70,8 @@ export function setBackendSessionToken(token: string | null): void {
 export function getBackendSessionToken(): string | null {
   return backendSessionToken;
 }
+
+import {
   adaptBackendStreamDetail,
   adaptBackendStreamsPage,
   parseBackendEnvelope,
@@ -78,8 +80,6 @@ export function getBackendSessionToken(): string | null {
 } from "./backendStream";
 
 export type { StreamsPage };
-
-const DEFAULT_BASE_URL = "http://localhost:3000";
 
 interface ServiceEnv {
   baseUrl: string;
@@ -111,23 +111,11 @@ export interface StreamsPageParams {
   /** Opaque cursor from a previous page's `nextCursor`; omit for page 1. */
   cursor?: string | null;
   /** Backend status value (lowercase, e.g. `"active"`). */
-  status?: string;
+  status?: StreamStatus | "All" | string;
   /** Treasury wallet that created the streams. */
   sender?: string;
   recipient?: string;
   includeTotal?: boolean;
-}
-
-/**
- * A single cursor-paged slice of the streams list. `hasMore` mirrors the
- * backend's `has_more`, `nextCursor` its `next_cursor` (`null` when the list
- * is exhausted), and `total` the optional `include_total` count.
- */
-export interface StreamsPage {
-  streams: StreamRecord[];
-  hasMore: boolean;
-  nextCursor: string | null;
-  total?: number;
 }
 
 /**
@@ -467,23 +455,12 @@ function mergeRequestHeaders(
  *   or HTTP / shape errors.
  * @throws {DOMException} With `name === "AbortError"` if caller aborts.
  */
-export async function fetchJson<T>(
 async function fetchWithPolicy(
   path: string,
   init?: RequestInit,
   options: FetchJsonOptions = {},
-): Promise<Response> {
-async function fetchJsonWithMetadata<T>(
-  path: string,
-  init?: RequestInit,
-  options: FetchJsonOptions = {},
   allowNotModified = false,
-): Promise<FetchJsonMetadata<T>> {
-async function fetchRawJson(
-  path: string,
-  init?: RequestInit,
-  options: FetchJsonOptions = {},
-): Promise<unknown> {
+): Promise<Response> {
   const {
     baseUrl,
     fetchMaxRetries,
@@ -584,24 +561,20 @@ async function fetchRawJson(
 
       let response: Response;
       try {
+        const writeFence = getActiveWriteFencePin();
+        const headers = mergeRequestHeaders(init?.headers, sessionToken);
+        headers[ACCEPT_VERSION_HEADER] = REQUESTED_API_VERSION;
+        if (writeFence) {
+          headers[WRITE_FENCE_HEADER] = writeFence;
+        }
         response = await waitWithAbort(
           fetch(url, {
             ...init,
             signal: attemptController.signal,
-            headers: mergeRequestHeaders(init?.headers, sessionToken),
+            headers,
           }),
           attemptController.signal,
         );
-        const writeFence = getActiveWriteFencePin();
-        response = await fetch(url, {
-          ...init,
-          signal: effectiveSignal,
-          headers: {
-            Accept: "application/json",
-            [ACCEPT_VERSION_HEADER]: REQUESTED_API_VERSION,
-            ...(init?.headers ?? {}),
-          },
-        });
         // Negotiation / deprecation diagnostics; never throws.
         inspectApiResponseHeaders(path, response);
       } catch (error) {
@@ -697,6 +670,7 @@ async function fetchRawJson(
           }
           clearSession();
         }
+      }
 
       if (!response.ok && !(allowNotModified && response.status === 304)) {
         const rawBody = await response.text().catch(() => "");
@@ -732,9 +706,6 @@ async function fetchRawJson(
             unavailablePhase.trim(),
           );
         }
-        // HTTP errors (4xx / 5xx) are not transient — propagate immediately.
-        throw new StreamsServiceError(
-          `Streams service responded with ${response.status} ${response.statusText}`.trim(),
         const retryAfterMs = parseRetryAfterMs(
           response.headers?.get?.("retry-after") ??
             response.headers?.get?.("Retry-After"),
@@ -802,49 +773,7 @@ async function fetchRawJson(
         throw httpError;
       }
 
-      if (response.status === 304) {
-        return { data: undefined as T, status: response.status, headers: response.headers };
-      }
-
-      let payload: unknown;
-      try {
-        payload = await waitWithAbort(response.json(), sessionSignal);
-      } catch (error) {
-        if (
-          sessionSignal.aborted ||
-          ((error instanceof DOMException || error instanceof Error) &&
-            error.name === "AbortError")
-        ) {
-          throw new DOMException("Aborted", "AbortError");
-        }
-      try {
-        return await response.json();
-      } catch {
-        // Shape errors are not transient — propagate immediately.
-        throw new StreamsServiceError(
-          "Streams service returned a non-JSON payload",
-          "shape",
-        );
-      }
-
-      if (sessionSignal.aborted) {
-        throw new DOMException("Aborted", "AbortError");
-      }
-
-      if (!payload || typeof payload !== "object" || !("data" in payload)) {
-        throw new StreamsServiceError(
-          "Streams service returned an unexpected payload shape",
-          "shape",
-        );
-      }
-
-      return (payload as { data: T }).data;
       return response;
-      return {
-        data: (payload as { data: T }).data,
-        status: response.status,
-        headers: response.headers,
-      };
     }
   } finally {
     if (timerId !== undefined) {
@@ -856,13 +785,33 @@ async function fetchRawJson(
   }
 }
 
-
-async function fetchJson<T>(
+async function fetchRawJson(
   path: string,
   init?: RequestInit,
   options: FetchJsonOptions = {},
-): Promise<T> {
+): Promise<unknown> {
   const response = await fetchWithPolicy(path, init, options);
+  try {
+    return await response.json();
+  } catch {
+    // Shape errors are not transient — propagate immediately.
+    throw new StreamsServiceError(
+      "Streams service returned a non-JSON payload",
+      "shape",
+    );
+  }
+}
+
+async function fetchJsonWithMetadata<T>(
+  path: string,
+  init?: RequestInit,
+  options: FetchJsonOptions = {},
+  allowNotModified = false,
+): Promise<FetchJsonMetadata<T>> {
+  const response = await fetchWithPolicy(path, init, options, allowNotModified);
+  if (response.status === 304) {
+    return { data: undefined as T, status: response.status, headers: response.headers };
+  }
 
   let payload: unknown;
   try {
@@ -874,7 +823,6 @@ async function fetchJson<T>(
       "shape",
     );
   }
-  const payload = await fetchRawJson(path, init, options);
 
   if (!payload || typeof payload !== "object" || !("data" in payload)) {
     throw new StreamsServiceError(
@@ -883,9 +831,18 @@ async function fetchJson<T>(
     );
   }
 
-  return (payload as { data: T }).data;
+  return {
+    data: (payload as { data: T }).data,
+    status: response.status,
+    headers: response.headers,
+  };
 }
 
+export async function fetchJson<T>(
+  path: string,
+  init?: RequestInit,
+  options: FetchJsonOptions = {},
+): Promise<T> {
   const response = await fetchJsonWithMetadata<T>(path, init, options);
   return response.data;
 }
@@ -1079,35 +1036,6 @@ function validateStreamEntry(raw: unknown, path: string): StreamRecord {
 }
 
 /**
- * Validates a cursor-paged list envelope (`{ streams, has_more, next_cursor,
- * total? }`) returned by the backend list endpoint. The stream rows reuse the
- * same schema as {@link validateStreamEntries}; the pagination fields are read
- * tolerantly so a backend that omits `has_more` still yields a usable page.
- */
-function validateStreamsPage(raw: unknown, path: string): StreamsPage {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
-    throw shapeError(path, "expected a page object", [
-      `expected a page object, received ${describeValue(raw)}`,
-    ]);
-  }
-
-  const source = raw as Record<string, unknown>;
-  const streams = validateStreamEntries(source.streams, path);
-  const nextCursor =
-    typeof source.next_cursor === "string" && source.next_cursor.length > 0
-      ? source.next_cursor
-      : null;
-  const hasMore =
-    typeof source.has_more === "boolean" ? source.has_more : nextCursor !== null;
-  const total =
-    typeof source.total === "number" && Number.isFinite(source.total)
-      ? source.total
-      : undefined;
-
-  return { streams, hasMore, nextCursor, total };
-}
-
-/**
  * Serves a deterministic page from the seeded records in mock mode. The cursor
  * is the numeric offset of the next row, so repeated reads stay stable without
  * a backend.
@@ -1161,22 +1089,6 @@ function applyStreamFilters(
   });
 }
 
-function buildStreamsQuery(filters?: StreamsFilters): string {
-  if (!filters) return "";
-  const params = new URLSearchParams();
-  if (filters.status && filters.status !== "All") {
-    params.set("status", filters.status);
-  }
-  if (filters.recipient) {
-    params.set("recipient", filters.recipient);
-  }
-  if (filters.treasury) {
-    params.set("treasury", filters.treasury);
-  }
-  const query = params.toString();
-  return query ? `?${query}` : "";
-}
-
 /**
  * Fetch the treasury overview metrics (active stream count, total streaming
  * volume, withdrawable balance) used on the dashboard. When
@@ -1204,11 +1116,19 @@ export async function getTreasuryMetrics(
  * @param options - Timeout, cancellation signal, and retry configuration.
  */
 export async function getStreamsPage(
-  filters?: StreamsFilters,
+  params: StreamsPageParams & StreamsFilters = {},
   options?: StreamsRequestOptions,
 ): Promise<StreamsPage> {
   if (isMockMode()) {
-    const streams = applyStreamFilters(seededStreamRecords, filters);
+    if (
+      params.limit !== undefined ||
+      params.cursor !== undefined ||
+      params.sender !== undefined ||
+      params.includeTotal !== undefined
+    ) {
+      return mockStreamsPage(params);
+    }
+    const streams = applyStreamFilters(seededStreamRecords, params);
     return {
       streams,
       hasMore: false,
@@ -1216,7 +1136,21 @@ export async function getStreamsPage(
       total: streams.length,
     };
   }
-  const path = `/api/streams${buildStreamsQuery(filters)}`;
+
+  const search = new URLSearchParams();
+  if (params.limit !== undefined && Number.isFinite(params.limit)) {
+    search.set("limit", String(params.limit));
+  }
+  if (params.cursor) search.set("cursor", params.cursor);
+  if (params.status && params.status !== "All") search.set("status", params.status);
+  if (params.sender) search.set("sender", params.sender);
+  if (params.recipient) search.set("recipient", params.recipient);
+  if (params.treasury) search.set("treasury", params.treasury);
+  if (params.period) search.set("period", params.period);
+  if (params.includeTotal) search.set("include_total", "true");
+
+  const query = search.toString();
+  const path = `/api/streams${query ? `?${query}` : ""}`;
   const envelope = await fetchBackendEnvelope(path, undefined, options);
   const adapted = adaptBackendStreamsPage(envelope.data, envelope.meta);
   if (!adapted.ok) {
@@ -1482,43 +1416,6 @@ export async function createStreamRecord(
     if (timer) clearTimeout(timer);
     if (options.signal) options.signal.removeEventListener("abort", onAbort);
   }
-}
-
-/**
- * Fetch a single cursor-paged slice of the streams list. This is the paginated
- * counterpart of {@link getStreams}: it forwards `limit`, `cursor`, `status`,
- * `sender` and `recipient` to the backend list endpoint and reads the
- * `has_more` / `next_cursor` / `total` envelope.
- *
- * Cursors are scope-bound: a cursor issued for one set of filters is rejected
- * by the backend (HTTP 400) if reused with different filters. Callers must
- * reset to page 1 (omit `cursor`) whenever the filters change.
- *
- * @param params - Page size, cursor, and filter values.
- * @param options - Timeout, cancellation signal, and retry configuration.
- */
-export async function getStreamsPage(
-  params: StreamsPageParams = {},
-  options?: StreamsRequestOptions,
-): Promise<StreamsPage> {
-  if (isMockMode()) {
-    return mockStreamsPage(params);
-  }
-
-  const search = new URLSearchParams();
-  if (params.limit !== undefined && Number.isFinite(params.limit)) {
-    search.set("limit", String(params.limit));
-  }
-  if (params.cursor) search.set("cursor", params.cursor);
-  if (params.status) search.set("status", params.status);
-  if (params.sender) search.set("sender", params.sender);
-  if (params.recipient) search.set("recipient", params.recipient);
-  if (params.includeTotal) search.set("include_total", "true");
-
-  const query = search.toString();
-  const path = `/api/streams${query ? `?${query}` : ""}`;
-  const raw = await fetchJson<unknown>(path, undefined, options);
-  return validateStreamsPage(raw, path);
 }
 
 /**

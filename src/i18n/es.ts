@@ -129,6 +129,7 @@ export const es: Partial<TranslationCatalog> = {
 
   // Validation (subset)
   "createStream.validation.ratePositive": "La tasa del flujo debe ser un número positivo.",
+  "createStream.validation.durationWhole": "La duración debe ser un número entero de días.",
   "createStream.validation.recipientRequired": "El destinatario es obligatorio.",
   "createStream.validation.recipientInvalid":
     "Introduzca una dirección Stellar válida (empieza por G, 56 caracteres).",

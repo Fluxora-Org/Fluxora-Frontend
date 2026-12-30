@@ -58,6 +58,14 @@ export type PluralizableKey = {
  */
 export type TranslationParams = Record<string, string | number>;
 
+/**
+ * Translation function signature returned by {@link useI18n}.
+ */
+export type TranslateFn = (
+  key: TranslationKey | PluralizableKey,
+  params?: TranslationParams,
+) => string;
+
 export interface I18nContextType {
   /** The current active locale. */
   locale: Locale;
@@ -67,7 +75,7 @@ export interface I18nContextType {
    * escapes text content automatically when t() output is used as a JSX text
    * child, which is the only supported rendering contract.
    */
-  t: (key: TranslationKey | PluralizableKey, params?: TranslationParams) => string;
+  t: TranslateFn;
   /** Changes the active locale. */
   changeLocale: (locale: Locale) => void;
 }
@@ -148,8 +156,6 @@ function getCatalog(locale: Locale): TranslationCatalog {
   }
 }
 
-/** localStorage key used to persist the user-selected locale. */
-export const LOCALE_STORAGE_KEY = "fluxora:locale";
 const pluralRulesByLocale = new Map<string, Intl.PluralRules>();
 
 function isLocale(value: unknown): value is Locale {
@@ -223,10 +229,6 @@ export function translate(
   candidateKeys.push(key);
 
   // Get value from current catalog, fallback to English catalog, and finally to the key itself
-  const catalogRecord = catalog as Record<string, string | undefined>;
-  const fallbackRecord = fallbackCatalog as Record<string, string | undefined>;
-  const value: string | undefined = catalogRecord[resolvedKey] || fallbackRecord[resolvedKey];
-  if (!value) {
   let resolvedKey: string = key;
   let value: string | undefined;
   for (const candidateKey of candidateKeys) {
@@ -311,30 +313,15 @@ export function I18nProvider({ children, defaultLocale = "en" }: I18nProviderPro
     return () => window.removeEventListener("storage", handleStorage);
   }, []);
 
-  // Active catalog selection
-  const catalog: TranslationCatalog = (() => {
-    switch (locale) {
-      case "zx":
-        return createPseudoLocale(en);
-      case "es":
-        return { ...en, ...es } as TranslationCatalog;
-      default:
-        return en;
-    }
-  })();
-
-  const t = (key: TranslationKey | PluralizableKey, params?: TranslationParams): string => {
-    return translate(catalog, en, key, params, locale);
-  };
   // Active catalog selection. Memoised so the pseudo-locale transform / Spanish
   // spread runs only when the locale actually changes.
   const catalog = useMemo<TranslationCatalog>(() => getCatalog(locale), [locale]);
 
-  const t = useCallback(
+  const t = useCallback<TranslateFn>(
     (key: TranslationKey | PluralizableKey, params?: TranslationParams): string => {
-      return translate(catalog, en, key, params);
+      return translate(catalog, en, key, params, locale);
     },
-    [catalog],
+    [catalog, locale],
   );
 
   const changeLocale = useCallback((newLocale: Locale) => {
