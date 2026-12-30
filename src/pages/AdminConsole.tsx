@@ -11,6 +11,7 @@ import {
   ConfirmModal,
   type TransactionStatus,
 } from "../components/common/ConfirmModal";
+import { StreamExportPanel } from "../components/admin/StreamExportPanel";
 import { useAdminSession } from "../context/AdminSessionContext";
 import { useI18n } from "../i18n";
 import {
@@ -581,6 +582,8 @@ export default function AdminConsole() {
           )}
         </div>
       )}
+
+      {!loading && <StreamExportPanel />}
 
       {modalCopy && (
         <ConfirmModal
