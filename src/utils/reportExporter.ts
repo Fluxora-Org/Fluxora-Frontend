@@ -1,5 +1,8 @@
 import type { Stream } from "../components/treasuryOverviewPage/Stream";
 import type { Field, Grouping } from "../components/treasuryOverviewPage/ReportBuilderPanel";
+import { escapeCsvCell, triggerBlobDownload } from "./csvEscape";
+
+export { escapeCsvCell };
 
 const FIELD_LABELS: Record<Field, string> = {
   name: "Name",
@@ -112,14 +115,6 @@ export function groupStreams(
   return order.map((key) => [key, groups.get(key)!]);
 }
 
-function escapeCsvCell(value: string): string {
-  const safeValue = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
-  if (/[",\n\r]/.test(safeValue)) {
-    return `"${safeValue.replace(/"/g, '""')}"`;
-  }
-  return safeValue;
-}
-
 function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (character) => ({
     "&": "&amp;",
@@ -172,17 +167,6 @@ export function buildReportCSV(
   }
 
   return lines.join("\n");
-}
-
-function triggerBlobDownload(blob: Blob, fileName: string): void {
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = fileName;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 /** Downloads the report as a CSV file. */
