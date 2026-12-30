@@ -62,6 +62,7 @@ export interface TransactionErrorDetails {
   category?: ContractErrorCategory;
   code?: string;
   retryable?: boolean;
+  txHash?: string;
 }
 
 /**
@@ -86,19 +87,10 @@ export class TransactionError extends Error {
   ) {
     super(message);
     this.name = "TransactionError";
+    this.txHash = details.txHash;
     if (detail !== undefined) {
       logger.error("Transaction error", { type, code, message, detail });
     }
-    public details: {
-      category?: ContractErrorCategory;
-      code?: string;
-      retryable?: boolean;
-      txHash?: string;
-    } = {},
-  ) {
-    super(message);
-    this.name = "TransactionError";
-    this.txHash = details.txHash;
   }
 }
 

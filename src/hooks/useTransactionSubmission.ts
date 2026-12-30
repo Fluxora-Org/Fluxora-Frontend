@@ -351,8 +351,7 @@ export function useTransactionSubmission(
       // @ts-expect-error ES2022 ErrorOptions ({ cause }) is supported at runtime; tsconfig lib is ES2020.
       throw new Error(message, { cause: err });
     }
-  }, [clearPendingTx, formatError, params, poll, reconcileAndResume, submit]);
-  }, [clearPendingTx, params, poll, reconcileAndResume, stopTracking, submit]);
+  }, [clearPendingTx, formatError, params, poll, reconcileAndResume, stopTracking, submit]);
 
   return {
     status,

@@ -131,6 +131,7 @@ export const en = {
   "createStream.validation.ratePositive": "Stream rate must be a positive number.",
   "createStream.validation.rateMax": "Stream rate must be {max} USDC/day or less.",
   "createStream.validation.durationPositive": "Duration must be a positive number.",
+  "createStream.validation.durationWhole": "Duration must be a whole number of days.",
   "createStream.validation.durationMin": "Duration must be at least {min} day.",
   "createStream.validation.durationMax": "Duration must be {max} days or less.",
   "createStream.validation.recipientRequired": "Recipient is required.",

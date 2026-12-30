@@ -154,19 +154,6 @@ export function stripBom(text: string): string {
 const CSV_NUMBER_PATTERN = /^(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?$/;
 
 /**
- * Parses a numeric CSV value by stripping thousands-separator commas first.
- * Returns NaN for empty, whitespace-only, or non-numeric input.
- *
- * Only accepts well-formed decimal numbers (optional thousands separators in
- * the right places). Trailing characters, multiple dots, and misplaced commas
- * are rejected so malformed CSV cells don't silently coerce to a number.
- */
-export function parseCsvNumber(value: string): number {
-  const trimmed = value.trim();
-  if (trimmed === '') return NaN;
-  // Accept plain decimals or properly grouped thousands with optional decimal.
-  const strictNumberPattern = /^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?$/;
-  if (!strictNumberPattern.test(trimmed)) return NaN;
  * Parses a numeric CSV value, accepting only well-formed decimals with
  * optional correctly placed thousands-separator commas.
  * Returns NaN for empty, whitespace-only, malformed, or non-numeric input.
@@ -390,7 +377,20 @@ export function prepareCsvParse(
     };
   }
 
-  const detectedHeaders = splitCsvLine(lines[0]).map((h) => h.trim());
+  let detectedHeaders: string[];
+  try {
+    detectedHeaders = splitCsvLine(records[0]).map((h) => h.trim());
+  } catch (e) {
+    if (!(e instanceof UnclosedCsvQuoteError)) throw e;
+    return {
+      detectedHeaders: [],
+      dataLines: [],
+      autoMapping: {},
+      effectiveMapping: {},
+      headersMatch: false,
+      parseError: `Header: column ${e.column}: ${e.message}`,
+    };
+  }
 
   const seenHeaders = new Set<string>();
   for (const header of detectedHeaders) {
@@ -408,21 +408,6 @@ export function prepareCsvParse(
     seenHeaders.add(normalised);
   }
 
-  const dataLines = lines.slice(1);
-  let detectedHeaders: string[];
-  try {
-    detectedHeaders = splitCsvLine(records[0]);
-  } catch (e) {
-    if (!(e instanceof UnclosedCsvQuoteError)) throw e;
-    return {
-      detectedHeaders: [],
-      dataLines: [],
-      autoMapping: {},
-      effectiveMapping: {},
-      headersMatch: false,
-      parseError: `Header: column ${e.column}: ${e.message}`,
-    };
-  }
   const dataLines = records.slice(1);
 
   if (dataLines.length === 0) {

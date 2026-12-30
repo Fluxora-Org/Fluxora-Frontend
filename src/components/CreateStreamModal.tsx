@@ -47,13 +47,8 @@ import {
   isBeforeLocalDateTime,
   isDateTimeInPast,
 } from '../lib/createStreamDates';
-import { useI18n } from '../i18n';
+import { useI18n, type TranslateFn } from '../i18n';
 import BulkCreateStreamFlow from './csv-upload/BulkCreateStreamFlow';
-import TruncatedAddress from './common/TruncatedAddress';
-// ── Bulk CSV imports ──────────────────────────────────────────────────────────
-import { CsvDropZone } from './csv-upload/CsvDropZone';
-import ColumnMappingStep from './csv-upload/ColumnMappingStep';
-import PreviewValidateStep from './csv-upload/PreviewValidateStep';
 import AccrualPreview from './AccrualPreview';
 import {
   DEFAULT_STREAM_DRAFT_ACCRUAL_RATE,
@@ -107,7 +102,7 @@ export const MAX_REQUIRED_DEPOSIT = MAX_ACCRUAL_RATE * MAX_DURATION_DAYS;
  * floating-point number.
  */
 function parseStreamNumber(value: string): number {
-  const exact = parseAmountString(value.replace(/,/g, ""));
+  const exact = parseAmountString(value);
   return exact === "" ? NaN : Number(exact);
 }
 
@@ -131,20 +126,20 @@ function calculateRequiredDeposit(
  * floating-point number, so the presented value matches what was stored.
  */
 function formatReviewDeposit(value: string): string {
-  const exact = parseAmountString(value.replace(/,/g, ""));
+  const exact = parseAmountString(value);
   return exact === "" ? "0.00" : formatAmountString(exact, 2);
 }
 
 /** Formats the daily duration unit with singular/plural copy. */
-function formatDurationUnit(value: string, t: any): string {
+function formatDurationUnit(value: string, t: TranslateFn): string {
   const count = parseStreamNumber(value);
   return t("createStream.duration.day", { count });
 }
 
-function validateAccrualRate(value: string, t: any): string | undefined {
-  const numericValue = parseFloat(value);
+function validateAccrualRate(value: string, t: TranslateFn): string | undefined {
+  const numericValue = parseStreamNumber(value);
 
-  if (!value.trim() || isNaN(numericValue) || numericValue <= 0) {
+  if (!value.trim() || Number.isNaN(numericValue) || numericValue <= 0) {
     return t("createStream.validation.ratePositive");
   }
 
@@ -155,11 +150,15 @@ function validateAccrualRate(value: string, t: any): string | undefined {
   return undefined;
 }
 
-function validateDuration(value: string, t: any): string | undefined {
-  const numericValue = parseFloat(value);
+function validateDuration(value: string, t: TranslateFn): string | undefined {
+  const numericValue = parseStreamNumber(value);
 
-  if (!value.trim() || isNaN(numericValue) || numericValue <= 0) {
+  if (!value.trim() || Number.isNaN(numericValue) || numericValue <= 0) {
     return t("createStream.validation.durationPositive");
+  }
+
+  if (!Number.isInteger(numericValue)) {
+    return t("createStream.validation.durationWhole");
   }
 
   if (numericValue < MIN_DURATION_DAYS) {
@@ -299,8 +298,8 @@ export default function CreateStreamModal({
     setTouched(prev => ({ ...prev, [field]: true }));
   };
   const userDeposit = 200.0;
-  const accrualRateValue = parseFloat(accrualRate || "0");
-  const durationValue = parseFloat(duration || "0");
+  const accrualRateValue = parseStreamNumber(accrualRate || "0");
+  const durationValue = parseStreamNumber(duration || "0");
   const requiredDepositValue = accrualRateValue * durationValue;
   const requiredDeposit = calculateRequiredDeposit(accrualRate, duration);
   // Ref to track the current optimistic operation so onResolved can resolve it.
@@ -322,7 +321,7 @@ export default function CreateStreamModal({
       const start = startTimeOption === "now"
         ? Math.floor(Date.now() / 1000)
         : Math.floor(new Date(customStartDate).getTime() / 1000);
-      const durationDays = parseFloat(duration) || 0;
+      const durationDays = parseStreamNumber(duration) || 0;
       const durationSeconds = Math.floor(durationDays * 24 * 60 * 60);
       const end = start + durationSeconds;
       const cliffTime = cliffEnabled && cliffDate
@@ -388,7 +387,7 @@ export default function CreateStreamModal({
         treasuryAddress: sender,
         asset: "USDC",
         status: "Active" as const,
-        monthlyRate: parseFloat(accrualRate || "0"),
+        monthlyRate: parseStreamNumber(accrualRate || "0") || 0,
         depositAmount: parsedAmount,
         streamedAmount: 0,
         withdrawableAmount: 0,
@@ -573,7 +572,7 @@ export default function CreateStreamModal({
       ? Math.floor(Date.now() / 1000)
       : Math.floor(new Date(customStartDate).getTime() / 1000);
 
-    const durationDays = parseFloat(duration) || 0;
+    const durationDays = parseStreamNumber(duration) || 0;
     const durationSeconds = Math.floor(durationDays * 24 * 60 * 60);
     const end = start + durationSeconds;
 
@@ -869,8 +868,8 @@ export default function CreateStreamModal({
       }
     }
     
-    const amount = parseFloat(depositAmount.replace(/,/g, ""));
-    if (!depositAmount.trim() || isNaN(amount) || amount <= 0) {
+    const amount = parseStreamNumber(depositAmount);
+    if (!depositAmount.trim() || Number.isNaN(amount) || amount <= 0) {
       fieldErrors.depositAmount = t("createStream.validation.depositPositive");
     }
 
@@ -911,7 +910,7 @@ export default function CreateStreamModal({
     if (!Number.isFinite(requiredDepositValue) || requiredDepositValue > MAX_REQUIRED_DEPOSIT) {
       fieldErrors.deposits = "Required deposit exceeds maximum allowed amount.";
     }
-    if (parseFloat(requiredDeposit) > userDeposit) {
+    if (parseStreamNumber(requiredDeposit) > userDeposit) {
       fieldErrors.deposits = "Required deposit exceeds available balance.";
     }
 
@@ -936,7 +935,7 @@ export default function CreateStreamModal({
         const startMs = startTimeOption === 'custom' && customStartDate
           ? new Date(customStartDate).getTime()
           : Date.now();
-        const endDate = computeStreamEndDate(new Date(startMs), parseFloat(duration));
+        const endDate = computeStreamEndDate(new Date(startMs), parseStreamNumber(duration));
         if (endDate && validateCliffBeforeEnd(selectedCliffDate, endDate) !== null) {
           fieldErrors.cliffDate = validateCliffBeforeEnd(selectedCliffDate, endDate) || "Cliff date must be before stream end date";
         }
@@ -976,8 +975,8 @@ export default function CreateStreamModal({
       }
     }
     
-    const amount = parseFloat(depositAmount.replace(/,/g, ""));
-    if (!depositAmount.trim() || isNaN(amount) || amount <= 0) {
+    const amount = parseStreamNumber(depositAmount);
+    if (!depositAmount.trim() || Number.isNaN(amount) || amount <= 0) {
       step1Errors.depositAmount = t("createStream.validation.depositPositive");
     }
 
@@ -993,7 +992,7 @@ export default function CreateStreamModal({
     if (!Number.isFinite(requiredDepositValue) || requiredDepositValue > MAX_REQUIRED_DEPOSIT) {
       step2Errors.deposits = "Required deposit exceeds maximum allowed amount.";
     }
-    if (parseFloat(requiredDeposit) > userDeposit) {
+    if (parseStreamNumber(requiredDeposit) > userDeposit) {
       step2Errors.deposits = "Required deposit exceeds available balance.";
     }
     
@@ -1018,7 +1017,7 @@ export default function CreateStreamModal({
         const startMs = startTimeOption === 'custom' && customStartDate
           ? new Date(customStartDate).getTime()
           : Date.now();
-        const endDate = computeStreamEndDate(new Date(startMs), parseFloat(duration));
+        const endDate = computeStreamEndDate(new Date(startMs), parseStreamNumber(duration));
         if (endDate && validateCliffBeforeEnd(selectedCliffDate, endDate) !== null) {
           step2Errors.cliffDate = validateCliffBeforeEnd(selectedCliffDate, endDate) || "Cliff date must be before stream end date";
         }
@@ -1196,9 +1195,9 @@ export default function CreateStreamModal({
         ? t("createStream.validation.recipientInvalid")
         : undefined;
 
-  const depositAmountNum = parseFloat(depositAmount.replace(/,/g, ''));
+  const depositAmountNum = parseStreamNumber(depositAmount);
   const derivedDepositError =
-    !depositAmount.trim() || isNaN(depositAmountNum) || depositAmountNum <= 0
+    !depositAmount.trim() || Number.isNaN(depositAmountNum) || depositAmountNum <= 0
       ? t("createStream.validation.depositPositive")
       : undefined;
 
@@ -1226,7 +1225,7 @@ export default function CreateStreamModal({
                 : Date.now();
             const endDate = computeStreamEndDate(
               new Date(startMs),
-              parseFloat(duration),
+              parseStreamNumber(duration),
             );
             if (endDate) {
               const msg = validateCliffBeforeEnd(new Date(cliffDate), endDate);
@@ -1269,15 +1268,8 @@ export default function CreateStreamModal({
             <h2 id="create-stream-title">{t("createStream.title")}</h2>
             <p id="create-stream-description" className="modal-description">
               {flowMode === 'single' && !wizardMode
-              {flowMode === 'bulk'
-                ? (bulkStep === 'upload'
-                    ? t("csvUpload.upload.subtitle")
-                    : bulkStep === 'mapping'
-                      ? t("csvUpload.mapping.subtitle")
-                      : t("csvUpload.preview.reviewing", { count: bulkRows.length }))
-                : flowMode === 'single' && !wizardMode
-                  ? 'All fields in a single view — configure recipient, rate, schedule, and cliff.'
-                  : t("createStream.description")}
+                ? 'All fields in a single view — configure recipient, rate, schedule, and cliff.'
+                : t("createStream.description")}
             </p>
           </div>
           {flowMode === 'single' && (
@@ -1396,115 +1388,6 @@ export default function CreateStreamModal({
             onCancel={() => setFlowMode('choose')}
             onClose={handleClose}
           />
-          <>
-            {/* Bulk progress tracker */}
-            <div className="progress-tracker">
-              <div className="progress-line">
-                <div
-                  className="progress-line-fill"
-                  style={{
-                    width: bulkStep === 'upload' ? '0%' : bulkStep === 'mapping' ? '50%' : '100%',
-                  }}
-                />
-              </div>
-              {(['upload', 'mapping', 'preview'] as BulkStep[]).map((step, idx) => {
-                const labels = [
-                  t("csvUpload.step.upload"),
-                  t("csvUpload.step.mapping"),
-                  t("csvUpload.step.review"),
-                ];
-                const isActive = bulkStep === step;
-                const isPast =
-                  (step === 'upload' && (bulkStep === 'mapping' || bulkStep === 'preview')) ||
-                  (step === 'mapping' && bulkStep === 'preview');
-                return (
-                  <div key={step} className={`step-item ${isActive ? 'active' : ''} ${isPast ? 'completed' : ''}`}>
-                    <div className="step-circle">
-                      {isPast ? (
-                        <svg width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3}>
-                          <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-                        </svg>
-                      ) : idx + 1}
-                    </div>
-                    <div className="step-label">{labels[idx]}</div>
-                  </div>
-                );
-              })}
-            </div>
-
-            <div className="modal-body-scroll">
-              <hr className="divider" />
-              <div className="section-header">
-                <h3>
-                  {bulkStep === 'upload' ? t("csvUpload.upload.title")
-                    : bulkStep === 'mapping' ? t("csvUpload.mapping.title")
-                    : t("csvUpload.preview.title", { total: bulkRows.length })}
-                </h3>
-              </div>
-
-              {bulkStep === 'upload' && (
-                <CsvDropZone onParsed={handleBulkParsed} />
-              )}
-
-              {bulkStep === 'mapping' && bulkParseResult && (
-                <ColumnMappingStep
-                  detectedHeaders={bulkParseResult.detectedHeaders}
-                  initialMapping={bulkMapping}
-                  onMappingConfirmed={handleBulkMappingConfirmed}
-                />
-              )}
-
-              {bulkStep === 'preview' && (
-                  <PreviewValidateStep
-                    rows={bulkRows}
-                    onRowsChange={setBulkRows}
-                    onReview={handleBulkReview}
-                    onReplaceFile={handleBulkReplaceFile}
-                    isLoading={isBulkReparsing}
-                    error={bulkPreviewError}
-                    onRetry={() => {
-                      if (bulkMapping && Object.keys(bulkMapping).length > 0) {
-                        handleBulkMappingConfirmed(bulkMapping as ColumnMapping);
-                      }
-                    }}
-                  />
-                )}
-
-                {bulkStep === 'dryRun' && renderDryRunStep()}
-            </div>
-
-            {/* Bulk footer — hidden on preview step (PreviewValidateStep has its own) */}
-            {bulkStep !== 'preview' && bulkStep !== 'dryRun' && (
-              <div className="modal-footer">
-                <button
-                  type="button"
-                  className="btn btn-back"
-                  onClick={handleBulkBack}
-                  disabled={isBulkSubmitting}
-                >
-                  {t("createStream.button.back")}
-                </button>
-                {bulkStep === 'upload' && (
-                  <button
-                    type="button"
-                    className="btn btn-next"
-                    disabled={!bulkParseResult || Boolean(bulkParseResult.parseError)}
-                    onClick={() => {
-                      if (!bulkParseResult) return;
-                      if (bulkParseResult.headersMatch) {
-                        setBulkRows(bulkParseResult.rows);
-                        setBulkStep('preview');
-                      } else {
-                        setBulkStep('mapping');
-                      }
-                    }}
-                  >
-                    {t("createStream.button.next")}
-                  </button>
-                )}
-              </div>
-            )}
-          </>
         )}
 
         {/* ── Mode: single (existing 3-step flow) ──────────────────────── */}
@@ -1620,89 +1503,6 @@ export default function CreateStreamModal({
               <h3>{t("createStream.step1.header")}</h3>
               <p>{t("createStream.step1.subheader")}</p>
             </div>
-            {(() => {
-              // Derived per-field validation state (not stored, computed inline)
-              const recipientError = touched.recipient
-                ? (!recipient.trim()
-                    ? t("createStream.validation.recipientRequired")
-                    : (wallet.connected && wallet.address && recipient.trim().toLowerCase() === wallet.address.toLowerCase())
-                    ? 'Recipient cannot be the same as the connected wallet address.'
-                    : !isValidStellarAddress(recipient.trim())
-                    ? t("createStream.validation.recipientInvalid")
-                    : undefined)
-                : undefined;
-              const recipientSuccess = touched.recipient && !recipientError && recipient.trim().length > 0;
-
-              const depositAmountNum = parseFloat(depositAmount.replace(/,/g, ''));
-              const depositError = touched.depositAmount
-                ? (!depositAmount.trim() || isNaN(depositAmountNum) || depositAmountNum <= 0
-                    ? t("createStream.validation.depositPositive")
-                    : undefined)
-                : undefined;
-              const depositSuccess = touched.depositAmount && !depositError && depositAmount.trim().length > 0;
-
-              return (
-                <>
-                  <InputField
-                    id="create-stream-recipient"
-                    label={t("createStream.step1.recipientLabel")}
-                    required
-                    error={recipientError}
-                    helperText={t("createStream.step1.recipientHelper")}
-                    success={recipientSuccess}
-                  >
-                    <RecipientAddressPicker
-                      value={recipient}
-                      onRecipientChange={(value) => {
-                        setRecipient(value);
-                        if (errors.recipient) setErrors(prev => ({ ...prev, recipient: undefined }));
-                      }}
-                      ref={recipientInputRef}
-                      onBlur={() => handleBlur('recipient')}
-                      placeholder={t("createStream.step1.recipientPlaceholder")}
-                    />
-                  </InputField>
-
-                  <InputField
-                    id="create-stream-deposit"
-                    label={t("createStream.step1.depositLabel")}
-                    required
-                    error={depositError}
-                    helperText={t("createStream.step1.depositHelper")}
-                    success={depositSuccess}
-                  >
-                    <input
-                      type="text"
-                      inputMode="decimal"
-                      className="input-field"
-                      value={depositAmount}
-                      onChange={(e) => {
-                        const v = sanitizeDepositAmountInput(e.target.value);
-                        setDepositAmount(v);
-                        if (errors.depositAmount) setErrors(prev => ({ ...prev, depositAmount: undefined }));
-                      }}
-                      onBlur={() => handleBlur('depositAmount')}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          e.preventDefault();
-                          handleNext();
-                        }
-                      }}
-                      placeholder={t("createStream.step1.depositPlaceholder")}
-                    />
-                  </InputField>
-
-                  {/* Stream Label Color Swatch Picker & Live Contrast Check */}
-                  <LabelColorPicker
-                    value={labelColor}
-                    onChange={setLabelColor}
-                    instanceId="wizard"
-                    onContrastStateChange={setContrastState}
-                    onClearError={() => { if (error) setError(null); }}
-                  />
-                    </>
-                  );
-                })()}
             <RecipientAmountSection
               recipient={recipient}
               depositAmount={depositAmount}
@@ -1723,199 +1523,13 @@ export default function CreateStreamModal({
               onDepositEnter={handleNext}
             >
               {/* Stream Label Color Swatch Picker & Live Contrast Check */}
-              <div className="label-color-section" role="region" aria-labelledby="label-color-heading">
-                    <div className="label-color-header">
-                      <label id="label-color-heading" className="label-color-title">
-                        Stream Label Color <span style={{ color: 'var(--muted)', fontWeight: 'normal' }}>(Optional)</span>
-                      </label>
-                      <div className="swatch-theme-toggle" role="group" aria-label="Contrast background theme preview">
-                        <span>Against:</span>
-                        <button
-                          type="button"
-                          className={targetTheme === 'light' ? 'active' : ''}
-                          onClick={() => setTargetTheme('light')}
-                          aria-pressed={targetTheme === 'light'}
-                        >
-                          Light (#FFF)
-                        </button>
-                        <button
-                          type="button"
-                          className={targetTheme === 'dark' ? 'active' : ''}
-                          onClick={() => setTargetTheme('dark')}
-                          aria-pressed={targetTheme === 'dark'}
-                        >
-                          Dark (#0A0E17)
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* Swatch Grid */}
-                    <div
-                      className="swatch-grid"
-                      role="radiogroup"
-                      aria-label="Stream label color swatches"
-                    >
-                      {LABEL_COLOR_SWATCHES.map((swatch, idx) => {
-                        const isSelected = labelColor.toLowerCase() === swatch.hex.toLowerCase();
-                        const isFocused = focusedSwatchIndex === idx;
-                        const isLightSwatch = ['#ffffff', '#fef08a', '#94a3b8'].includes(swatch.hex.toLowerCase());
-
-                        return (
-                          <button
-                            key={swatch.hex}
-                            type="button"
-                            role="radio"
-                            aria-checked={isSelected}
-                            aria-label={`${swatch.label} (${swatch.hex})`}
-                            tabIndex={isFocused || (focusedSwatchIndex === 0 && idx === 0) ? 0 : -1}
-                            className={`swatch-btn ${isSelected ? 'selected' : ''} ${isLightSwatch ? 'swatch-btn--light' : ''}`}
-                            style={{ backgroundColor: swatch.hex }}
-                            onClick={() => {
-                              setLabelColor(swatch.hex);
-                              setCustomHexInput(swatch.hex);
-                              setFocusedSwatchIndex(idx);
-                              setOverrideContrast(false);
-                              if (error) setError(null);
-                            }}
-                            onKeyDown={(e) => handleSwatchKeyDown(e, idx)}
-                          >
-                            {isSelected && (
-                              <svg
-                                className="swatch-btn-checkmark"
-                                viewBox="0 0 24 24"
-                                fill="none"
-                                stroke="currentColor"
-                                strokeWidth="3.5"
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                                aria-hidden="true"
-                              >
-                                <polyline points="20 6 9 17 4 12" />
-                              </svg>
-                            )}
-                          </button>
-                        );
-                      })}
-
-                      {labelColor && (
-                        <button
-                          type="button"
-                          className="swatch-clear-btn"
-                          onClick={() => {
-                            setLabelColor('');
-                            setCustomHexInput('');
-                            setOverrideContrast(false);
-                            if (error) setError(null);
-                          }}
-                          aria-label="Clear label color selection"
-                        >
-                          Clear
-                        </button>
-                      )}
-                    </div>
-
-                    {/* Custom Hex Row */}
-                    <div className="swatch-custom-input-row">
-                      <label htmlFor="custom-label-hex" style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>
-                        Custom Hex:
-                      </label>
-                      <input
-                        id="custom-label-hex"
-                        type="text"
-                        className="swatch-custom-input"
-                        placeholder="#3B82F6"
-                        maxLength={7}
-                        value={customHexInput}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          setCustomHexInput(val);
-                          if (error) setError(null);
-                          if (/^#?[0-9A-Fa-f]{6}$/.test(val)) {
-                            const formatted = val.startsWith('#') ? val : `#${val}`;
-                            setLabelColor(formatted);
-                            setOverrideContrast(false);
-                          }
-                        }}
-                      />
-                    </div>
-
-                    {/* Live Contrast Indicator Badge */}
-                    <div
-                      className="contrast-badge-container"
-                      aria-live="polite"
-                      aria-atomic="true"
-                      id="label-color-contrast-status"
-                    >
-                      {contrastState === 'no-selection' && (
-                        <span className="contrast-badge contrast-badge--none">
-                          No color selected
-                        </span>
-                      )}
-                      {contrastState === 'AA-pass' && (
-                        <span className="contrast-badge contrast-badge--pass">
-                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                            <polyline points="20 6 9 17 4 12" />
-                          </svg>
-                          {contrastEval?.formattedRatio} — Pass AA
-                        </span>
-                      )}
-                      {contrastState === 'AA-fail-blocked' && (
-                        <span className="contrast-badge contrast-badge--fail">
-                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                            <path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" />
-                            <line x1="12" y1="9" x2="12" y2="13" />
-                            <line x1="12" y1="17" x2="12.01" y2="17" />
-                          </svg>
-                          {contrastEval?.formattedRatio} — Fail AA
-                        </span>
-                      )}
-                      {contrastState === 'AA-fail-overridden' && (
-                        <span className="contrast-badge contrast-badge--overridden">
-                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                            <path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" />
-                            <line x1="12" y1="9" x2="12" y2="13" />
-                            <line x1="12" y1="17" x2="12.01" y2="17" />
-                          </svg>
-                          {contrastEval?.formattedRatio} — Fail AA (Overridden)
-                        </span>
-                      )}
-                    </div>
-
-                    {/* Blocked / Low Contrast Warning Alert with Override Affordance */}
-                    {(contrastState === 'AA-fail-blocked' || contrastState === 'AA-fail-overridden') && (
-                      <div
-                        className="contrast-warning-box"
-                        role={contrastState === 'AA-fail-blocked' ? 'alert' : 'region'}
-                        aria-live={contrastState === 'AA-fail-blocked' ? 'assertive' : 'polite'}
-                      >
-                        <div className="contrast-warning-text">
-                          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                            <path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" />
-                            <line x1="12" y1="9" x2="12" y2="13" />
-                            <line x1="12" y1="17" x2="12.01" y2="17" />
-                          </svg>
-                          <span>
-                            Low contrast label color ({contrastEval?.formattedRatio}). May be unreadable against the surface.
-                          </span>
-                        </div>
-                        <div className="contrast-override-row">
-                          <input
-                            type="checkbox"
-                            id="override-contrast-checkbox"
-                            className="contrast-override-checkbox"
-                            checked={overrideContrast}
-                            onChange={(e) => {
-                              setOverrideContrast(e.target.checked);
-                              if (error) setError(null);
-                            }}
-                          />
-                          <label htmlFor="override-contrast-checkbox" className="contrast-override-label">
-                            Use low-contrast color anyway (not recommended)
-                          </label>
-                        </div>
-                      </div>
-                    )}
-              </div>
+              <LabelColorPicker
+                value={labelColor}
+                onChange={setLabelColor}
+                instanceId="wizard"
+                onContrastStateChange={setContrastState}
+                onClearError={() => { if (error) setError(null); }}
+              />
             </RecipientAmountSection>
             <div className="info-box" role="region" aria-labelledby="info-box-title">
               <div id="info-box-title" className="info-box-title">{t("createStream.step1.infoBoxTitle")}</div>
@@ -1975,7 +1589,7 @@ export default function CreateStreamModal({
               const reviewStartMs = Number.isFinite(rawStartMs)
                 ? rawStartMs
                 : Date.now();
-              const reviewDurationDays = parseFloat(duration) || 0;
+              const reviewDurationDays = parseStreamNumber(duration) || 0;
               const reviewEndMs =
                 reviewStartMs +
                 Math.floor(reviewDurationDays * 24 * 60 * 60 * 1000);
@@ -2160,86 +1774,6 @@ export default function CreateStreamModal({
                   </p>
                 </div>
                 <div className="advanced-section__body">
-                  {(() => {
-                    const recipientError = touched.recipient
-                      ? (!recipient.trim()
-                          ? t("createStream.validation.recipientRequired")
-                          : (wallet.connected && wallet.address && recipient.trim().toLowerCase() === wallet.address.toLowerCase())
-                          ? 'Recipient cannot be the same as the connected wallet address.'
-                          : !isValidStellarAddress(recipient.trim())
-                          ? t("createStream.validation.recipientInvalid")
-                          : undefined)
-                      : undefined;
-                    const recipientSuccess = touched.recipient && !recipientError && recipient.trim().length > 0;
-                    const depositAmountNum = parseFloat(depositAmount.replace(/,/g, ''));
-                    const depositError = touched.depositAmount
-                      ? (!depositAmount.trim() || isNaN(depositAmountNum) || depositAmountNum <= 0
-                          ? t("createStream.validation.depositPositive")
-                          : undefined)
-                      : undefined;
-                    const depositSuccess = touched.depositAmount && !depositError && depositAmount.trim().length > 0;
-
-                    return (
-                      <>
-                        <InputField
-                          id="create-stream-recipient"
-                          label={t("createStream.step1.recipientLabel")}
-                          required
-                          error={recipientError}
-                          helperText={t("createStream.step1.recipientHelper")}
-                          success={recipientSuccess}
-                        >
-                          <RecipientAddressPicker
-                            value={recipient}
-                            onRecipientChange={(value) => {
-                              setRecipient(value);
-                              if (error) setError(null);
-                            }}
-                            ref={recipientInputRef}
-                            onBlur={() => handleBlur('recipient')}
-                            placeholder={t("createStream.step1.recipientPlaceholder")}
-                          />
-                        </InputField>
-
-                        <InputField
-                          id="create-stream-deposit"
-                          label={t("createStream.step1.depositLabel")}
-                          required
-                          error={depositError}
-                          helperText={t("createStream.step1.depositHelper")}
-                          success={depositSuccess}
-                        >
-                          <input
-                            type="text"
-                            inputMode="decimal"
-                            className="input-field"
-                            value={depositAmount}
-                            onChange={(e) => {
-                              const v = sanitizeDepositAmountInput(e.target.value);
-                              setDepositAmount(v);
-                              if (error) setError(null);
-                            }}
-                            onBlur={() => handleBlur('depositAmount')}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter') {
-                                e.preventDefault();
-                                handleNext();
-                              }
-                            }}
-                            placeholder={t("createStream.step1.depositPlaceholder")}
-                          />
-                        </InputField>
-
-                        <LabelColorPicker
-                          value={labelColor}
-                          onChange={setLabelColor}
-                          instanceId="advanced"
-                          onContrastStateChange={setContrastState}
-                          onClearError={() => { if (error) setError(null); }}
-                        />
-                      </>
-                    );
-                  })()}
                   <RecipientAmountSection
                     recipient={recipient}
                     depositAmount={depositAmount}
@@ -2259,195 +1793,13 @@ export default function CreateStreamModal({
                     onDepositAmountBlur={() => handleBlur('depositAmount')}
                     onDepositEnter={handleNext}
                   >
-                    <div className="label-color-section" role="region" aria-labelledby="advanced-label-color-heading">
-                          <div className="label-color-header">
-                            <label id="advanced-label-color-heading" className="label-color-title">
-                              Stream Label Color <span style={{ color: 'var(--muted)', fontWeight: 'normal' }}>(Optional)</span>
-                            </label>
-                            <div className="swatch-theme-toggle" role="group" aria-label="Contrast background theme preview">
-                              <span>Against:</span>
-                              <button
-                                type="button"
-                                className={targetTheme === 'light' ? 'active' : ''}
-                                onClick={() => setTargetTheme('light')}
-                                aria-pressed={targetTheme === 'light'}
-                              >
-                                Light (#FFF)
-                              </button>
-                              <button
-                                type="button"
-                                className={targetTheme === 'dark' ? 'active' : ''}
-                                onClick={() => setTargetTheme('dark')}
-                                aria-pressed={targetTheme === 'dark'}
-                              >
-                                Dark (#0A0E17)
-                              </button>
-                            </div>
-                          </div>
-
-                          <div
-                            className="swatch-grid"
-                            role="radiogroup"
-                            aria-label="Stream label color swatches"
-                          >
-                            {LABEL_COLOR_SWATCHES.map((swatch, idx) => {
-                              const isSelected = labelColor.toLowerCase() === swatch.hex.toLowerCase();
-                              const isFocused = focusedSwatchIndex === idx;
-                              const isLightSwatch = ['#ffffff', '#fef08a', '#94a3b8'].includes(swatch.hex.toLowerCase());
-
-                              return (
-                                <button
-                                  key={swatch.hex}
-                                  type="button"
-                                  role="radio"
-                                  aria-checked={isSelected}
-                                  aria-label={`${swatch.label} (${swatch.hex})`}
-                                  tabIndex={isFocused || (focusedSwatchIndex === 0 && idx === 0) ? 0 : -1}
-                                  className={`swatch-btn ${isSelected ? 'selected' : ''} ${isLightSwatch ? 'swatch-btn--light' : ''}`}
-                                  style={{ backgroundColor: swatch.hex }}
-                                  onClick={() => {
-                                    setLabelColor(swatch.hex);
-                                    setCustomHexInput(swatch.hex);
-                                    setFocusedSwatchIndex(idx);
-                                    setOverrideContrast(false);
-                                    if (error) setError(null);
-                                  }}
-                                  onKeyDown={(e) => handleSwatchKeyDown(e, idx)}
-                                >
-                                  {isSelected && (
-                                    <svg
-                                      className="swatch-btn-checkmark"
-                                      viewBox="0 0 24 24"
-                                      fill="none"
-                                      stroke="currentColor"
-                                      strokeWidth="3.5"
-                                      strokeLinecap="round"
-                                      strokeLinejoin="round"
-                                      aria-hidden="true"
-                                    >
-                                      <polyline points="20 6 9 17 4 12" />
-                                    </svg>
-                                  )}
-                                </button>
-                              );
-                            })}
-
-                            {labelColor && (
-                              <button
-                                type="button"
-                                className="swatch-clear-btn"
-                                onClick={() => {
-                                  setLabelColor('');
-                                  setCustomHexInput('');
-                                  setOverrideContrast(false);
-                                  if (error) setError(null);
-                                }}
-                                aria-label="Clear label color selection"
-                              >
-                                Clear
-                              </button>
-                            )}
-                          </div>
-
-                          <div className="swatch-custom-input-row">
-                            <label htmlFor="advanced-custom-label-hex" style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>
-                              Custom Hex:
-                            </label>
-                            <input
-                              id="advanced-custom-label-hex"
-                              type="text"
-                              className="swatch-custom-input"
-                              placeholder="#3B82F6"
-                              maxLength={7}
-                              value={customHexInput}
-                              onChange={(e) => {
-                                const val = e.target.value;
-                                setCustomHexInput(val);
-                                if (error) setError(null);
-                                if (/^#?[0-9A-Fa-f]{6}$/.test(val)) {
-                                  const formatted = val.startsWith('#') ? val : `#${val}`;
-                                  setLabelColor(formatted);
-                                  setOverrideContrast(false);
-                                }
-                              }}
-                            />
-                          </div>
-
-                          <div
-                            className="contrast-badge-container"
-                            aria-live="polite"
-                            aria-atomic="true"
-                            id="advanced-label-color-contrast-status"
-                          >
-                            {contrastState === 'no-selection' && (
-                              <span className="contrast-badge contrast-badge--none">
-                                No color selected
-                              </span>
-                            )}
-                            {contrastState === 'AA-pass' && (
-                              <span className="contrast-badge contrast-badge--pass">
-                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                                  <polyline points="20 6 9 17 4 12" />
-                                </svg>
-                                {contrastEval?.formattedRatio} — Pass AA
-                              </span>
-                            )}
-                            {contrastState === 'AA-fail-blocked' && (
-                              <span className="contrast-badge contrast-badge--fail">
-                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                                  <path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" />
-                                  <line x1="12" y1="9" x2="12" y2="13" />
-                                  <line x1="12" y1="17" x2="12.01" y2="17" />
-                                </svg>
-                                {contrastEval?.formattedRatio} — Fail AA
-                              </span>
-                            )}
-                            {contrastState === 'AA-fail-overridden' && (
-                              <span className="contrast-badge contrast-badge--overridden">
-                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                                  <path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" />
-                                  <line x1="12" y1="9" x2="12" y2="13" />
-                                  <line x1="12" y1="17" x2="12.01" y2="17" />
-                                </svg>
-                                {contrastEval?.formattedRatio} — Fail AA (Overridden)
-                              </span>
-                            )}
-                          </div>
-
-                          {(contrastState === 'AA-fail-blocked' || contrastState === 'AA-fail-overridden') && (
-                            <div
-                              className="contrast-warning-box"
-                              role={contrastState === 'AA-fail-blocked' ? 'alert' : 'region'}
-                              aria-live={contrastState === 'AA-fail-blocked' ? 'assertive' : 'polite'}
-                            >
-                              <div className="contrast-warning-text">
-                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                                  <path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" />
-                                  <line x1="12" y1="9" x2="12" y2="13" />
-                                  <line x1="12" y1="17" x2="12.01" y2="17" />
-                                </svg>
-                                <span>
-                                  Low contrast label color ({contrastEval?.formattedRatio}). May be unreadable against the surface.
-                                </span>
-                              </div>
-                              <div className="contrast-override-row">
-                                <input
-                                  type="checkbox"
-                                  id="advanced-override-contrast-checkbox"
-                                  className="contrast-override-checkbox"
-                                  checked={overrideContrast}
-                                  onChange={(e) => {
-                                    setOverrideContrast(e.target.checked);
-                                    if (error) setError(null);
-                                  }}
-                                />
-                                <label htmlFor="advanced-override-contrast-checkbox" className="contrast-override-label">
-                                  Use low-contrast color anyway (not recommended)
-                                </label>
-                              </div>
-                            </div>
-                          )}
-                    </div>
+                    <LabelColorPicker
+                      value={labelColor}
+                      onChange={setLabelColor}
+                      instanceId="advanced"
+                      onContrastStateChange={setContrastState}
+                      onClearError={() => { if (error) setError(null); }}
+                    />
                   </RecipientAmountSection>
                 </div>
               </section>
